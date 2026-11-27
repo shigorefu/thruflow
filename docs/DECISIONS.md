@@ -1802,3 +1802,33 @@ and on the final Shared and native source. Regression assertions distinguish
 empty, zero and negative presentation inputs. Builds, test execution and native
 layout inspection remain separate verification steps; source agreement alone
 does not establish those results.
+
+### 2026-11-27 — iPhone Statistics parity and focused title suggestions (1.5.1)
+
+iPhone Statistics adopts the Mac 1.5.0 card surfaces, metric styling and four
+Quality modes, using the existing report projections without changing totals,
+filters or persistence. Area/Project grouped plots share one UI owner across
+Mac and iOS, with hover on Mac and tap on iOS. Project availability and Area
+fallback follow the existing store-level rule. Narrow phones stack six cards.
+A stable Daily Focus/Distribution layout preserves selection and reveal state
+across resizing, while the other four
+cards are independent lazy rows. Wider layouts keep Quality full width and pair
+Daily Focus with Distribution. Dots and the combined metrics remain stacked
+inside the iOS report's 1,000-point limit. Accessibility sizes retain full labels
+and stacked content. iOS reveals at natural height with a short opacity fade,
+avoiding report-wide eager chart layout and per-frame height measurement.
+
+Flow memo title fields show floating history suggestions on focus, including
+an empty draft. Memo callers opt into empty-query support. Up to three non-deleted
+titles exclude the current Todo, deduplicate by the existing normalized key,
+and use frequency then recency for an empty query. Typed queries preserve
+prefix/substring ranking. Selection fills only the draft and hides suggestions
+until the user edits or refocuses the field. Submitting the memo applies
+the draft. Watch presents matches after its system text entry. Mac's Task picker
+popup follows the measured timer panel width, including menu-bar presentation.
+No timer, identity or schema rules change.
+
+The macOS and iOS reviewers agreed on the initial behavior and the final
+implementation. Offscreen AppKit checks covered grouped charts at 320, 390 and
+740 points and the Task picker at 280 and 360 points. Measuring scroll performance
+and verifying touch interaction still require an iPhone.

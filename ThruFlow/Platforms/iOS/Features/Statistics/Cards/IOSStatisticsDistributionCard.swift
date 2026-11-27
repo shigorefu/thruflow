@@ -26,23 +26,19 @@ struct IOSStatisticsDistributionCard: View {
             systemImage: "chart.pie",
             compact: compact,
             accessory: {
-                Picker(String(localized: "内訳"), selection: $dimension) {
-                    ForEach(options) { dimension in
-                        Text(dimension.displayName).tag(dimension)
-                    }
+                ViewThatFits(in: .horizontal) {
+                    dimensionPicker
+                        .pickerStyle(.segmented)
+                        .fixedSize(horizontal: true, vertical: false)
+                    dimensionPicker.pickerStyle(.menu)
                 }
-                .pickerStyle(.menu)
-                .labelsHidden()
             }
         ) {
             if items.isEmpty {
                 IOSStatisticsEmptyState()
                     .frame(maxWidth: .infinity, minHeight: compact ? 105 : 190)
             } else {
-                let layout = compact
-                    ? AnyLayout(HStackLayout(alignment: .center, spacing: 10))
-                    : AnyLayout(VStackLayout(spacing: 16))
-                layout {
+                VStack(spacing: compact ? 10 : 16) {
                     donut
                     details
                 }
@@ -56,6 +52,15 @@ struct IOSStatisticsDistributionCard: View {
                 self.selectedItemID = nil
             }
         }
+    }
+
+    private var dimensionPicker: some View {
+        Picker(String(localized: "内訳"), selection: $dimension) {
+            ForEach(options) { dimension in
+                Text(dimension.displayName).tag(dimension)
+            }
+        }
+        .labelsHidden()
     }
 
     private var donut: some View {
@@ -155,7 +160,7 @@ struct IOSStatisticsDistributionCard: View {
             }
             .font(compact ? .caption : .callout)
             .padding(.horizontal, 10)
-            .frame(minHeight: compact ? 20 : 44)
+            .frame(minHeight: 44)
             .background(compact ? Color.clear : Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 10))
             .contentShape(Rectangle())
         }

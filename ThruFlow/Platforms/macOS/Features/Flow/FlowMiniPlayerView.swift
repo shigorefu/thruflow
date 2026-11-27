@@ -28,12 +28,13 @@ struct FlowMiniPlayerView: View {
 
     @State private var wallClockRevision = Date.now
     @State private var showsTaskPicker = false
+    @State private var taskPickerPanelWidth: CGFloat = 520
     @State private var showsTaskComposer = false
     @State private var presentsTaskComposerAfterPicker = false
     @State private var taskComposerPresentationTask: Task<Void, Never>?
     @State private var resultText = ""
     @State private var resultTaskTitle = ""
-    @State private var didEditResultTitle = false
+    @State private var showsResultTitleSuggestions = false
     @State private var highlightedResultTitleSuggestionID: String?
     @State private var resultProject: Project?
     @State private var resultTaskSwitchID: UUID?
@@ -232,6 +233,9 @@ struct FlowMiniPlayerView: View {
                 .strokeBorder(Color.primary.opacity(0.08))
         }
         .shadow(color: .black.opacity(0.10), radius: 14, y: 5)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            updateTaskPickerPanelWidth(width)
+        }
     }
 
     private var dashboardPlayer: some View {
@@ -264,6 +268,14 @@ struct FlowMiniPlayerView: View {
                 )
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            updateTaskPickerPanelWidth(width)
+        }
+    }
+
+    private func updateTaskPickerPanelWidth(_ width: CGFloat) {
+        guard width.isFinite, width > 0 else { return }
+        taskPickerPanelWidth = width
     }
 
     private var displaySchedule: FlowPlayerSchedule {
@@ -333,7 +345,7 @@ struct FlowMiniPlayerView: View {
                         dayBoundary: dayBoundary
                     )
                 }
-                .frame(width: 520, height: 460)
+                .frame(width: taskPickerPanelWidth, height: 460)
             }
         }
         .popover(isPresented: $showsTaskComposer, arrowEdge: .trailing) {
@@ -770,7 +782,7 @@ struct FlowMiniPlayerView: View {
         .onAppear {
             resultTaskSwitchID = activeFlowStore.pendingTaskSwitch?.id
             resultTaskTitle = activeFlowStore.memoTodo?.title ?? ""
-            didEditResultTitle = false
+            showsResultTitleSuggestions = false
             highlightedResultTitleSuggestionID = nil
             resultProject = nil
             Task { @MainActor in
@@ -788,12 +800,12 @@ struct FlowMiniPlayerView: View {
         let sessionID = activeFlowStore.activeSession?.id
         let taskSwitchID = activeFlowStore.pendingTaskSwitch?.id
         let query = resultTaskTitle
-        let suggestions = isResultTitleFocused && didEditResultTitle
-            ? TaskTitleSuggestionBuilder().suggestions(query: query, todos: todos, excludingTodoID: todoID, limit: 3)
+        let suggestions = isResultTitleFocused && showsResultTitleSuggestions
+            ? TaskTitleSuggestionBuilder().suggestions(query: query, todos: todos, excludingTodoID: todoID, limit: 3, allowsEmptyQuery: true)
             : []
 
         let selectSuggestion: (TaskTitleSuggestion) -> Void = { suggestion in
-            guard isResultTitleFocused, didEditResultTitle, resultTaskTitle == query,
+            guard isResultTitleFocused, showsResultTitleSuggestions, resultTaskTitle == query,
                   activeFlowStore.activeSession?.id == sessionID,
                   activeFlowStore.pendingTaskSwitch?.id == taskSwitchID,
                   activeFlowStore.memoTodo?.id == todoID,
@@ -801,7 +813,7 @@ struct FlowMiniPlayerView: View {
             else { return }
 
             resultTaskTitle = suggestion.title
-            didEditResultTitle = false
+            showsResultTitleSuggestions = false
             highlightedResultTitleSuggestionID = nil
         }
 
@@ -810,7 +822,7 @@ struct FlowMiniPlayerView: View {
             set: { title in
                 guard title != resultTaskTitle else { return }
                 resultTaskTitle = title
-                didEditResultTitle = true
+                showsResultTitleSuggestions = true
                 highlightedResultTitleSuggestionID = nil
             }
         ))
@@ -825,11 +837,15 @@ struct FlowMiniPlayerView: View {
         }
         .onKeyPress(.upArrow) { moveResultTitleSuggestionHighlight(in: suggestions, by: -1) }
         .onKeyPress(.downArrow) { moveResultTitleSuggestionHighlight(in: suggestions, by: 1) }
+        .onKeyPress(.escape) {
+            guard !suggestions.isEmpty else { return .ignored }
+            showsResultTitleSuggestions = false
+            highlightedResultTitleSuggestionID = nil
+            return .handled
+        }
         .onChange(of: isResultTitleFocused) { _, isFocused in
-            if !isFocused {
-                didEditResultTitle = false
-                highlightedResultTitleSuggestionID = nil
-            }
+            showsResultTitleSuggestions = isFocused
+            highlightedResultTitleSuggestionID = nil
         }
         .background {
             TaskComposerSuggestionPanel(isPresented: !suggestions.isEmpty, showsBelow: taskSuggestionsBelow) {

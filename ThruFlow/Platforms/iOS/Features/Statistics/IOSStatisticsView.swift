@@ -22,7 +22,7 @@ struct IOSStatisticsView: View {
     @State private var customEndDraft = Date.now
     @State private var searchText: String
     @State private var searchDebounceDeadline: ContinuousClock.Instant?
-    @State private var trendMode: StatisticsMode = .flow
+    @State private var trendMode: StatisticsQualityMode = .flow
     @State private var dotsMode: StatisticsMode = .flow
     @State private var distributionDimension: StatisticsDistributionDimension = .task
     @State private var persistenceRevision = 0
@@ -250,6 +250,22 @@ struct IOSStatisticsView: View {
         )
         let failed = failedRequest == request
         let compact = reportWidth >= 650 && dynamicTypeSize <= .large
+        let analysis = IOSStatisticsAnalysisCards(
+            cards: cards,
+            id: cardID,
+            showsLoading: !failed,
+            periodTitle: periodTitle,
+            today: today,
+            presentationPeriod: presentationPeriod,
+            marksOutsideMonth: selectedPeriod == .month && !usesCustomRange,
+            usesCustomRange: usesCustomRange,
+            compact: compact,
+            availableWidth: reportWidth,
+            trendMode: $trendMode,
+            distributionDimension: $distributionDimension,
+            dotsMode: $dotsMode,
+            onSelectDay: { selectedContributionDay = $0 }
+        )
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: compact ? 6 : 16) {
                 IOSStatisticsPeriodNavigationCard(
@@ -270,21 +286,14 @@ struct IOSStatisticsView: View {
                     onMovePeriod: movePeriod
                 )
 
-                IOSStatisticsAnalysisCards(
-                    cards: cards,
-                    id: cardID,
-                    showsLoading: !failed,
-                    periodTitle: periodTitle,
-                    today: today,
-                    presentationPeriod: presentationPeriod,
-                    marksOutsideMonth: selectedPeriod == .month && !usesCustomRange,
-                    usesCustomRange: usesCustomRange,
-                    compact: compact,
-                    trendMode: $trendMode,
-                    distributionDimension: $distributionDimension,
-                    dotsMode: $dotsMode,
-                    onSelectDay: { selectedContributionDay = $0 }
-                )
+                analysis.overview
+                IOSStatisticsDailyDistributionLayout(compact: compact) {
+                    analysis.dailyFocus
+                    analysis.distribution
+                }
+                analysis.trend
+                analysis.dots
+                analysis.bottomMetrics
 
                 if failed && currentSnapshot == nil {
                     ContentUnavailableView(

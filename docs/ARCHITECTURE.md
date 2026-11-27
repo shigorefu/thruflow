@@ -569,8 +569,12 @@ same data. The trend result also carries default-empty additive Area/Project
 focus-series arrays, copied into complete snapshots and restored through the
 same cache path. Those series are calculated in Domain from the same filtered
 Flow records and bucket boundaries before distribution category collapsing.
-Mac exposes those grouped modes through its own presentation enum; iOS keeps
-its existing two modes and consumes the aggregate points. Month aggregate
+Mac and iOS expose those grouped modes through the shared
+`StatisticsQualityMode` and `StatisticsGroupedTrendPlot` presentation components. Mac supports hover and iOS supports tap selection.
+iPhone inserts four cards and one stable Daily Focus/Distribution pair into
+its lazy report stack and reveals them by opacity at natural height. Only
+the pair shares eager measurement, preserving card identity across resizing
+without measuring every chart as one report-wide custom layout. Month aggregate
 trends use daily buckets and render separate current and comparison series. Export options create an independent period/filter projection only while
 the Share popover is open; its period is always an exact inclusive start/end
 range. Pie selection remains local presentation state. CSV serialization and temporary-file creation run

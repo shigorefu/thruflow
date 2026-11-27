@@ -1,7 +1,7 @@
 #if os(iOS)
 import SwiftUI
 
-struct IOSStatisticsAnalysisCards: View {
+struct IOSStatisticsAnalysisCards {
     let cards: StatisticsPresentationCards
     let id: StatisticsCardPresentationID
     let showsLoading: Bool
@@ -11,29 +11,21 @@ struct IOSStatisticsAnalysisCards: View {
     let marksOutsideMonth: Bool
     let usesCustomRange: Bool
     let compact: Bool
-    @Binding var trendMode: StatisticsMode
+    let availableWidth: CGFloat
+    @Binding var trendMode: StatisticsQualityMode
     @Binding var distributionDimension: StatisticsDistributionDimension
     @Binding var dotsMode: StatisticsMode
     let onSelectDay: (IOSStatisticsContributionDay) -> Void
 
-    var body: some View {
-        IOSStatisticsReportLayout(compact: compact) {
-            VStack(spacing: 0) { overview }
-            VStack(spacing: 0) { dailyFocus }
-            VStack(spacing: 0) { distribution }
-            VStack(spacing: 0) { trend }
-            VStack(spacing: 0) { dots }
-            VStack(spacing: 0) {
-                StatisticsBottomMetricsCards(
-                    cards: cards, id: id, showsLoading: showsLoading,
-                    compact: compact, spacing: compact ? 6 : 16,
-                    habitsPlaceholderHeight: 180, estimatePlaceholderHeight: compact ? 105 : 165
-                )
-            }
-        }
+    var bottomMetrics: some View {
+        StatisticsBottomMetricsCards(
+            cards: cards, id: id, showsLoading: showsLoading,
+            compact: compact, spacing: compact ? 6 : 16,
+            habitsPlaceholderHeight: 180, estimatePlaceholderHeight: compact ? 105 : 165
+        )
     }
 
-    private var overview: some View {
+    var overview: some View {
         StatisticsCardSlot(
             value: cards.summary,
             id: id,
@@ -49,7 +41,7 @@ struct IOSStatisticsAnalysisCards: View {
         }
     }
 
-    private var dailyFocus: some View {
+    var dailyFocus: some View {
         StatisticsCardSlot(
             value: cards.dailyFocus,
             id: id,
@@ -60,7 +52,7 @@ struct IOSStatisticsAnalysisCards: View {
         }
     }
 
-    private var trend: some View {
+    var trend: some View {
         StatisticsCardSlot(
             value: cards.trend,
             id: id,
@@ -69,16 +61,16 @@ struct IOSStatisticsAnalysisCards: View {
         ) { trend in
             IOSStatisticsTrendCard(
                 mode: $trendMode,
-                period: trend.period,
-                points: trend.points,
+                trend: trend,
                 today: today,
+                availableWidth: availableWidth,
                 compact: compact
             )
         }
         .id("screenshot-statistics-trend")
     }
 
-    private var distribution: some View {
+    var distribution: some View {
         StatisticsCardSlot(
             value: cards.distribution,
             id: id,
@@ -98,7 +90,7 @@ struct IOSStatisticsAnalysisCards: View {
         .id("screenshot-statistics-breakdown")
     }
 
-    private var dots: some View {
+    var dots: some View {
         StatisticsCardSlot(
             value: cards.days,
             id: id,
@@ -121,57 +113,58 @@ struct IOSStatisticsAnalysisCards: View {
     }
 }
 
-/// Keeps each card's identity while rearranging the report on wider displays.
-private nonisolated struct IOSStatisticsReportLayout: Layout {
+/// Keeps both cards mounted while changing between stacked and paired presentation.
+nonisolated struct IOSStatisticsDailyDistributionLayout: Layout {
     let compact: Bool
     private var spacing: CGFloat { compact ? 6 : 16 }
 
-    private enum Card: Int {
-        case overview, dailyFocus, distribution, trend, dots, bottomMetrics
-    }
-
-    private var rows: [[Card]] {
-        if compact {
-            return [[.overview], [.dailyFocus, .distribution], [.trend, .dots], [.bottomMetrics]]
-        }
-        return [[.overview], [.dailyFocus], [.distribution], [.trend], [.dots], [.bottomMetrics]]
-    }
-
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 320
-        let heights = rows.map { rowHeight($0, width: width, subviews: subviews) }.filter { $0 > 0 }
-        let height = heights.reduce(0, +) + CGFloat(max(0, heights.count - 1)) * spacing
+        let width = max(0, proposal.width ?? 650)
+        let heights = cardSizes(width: width, subviews: subviews).map(\.height).filter { $0 > 0 }
+        let height = compact
+            ? heights.max() ?? 0
+            : heights.reduce(0, +) + CGFloat(max(0, heights.count - 1)) * spacing
         return CGSize(width: width, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for row in rows {
-            let height = rowHeight(row, width: bounds.width, subviews: subviews)
-            var x = bounds.minX
-            for card in row {
-                var proposal = cardProposal(card, in: row, width: bounds.width)
-                if row.count > 1 { proposal.height = height }
-                subviews[card.rawValue].place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: proposal)
-                x += (proposal.width ?? 0) + spacing
+        let sizes = cardSizes(width: bounds.width, subviews: subviews)
+        var offset: CGFloat = 0
+        var hasPlacedVisibleCard = false
+        for (index, subview) in subviews.enumerated() {
+            let size = sizes[index]
+            guard size.height > 0 else {
+                subview.place(at: bounds.origin, anchor: .topLeading, proposal: .zero)
+                continue
             }
-            if height > 0 { y += height + spacing }
+            if hasPlacedVisibleCard { offset += spacing }
+            subview.place(
+                at: CGPoint(x: bounds.minX + (compact ? offset : 0), y: bounds.minY + (compact ? 0 : offset)),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: size.width, height: compact ? bounds.height : size.height)
+            )
+            offset += compact ? size.width : size.height
+            hasPlacedVisibleCard = true
         }
     }
 
-    private func rowHeight(_ row: [Card], width: CGFloat, subviews: Subviews) -> CGFloat {
-        row.map { subviews[$0.rawValue].sizeThatFits(cardProposal($0, in: row, width: width)).height }.max() ?? 0
-    }
-
-    private func cardProposal(_ card: Card, in row: [Card], width: CGFloat) -> ProposedViewSize {
-        if row.count == 1 { return ProposedViewSize(width: width, height: nil) }
-        let fraction: CGFloat
-        switch card {
-        case .distribution: fraction = 0.60
-        case .dailyFocus: fraction = 0.40
-        default: fraction = 1 / 2
+    private func cardSizes(width: CGFloat, subviews: Subviews) -> [CGSize] {
+        let distributionWidth = min(520, max(0, width - spacing) * 0.42)
+        var sizes = subviews.enumerated().map { index, subview in
+            let cardWidth = compact
+                ? (index == 0 ? max(0, width - spacing - distributionWidth) : distributionWidth)
+                : width
+            let height = subview.sizeThatFits(ProposedViewSize(width: cardWidth, height: nil)).height
+            return CGSize(width: cardWidth, height: height)
         }
-        return ProposedViewSize(width: max(0, width - spacing) * fraction, height: nil)
+        if compact, sizes.filter({ $0.height > 0 }).count == 1,
+           let index = sizes.firstIndex(where: { $0.height > 0 }) {
+            sizes[index] = CGSize(
+                width: width,
+                height: subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+            )
+        }
+        return sizes
     }
 }
 #endif

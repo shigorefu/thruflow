@@ -47,9 +47,9 @@ preserves sessions, context segments and breaks, and edits rebuild derived progr
 
 Statistics reports selected periods, multiple Area filters, search, Task/Area/
 Project distributions, daily focus time, trends, a focus calendar, task estimate
-accuracy, Habit completion and CSV export. Mac Focus Quality also offers
-current-period focus lines by Area and Project; its Task mode remains a count
-of completed Tasks. iOS retains the existing Focus/Task trend presentation.
+accuracy, Habit completion and CSV export. Mac and iOS Focus Quality offer
+current-period focus lines by Area and Project. Task mode shows the count of
+completed Tasks.
 See [UX flows](UX_FLOWS.md) for presentation and [Domain model](DOMAIN_MODEL.md)
 for calculations and date boundaries.
 

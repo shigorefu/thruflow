@@ -165,6 +165,7 @@
         "ThruFlow/Platforms/macOS/Features/Statistics",
         "ThruFlow/Platforms/iOS/Features/Statistics",
         "ThruFlow/Shared/Domain/Logic/Statistics/StatisticsPeriodBuilder.swift",
+        "ThruFlow/Shared/UI/Statistics",
         "ThruFlow/Platforms/watchOS/Features/Statistics"
       ],
       "tests": [

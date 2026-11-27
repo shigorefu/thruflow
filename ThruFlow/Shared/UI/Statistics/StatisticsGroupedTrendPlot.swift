@@ -1,4 +1,4 @@
-#if os(macOS)
+#if os(macOS) || os(iOS)
 import Charts
 import SwiftUI
 
@@ -21,7 +21,12 @@ struct StatisticsGroupedTrendPlot: View {
 
     var body: some View {
         if series.isEmpty {
-            StatisticsEmptyState(label: String(localized: "この期間の集中記録はありません"))
+            ContentUnavailableView(
+                String(localized: "この期間の集中記録はありません"),
+                systemImage: "chart.xyaxis.line",
+                description: Text(String(localized: "期間やフィルターを変更してください"))
+            )
+                .controlSize(.small)
                 .frame(maxWidth: .infinity, minHeight: 280)
         } else {
             VStack(alignment: .leading, spacing: 10) {
@@ -40,8 +45,13 @@ struct StatisticsGroupedTrendPlot: View {
                             : .dateTime.locale(locale).year().month().day()))
                             .fontWeight(.semibold)
                     } else {
+                        #if os(macOS)
                         Text(String(localized: "グラフにポインタを合わせると、記録の詳細を確認できます。"))
                             .foregroundStyle(.secondary)
+                        #else
+                        Text(String(localized: "グラフをタップすると、記録の詳細を確認できます。"))
+                            .foregroundStyle(.secondary)
+                        #endif
                     }
                 }
                 .font(.caption)
@@ -98,7 +108,7 @@ struct StatisticsGroupedTrendPlot: View {
         .chartXAxis {
             AxisMarks(values: axisIndexes) { value in
                 AxisGridLine()
-                AxisValueLabel(anchor: .top) {
+                AxisValueLabel(anchor: value.as(Int.self) == points.indices.last ? .topTrailing : .top) {
                     if let index = value.as(Int.self), points.indices.contains(index) {
                         Text(axisLabel(points[index].date)).fixedSize()
                     }
@@ -113,6 +123,7 @@ struct StatisticsGroupedTrendPlot: View {
                 }
             }
         }
+        #if os(macOS)
         .chartOverlay { proxy in
             GeometryReader { geometry in
                 Color.clear.contentShape(Rectangle())
@@ -129,6 +140,13 @@ struct StatisticsGroupedTrendPlot: View {
                     }
             }
         }
+        #else
+        .chartGesture { proxy in
+            SpatialTapGesture().onEnded { value in
+                proxy.selectXValue(at: value.location.x)
+            }
+        }
+        #endif
         .frame(minWidth: 220, minHeight: 240, idealHeight: 240, maxHeight: expandsPlot ? .infinity : 240)
     }
 
@@ -146,7 +164,7 @@ struct StatisticsGroupedTrendPlot: View {
                             Text([group.symbol, group.name].compactMap { $0 }.joined(separator: " "))
                                 .lineLimit(2)
                                 .help(group.name)
-                            Text(StatisticsFormatting.duration(displaySeconds(for: group)))
+                            Text(duration(displaySeconds(for: group)))
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
                         }
@@ -175,6 +193,12 @@ struct StatisticsGroupedTrendPlot: View {
     private func displaySeconds(for group: StatisticsGroupedTrendSeries) -> Int {
         guard let selectedPoint else { return group.totalFocusSeconds }
         return group.points.first { $0.index == selectedPoint.index }?.focusSeconds ?? 0
+    }
+
+    private func duration(_ seconds: Int) -> String {
+        let minutes = max(0, seconds) / 60
+        if minutes < 60 { return String(localized: "\(minutes)分") }
+        return String(localized: "\(minutes / 60)時間\(minutes % 60)分")
     }
 
     private func displayColor(for group: StatisticsGroupedTrendSeries) -> Color {

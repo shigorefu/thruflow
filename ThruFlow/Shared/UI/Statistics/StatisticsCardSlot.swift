@@ -35,6 +35,23 @@ struct StatisticsCardSlot<Value, Content: View>: View {
 
         Group {
             if request.isReady || showsLoading {
+                Group {
+                #if os(iOS)
+                // Keep Charts at their natural height instead of remeasuring them
+                // on every frame of the Mac height-reveal animation.
+                Group {
+                    if let value {
+                        content(value)
+                            .environment(\.statisticsFillsRow, fillsRow)
+                            .opacity(isRevealed ? 1 : 0)
+                            .allowsHitTesting(isRevealed)
+                            .accessibilityHidden(!isRevealed)
+                    } else {
+                        Color.clear
+                            .frame(maxWidth: .infinity, minHeight: placeholderHeight)
+                    }
+                }
+                #else
                 StatisticsCardRevealLayout(
                     placeholderHeight: placeholderHeight,
                     progress: isRevealed ? 1 : 0,
@@ -51,6 +68,8 @@ struct StatisticsCardSlot<Value, Content: View>: View {
                     .opacity(isRevealed ? 1 : 0)
                     .allowsHitTesting(isRevealed)
                     .accessibilityHidden(!isRevealed)
+                }
+                #endif
                 }
                 .clipped()
                 .overlay {
@@ -71,7 +90,12 @@ struct StatisticsCardSlot<Value, Content: View>: View {
             guard !skipsAnimation, revealedID != id else { return }
             await Task.yield()
             guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut(duration: 0.45)) {
+            #if os(iOS)
+            let duration = 0.2
+            #else
+            let duration = 0.45
+            #endif
+            withAnimation(.easeInOut(duration: duration)) {
                 revealedID = id
             }
         }

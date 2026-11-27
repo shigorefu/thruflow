@@ -11,7 +11,7 @@ struct IOSStatisticsAnalysisCard<Accessory: View, Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: compact ? 5 : 16) {
+        VStack(alignment: .leading, spacing: compact ? 6 : 16) {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
                     heading.fixedSize(horizontal: true, vertical: false)
@@ -26,11 +26,11 @@ struct IOSStatisticsAnalysisCard<Accessory: View, Content: View>: View {
             content()
         }
         .frame(maxWidth: .infinity, maxHeight: fillsRow ? .infinity : nil, alignment: .topLeading)
-        .padding(compact ? 8 : 16)
-        .background(.background, in: RoundedRectangle(cornerRadius: 20))
+        .padding(compact ? 10 : 18)
+        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 16))
         .overlay {
-            RoundedRectangle(cornerRadius: 20)
-                .strokeBorder(Color.primary.opacity(0.08))
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(Color.primary.opacity(0.09))
                 .allowsHitTesting(false)
         }
     }
@@ -40,7 +40,7 @@ struct IOSStatisticsAnalysisCard<Accessory: View, Content: View>: View {
             Image(systemName: systemImage)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Color.accentColor)
-                .frame(width: compact ? 22 : 32, height: compact ? 22 : 32)
+                .frame(width: compact ? 24 : 32, height: compact ? 24 : 32)
                 .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
                 .accessibilityHidden(true)
 

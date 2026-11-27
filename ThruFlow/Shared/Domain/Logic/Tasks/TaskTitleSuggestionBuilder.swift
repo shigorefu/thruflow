@@ -13,11 +13,12 @@ struct TaskTitleSuggestionBuilder {
         query: String,
         todos: [Todo],
         excludingTodoID: UUID? = nil,
-        limit: Int = 5
+        limit: Int = 5,
+        allowsEmptyQuery: Bool = false
     ) -> [TaskTitleSuggestion] {
         let displayQuery = normalizedDisplayTitle(query)
         let normalizedQuery = searchKey(displayQuery)
-        guard !normalizedQuery.isEmpty, limit > 0 else { return [] }
+        guard limit > 0, allowsEmptyQuery || !normalizedQuery.isEmpty else { return [] }
 
         var candidates: [String: Candidate] = [:]
 
@@ -26,7 +27,7 @@ struct TaskTitleSuggestionBuilder {
             let key = searchKey(displayTitle)
             guard !key.isEmpty,
                   key != normalizedQuery,
-                  key.contains(normalizedQuery) else {
+                  normalizedQuery.isEmpty || key.contains(normalizedQuery) else {
                 continue
             }
 

@@ -83,4 +83,38 @@ struct TaskTitleSuggestionBuilderTests {
         #expect(suggestions.count == 2)
         #expect(suggestions.allSatisfy { $0.title.lowercased().contains("r") })
     }
+
+    @Test func blankMemoQuerySuggestsHistoryWithoutChangingComposerDefault() {
+        let area = Area(name: "Work", type: .neutral)
+        let current = Todo(title: "Current", area: area)
+        let frequentOlder = Todo(title: "Review", area: area, updatedAt: Date(timeIntervalSince1970: 100))
+        let frequentNewer = Todo(title: "  REVIEW  ", area: area, updatedAt: Date(timeIntervalSince1970: 200))
+        let recent = Todo(title: "Write", area: area, updatedAt: Date(timeIntervalSince1970: 300))
+        let old = Todo(title: "Plan", area: area, updatedAt: Date(timeIntervalSince1970: 50))
+        let deleted = Todo(title: "Deleted", area: area, deletedAt: .now)
+        let empty = Todo(title: " \n ", area: area)
+        let todos = [current, recent, frequentOlder, frequentNewer, old, deleted, empty]
+
+        #expect(builder.suggestions(query: " \n ", todos: todos).isEmpty)
+        let suggestions = builder.suggestions(
+            query: " \n ", todos: todos, excludingTodoID: current.id,
+            limit: 3, allowsEmptyQuery: true
+        )
+        #expect(suggestions.map(\.title) == ["REVIEW", "Write", "Plan"])
+        #expect(suggestions.first?.usageCount == 2)
+        #expect(builder.suggestions(query: "", todos: todos, limit: 0, allowsEmptyQuery: true).isEmpty)
+    }
+
+    @Test func memoQueryKeepsTypedMatchingAndExactTitleExclusion() {
+        let area = Area(name: "Work", type: .neutral)
+        let exact = Todo(title: "Review", area: area)
+        let match = Todo(title: "Review notes", area: area)
+        let unrelated = Todo(title: "Write", area: area)
+
+        let suggestions = builder.suggestions(
+            query: "review", todos: [exact, match, unrelated],
+            limit: 3, allowsEmptyQuery: true
+        )
+        #expect(suggestions.map(\.title) == ["Review notes"])
+    }
 }

@@ -81,9 +81,12 @@ context changes; pauses add no colored time. The planned-end setting applies to
 focus only; rest displays elapsed time on the dashboard timeline.
 
 Finishing focus and starting rest open a form with Task name, eligible Project
-and result memo. Typing in Task name suggests up to three matching titles from
-local Task history. Selecting one fills the title draft without submitting the
-memo or switching the timer. Watch shows matches after system text entry.
+and result memo. Focusing Task name shows up to three titles from local Task
+history, including when the field is empty. Typing filters the list. Selecting a
+title fills the draft and closes the popup until the user edits or refocuses the
+field. Submitting the form applies the draft. Watch shows matches after system
+text entry. The Mac Task picker matches the timer panel width on the dashboard
+and in the menu bar.
 Switching Tasks opens the same form only after at least 60
 focused seconds in the current segment. Switching waits for submission; the current
 Task keeps receiving elapsed time while the form is open. The new Task begins
@@ -180,9 +183,14 @@ have content or are loading. Each keeps its existing calculation and filters;
 there is no combined percentage. Sections use natural heights inside a single
 surface without nested card backgrounds.
 
-Wide iOS layouts retain the other analysis-card pairs and two trend modes.
-Those pairs and the metric tiles within each overview row share the height of
-the tallest card in that row. Narrow layouts stack the report in reading order. Daily
+iOS uses the Mac card surfaces, metric styling, segmented Distribution control
+and all four Quality modes. Phone layouts stack cards in reading order. Daily
+Focus and Distribution retain their state when moving into a shared row on wider
+layouts. The other four cards load as independent rows. Quality stays full
+width and Dots sits above the combined metrics within the 1,000-point report
+limit. Paired cards and metric tiles share the tallest natural row height.
+Accessibility text sizes retain stacked layouts and full labels. Grouped charts
+use tap selection and put their legends below the plot on narrow cards. Daily
 Focus Time shows actual focus per elapsed logical day and scrolls horizontally
 through long ranges. On Mac and iOS its bars occupy 70 percent of each day slot,
 including the unchanged gaps for zero-focus days. The minute axis starts at
@@ -231,8 +239,10 @@ Tasks uses a system loading indicator for the initial list and a short
 top-to-bottom reveal for up to five visible rows. History reveals the selected
 period's records inside its calendar. Areas reveals its groups with their
 Projects. Statistics shows a loading indicator in each pending card. Cards
-fade in and animate to their content height individually when data is ready, including after a period
-change. An exact cached result can begin its reveal immediately. Background
+fade in individually when data is ready, including after a period change. Mac
+also animates card height. iOS draws cards at their natural height to avoid
+repeated chart measurements. An exact cached result can begin its reveal
+immediately. Background
 refreshes update displayed values in place. Reveal animations follow Reduce
 Motion and leave the controls interactive.
 In the compact Flow Statistics card, time-allocation bars share a left-hand

@@ -76,7 +76,6 @@ struct WatchFlowMemoView: View {
         Binding(
             get: { taskTitle },
             set: { title in
-                guard taskTitle != title else { return }
                 taskTitle = title
                 showsTitleSuggestions = true
             }
@@ -88,7 +87,8 @@ struct WatchFlowMemoView: View {
             query: taskTitle,
             todos: suggestionTodos,
             excludingTodoID: todoID,
-            limit: 3
+            limit: 3,
+            allowsEmptyQuery: true
         )
     }
 
