@@ -52,7 +52,7 @@ struct FlowMiniPlayerView: View {
     private let style: Style
     private let taskSuggestionsBelow: Bool
     private let isVisible: Bool
-    private var presentationActive: Bool { isVisible && isWindowVisible }
+    private var presentationActive: Bool { isVisible && isWindowVisible && scenePhase == .active }
     private var todayFilter: TodayTodoFilter {
         TodayTodoFilter(calendar: calendar, dayBoundary: dayBoundary)
     }

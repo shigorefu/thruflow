@@ -9,6 +9,7 @@ import SwiftUI
 import SwiftData
 
 struct MacOSRootView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.calendar) private var calendar
     @Environment(\.appDayBoundary) private var dayBoundary
     @Environment(\.modelContext) private var modelContext
@@ -191,7 +192,7 @@ struct MacOSRootView: View {
         if currentSection == .flow {
             FlowDashboardView(
                 isVisible: !onboarding.isPresented,
-                isWindowVisible: isWindowVisible,
+                isWindowVisible: isWindowVisible && scenePhase == .active,
                 areas: areas,
                 cachedSnapshot: $flowSnapshotCache,
                 cachedTodoGroups: $flowTodoGroupsCache,
@@ -207,7 +208,7 @@ struct MacOSRootView: View {
                 initialFilter: tasksInitialFilter,
                 filterRevision: tasksFilterRevision,
                 isVisible: currentSection == .tasks,
-                isWindowVisible: isWindowVisible,
+                isWindowVisible: isWindowVisible && scenePhase == .active,
                 onFirstRows: beginTaskRowReveal
             )
             .macSectionVisibility(currentSection == .tasks)
@@ -217,12 +218,12 @@ struct MacOSRootView: View {
                 initialDate: historyDate ?? dayBoundary.day(containing: .now, calendar: calendar),
                 navigationRevision: historyNavigationRevision,
                 isVisible: currentSection == .history,
-                isWindowVisible: isWindowVisible
+                isWindowVisible: isWindowVisible && scenePhase == .active
             )
             .macSectionVisibility(currentSection == .history)
         }
         if hasVisited(.areas) {
-            AreaListView(isVisible: currentSection == .areas, isWindowVisible: isWindowVisible)
+            AreaListView(isVisible: currentSection == .areas, isWindowVisible: isWindowVisible && scenePhase == .active)
                 .macSectionVisibility(currentSection == .areas)
         }
         if hasVisited(.statistics) {

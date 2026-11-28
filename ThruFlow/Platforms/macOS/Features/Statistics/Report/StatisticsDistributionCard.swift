@@ -12,7 +12,7 @@ struct StatisticsDistributionCard: View {
     let availableWidth: CGFloat
     let compact: Bool
 
-    @State private var selectedItemID: String?
+    @Binding var selectedItemID: String?
 
     private var isHorizontal: Bool { compact || availableWidth >= 410 }
     private var chartSize: CGFloat {
@@ -51,7 +51,7 @@ struct StatisticsDistributionCard: View {
         .onChange(of: dimension) { _, _ in
             clearSelection()
         }
-        .onChange(of: items.map(\.id)) { _, identifiers in
+        .onChange(of: items.map(\.id), initial: true) { _, identifiers in
             if let selectedItemID, !identifiers.contains(selectedItemID) {
                 clearSelection()
             }

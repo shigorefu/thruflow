@@ -10,6 +10,7 @@ import SwiftData
 import SwiftUI
 
 struct StatisticsView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.appDayBoundary) private var dayBoundary
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
@@ -21,7 +22,7 @@ struct StatisticsView: View {
     let onSelectHistoryDate: (Date) -> Void
     private let isVisible: Bool
     private let isWindowVisible: Bool
-    private var presentationActive: Bool { isVisible && isWindowVisible }
+    private var presentationActive: Bool { isVisible && isWindowVisible && scenePhase == .active }
 
     @State private var didScrollToScreenshotCard = false
     @State private var customStartDraft = Date.now
@@ -35,6 +36,10 @@ struct StatisticsView: View {
     @State private var failedRequest: StatisticsPeriodRefreshID?
     @State private var partialReport: StatisticsPartialPresentation?
     @State private var persistenceRevision = 0
+    @State private var wallClockRevision = Date.now
+    @State private var requestedCards: Set<StatisticsCardKind> = [.summary]
+    @State private var cardRequest: StatisticsCardRequest?
+    @State private var cardRequestID: StatisticsPeriodRefreshID?
     @State private var isExportPresented = false
     @State private var exportContent: StatisticsCSVContent = .all
     @State private var exportStartDate = Date.now
@@ -82,6 +87,17 @@ struct StatisticsView: View {
         StatisticsExportConfiguration(content: exportContent, filter: exportFilter)
     }
 
+    private var retainedCards: StatisticsPresentationCards? {
+        guard let partialReport, partialReport.request.filter == filter,
+              partialReport.request.calendar == calendar,
+              partialReport.request.dayBoundaryHour == dayBoundary.hour else { return nil }
+        return partialReport.cards
+    }
+
+    private static let projectionEntities: Set<String> = [
+        "FlowSession", "FlowSegment", "FlowBreak", "Todo", "Direction", "Project"
+    ]
+
     private var currentSnapshot: StatisticsPeriodSnapshot? {
         cache.snapshot(for: filter, calendar: calendar, dayBoundary: dayBoundary)
     }
@@ -116,7 +132,7 @@ struct StatisticsView: View {
     }
 
     private var today: Date {
-        dayBoundary.day(containing: .now, calendar: calendar)
+        dayBoundary.day(containing: wallClockRevision, calendar: calendar)
     }
 
     var body: some View {
@@ -131,33 +147,62 @@ struct StatisticsView: View {
                     statisticsToolbar
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).receive(on: RunLoop.main)) { _ in
-                guard presentationActive else { return }
+            .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).receive(on: RunLoop.main)) { notification in
+                guard presentationActive, PersistenceChangeScope.affects(notification, entities: Self.projectionEntities, container: modelContext.container) else { return }
                 persistenceRevision &+= 1
             }
             .onReceive(NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange).receive(on: RunLoop.main)) { _ in
                 guard presentationActive else { return }
                 persistenceRevision &+= 1
             }
-            .task(id: presentationActive ? request : nil) {
+            .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)
+                .merge(with: NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange))) { _ in
+                wallClockRevision = .now
+                persistenceRevision &+= 1
+            }
+            .onChange(of: presentationActive) { _, active in
+                guard active else { return }
+                wallClockRevision = .now
+                persistenceRevision &+= 1
+            }
+            .task(id: StatisticsDayScheduleID(calendar: calendar, boundary: dayBoundary.hour, revision: wallClockRevision, active: presentationActive)) {
+                guard presentationActive else { return }
+                do {
+                    let next = AppRefreshSchedule.nextLogicalDay(after: .now, calendar: calendar, dayBoundary: dayBoundary)
+                    try await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow)))
+                    guard !Task.isCancelled else { return }
+                    wallClockRevision = .now
+                    persistenceRevision &+= 1
+                } catch { }
+            }
+            .task(id: presentationActive ? StatisticsCardsRefreshID(data: request, cards: requestedCards) : nil) {
                 guard presentationActive else {
-                    partialReport = nil
+                    let obsoleteRequest = cardRequest
+                    cardRequest = nil
+                    cardRequestID = nil
+                    await obsoleteRequest?.cancel()
                     return
                 }
                 await refreshStatisticsWhileVisible(request)
+            }
+            .onDisappear {
+                let obsoleteRequest = cardRequest
+                cardRequest = nil
+                cardRequestID = nil
+                Task { await obsoleteRequest?.cancel() }
             }
     }
 
     private func workspace(request: StatisticsPeriodRefreshID) -> some View {
         let snapshot = currentSnapshot
-        let cards = snapshot.map { StatisticsPresentationCards(snapshot: $0) }
-            ?? (partialReport?.request == request ? partialReport?.cards : nil)
+        let cards = retainedCards
+            ?? snapshot.map { StatisticsPresentationCards(snapshot: $0) }
             ?? StatisticsPresentationCards()
         let presentationID = StatisticsCardPresentationID(
             filter: filter,
             calendar: calendar,
             dayBoundary: dayBoundary,
-            isVisible: isVisible
+            isVisible: isVisible && isWindowVisible
         )
         let didFail = snapshot == nil && failedRequest == request
         let reportPadding: CGFloat = 12
@@ -196,7 +241,11 @@ struct StatisticsView: View {
                                 distributionDimension: $distributionDimension,
                                 trendMode: $trendMode,
                                 dotsMode: $dotsMode,
-                                onSelectHistoryDate: onSelectHistoryDate
+                                onSelectHistoryDate: onSelectHistoryDate,
+                                onRequestCards: { kinds, exposed in
+                                    if exposed { requestedCards.formUnion(kinds) }
+                                    else { requestedCards.subtract(kinds) }
+                                }
                             )
                             if didFail {
                                 ContentUnavailableView(
@@ -208,6 +257,7 @@ struct StatisticsView: View {
                         }
                         .padding(reportPadding)
                     }
+                    .coordinateSpace(name: "statistics-report-viewport")
                     .task(id: screenshotAnchor) {
                         guard let screenshotAnchor, !didScrollToScreenshotCard else { return }
                         await Task.yield()
@@ -498,26 +548,25 @@ struct StatisticsView: View {
         }
         guard !Task.isCancelled, request == refreshID else { return }
 
-        while !Task.isCancelled {
-            await refreshStatisticsCache(request)
-            do {
-                try await Task.sleep(for: .seconds(30))
-            } catch {
-                return
-            }
-        }
+        guard !requestedCards.isEmpty else { return }
+        await refreshStatisticsCache(request)
     }
 
     @MainActor
     private func refreshStatisticsCache(_ request: StatisticsPeriodRefreshID) async {
         let requestedBoundary = AppDayBoundary(hour: request.dayBoundaryHour)
         do {
-            let updates = StatisticsProjectionActor.presentationUpdates(
-                modelContainer: modelContext.container,
-                filter: request.filter,
-                calendar: request.calendar,
-                dayBoundary: requestedBoundary
-            )
+            if cardRequestID != request || cardRequest == nil {
+                await cardRequest?.cancel()
+                guard !Task.isCancelled, request == refreshID else { return }
+                cardRequest = StatisticsCardRequest(
+                    modelContainer: modelContext.container, filter: request.filter,
+                    calendar: request.calendar, dayBoundary: requestedBoundary
+                )
+                cardRequestID = request
+            }
+            guard let cardRequest else { return }
+            let updates = cardRequest.updates(requestedCards: requestedCards)
             for try await update in updates {
                 guard !Task.isCancelled, request == refreshID else { return }
                 switch update {
@@ -526,14 +575,12 @@ struct StatisticsView: View {
                     partialReport = nil
                     failedRequest = nil
                 default:
-                    if currentSnapshot == nil {
-                        var cards = partialReport?.request == request
-                            ? partialReport?.cards ?? StatisticsPresentationCards()
-                            : StatisticsPresentationCards()
-                        cards.apply(update)
-                        partialReport = StatisticsPartialPresentation(request: request, cards: cards)
-                        failedRequest = nil
-                    }
+                    var cards = partialReport?.request == request
+                        ? partialReport?.cards ?? StatisticsPresentationCards()
+                        : retainedCards ?? currentSnapshot.map { StatisticsPresentationCards(snapshot: $0) } ?? StatisticsPresentationCards()
+                    cards.apply(update)
+                    partialReport = StatisticsPartialPresentation(request: request, cards: cards)
+                    failedRequest = nil
                 }
             }
         } catch {
@@ -661,22 +708,18 @@ struct StatisticsView: View {
         preparedExportConfiguration = nil
 
         let projection: StatisticsPeriodSnapshot
-        if configuration.filter == filter, let currentSnapshot {
-            projection = currentSnapshot
-        } else {
-            let loader = StatisticsProjectionActor(modelContainer: modelContext.container)
-            do {
-                projection = try await loader.load(
-                    filter: configuration.filter,
-                    calendar: calendar,
-                    dayBoundary: dayBoundary
-                )
-            } catch {
-                guard !Task.isCancelled, configuration == exportConfiguration else { return }
-                PersistenceIssueCenter.shared.report(error, operation: .export)
-                isPreparingExport = false
-                return
-            }
+        let loader = StatisticsProjectionActor(modelContainer: modelContext.container)
+        do {
+            projection = try await loader.load(
+                filter: configuration.filter,
+                calendar: calendar,
+                dayBoundary: dayBoundary
+            )
+        } catch {
+            guard !Task.isCancelled, configuration == exportConfiguration else { return }
+            PersistenceIssueCenter.shared.report(error, operation: .export)
+            isPreparingExport = false
+            return
         }
 
         guard !Task.isCancelled, configuration == exportConfiguration else { return }
@@ -705,6 +748,18 @@ struct StatisticsView: View {
         isPreparingExport = false
     }
 
+}
+
+private struct StatisticsDayScheduleID: Equatable {
+    let calendar: Calendar
+    let boundary: Int
+    let revision: Date
+    let active: Bool
+}
+
+private struct StatisticsCardsRefreshID: Equatable {
+    let data: StatisticsPeriodRefreshID
+    let cards: Set<StatisticsCardKind>
 }
 
 private struct StatisticsPartialPresentation {

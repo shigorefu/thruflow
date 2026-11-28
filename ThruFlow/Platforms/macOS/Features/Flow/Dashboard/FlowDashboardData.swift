@@ -1,5 +1,6 @@
 #if os(macOS)
 import Combine
+import CoreData
 import SwiftData
 import SwiftUI
 
@@ -14,6 +15,7 @@ struct FlowDashboardData: View {
     @Query private var flowBreaks: [FlowBreak]
     @Query(sort: \Project.createdAt) private var projects: [Project]
     @State private var dayRevision = 0
+    @State private var persistenceRevision = 0
     @Binding private var snapshot: FlowDashboardSnapshot?
     @Binding private var todoGroups: FlowDashboardTodoGroups?
     @Binding private var trend: FlowDashboardTrend?
@@ -67,6 +69,22 @@ struct FlowDashboardData: View {
                 .merge(with: NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange))) { _ in
                 dayRevision &+= 1
             }
+            .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)
+                .merge(with: NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange))
+                .receive(on: RunLoop.main)) { notification in
+                guard PersistenceChangeScope.affects(notification, entities: [
+                    "FlowSession", "FlowSegment", "FlowBreak", "Todo", "Direction", "Project"
+                ], container: modelContext.container) else { return }
+                persistenceRevision &+= 1
+            }
+            .task(id: FlowDashboardDayScheduleID(calendar: calendar, boundary: dayBoundary.hour, revision: dayRevision)) {
+                do {
+                    let nextDay = AppRefreshSchedule.nextLogicalDay(after: .now, calendar: calendar, dayBoundary: dayBoundary)
+                    try await Task.sleep(for: .seconds(max(0, nextDay.timeIntervalSinceNow)))
+                    guard !Task.isCancelled else { return }
+                    dayRevision &+= 1
+                } catch { }
+            }
             .task(id: habitPreparationID) {
                 await prepareTodayHabits()
             }
@@ -99,7 +117,8 @@ struct FlowDashboardData: View {
             todos: todoGroupsRefreshID,
             calendar: calendar,
             dayBoundaryHour: dayBoundary.hour,
-            dayRevision: dayRevision
+            dayRevision: dayRevision,
+            persistenceRevision: persistenceRevision
         )
     }
 
@@ -109,7 +128,8 @@ struct FlowDashboardData: View {
             latestTodoUpdate: todos.first?.updatedAt,
             calendar: calendar,
             dayBoundaryHour: dayBoundary.hour,
-            dayRevision: dayRevision
+            dayRevision: dayRevision,
+            persistenceRevision: persistenceRevision
         )
     }
 
@@ -138,9 +158,11 @@ struct FlowDashboardData: View {
         do {
             // Actions and persisted query revisions reread through an isolated
             // context. Visible clock projections reuse these immutable records.
+            let inputDate = Date.now
+            let inputDay = dayBoundary.day(containing: inputDate, calendar: calendar)
             let input = try await FlowDashboardProjectionActor.loadInput(
                 modelContainer: modelContext.container,
-                date: .now,
+                date: inputDate,
                 calendar: calendar,
                 dayBoundary: dayBoundary
             )
@@ -148,9 +170,14 @@ struct FlowDashboardData: View {
             await refreshSnapshot(input: input, request: request, now: .now)
 
             while !Task.isCancelled, request == snapshotRefreshID,
-                  activeFlowStore.phase == .focusing || activeFlowStore.phase == .breakTime {
-                try await Task.sleep(for: .seconds(5))
-                guard !Task.isCancelled, request == snapshotRefreshID else { return }
+                  activeFlowStore.phase == .focusing || activeFlowStore.phase == .breakTime ||
+                    AppRefreshSchedule.nextFocusedMinute(after: .now, timerState: activeFlowStore.timerState) != nil {
+                let deadline = AppRefreshSchedule.nextProjectionRefresh(
+                    after: .now, timerState: activeFlowStore.timerState, calendar: calendar, dayBoundary: dayBoundary
+                )
+                try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+                guard !Task.isCancelled, request == snapshotRefreshID,
+                      dayBoundary.day(containing: .now, calendar: calendar) == inputDay else { return }
                 await refreshSnapshot(input: input, request: request, now: .now)
             }
         } catch {
@@ -212,6 +239,12 @@ struct FlowDashboardTrend {
     let comparison: DashboardStatisticsComparison
 }
 
+private struct FlowDashboardDayScheduleID: Equatable {
+    let calendar: Calendar
+    let boundary: Int
+    let revision: Int
+}
+
 private struct FlowDashboardRefreshID: Equatable {
     let sessionCount: Int
     let latestSessionUpdate: Date?
@@ -225,6 +258,7 @@ private struct FlowDashboardRefreshID: Equatable {
     let calendar: Calendar
     let dayBoundaryHour: Int
     let dayRevision: Int
+    let persistenceRevision: Int
 }
 
 private struct FlowDashboardTodoRefreshID: Hashable {
@@ -233,6 +267,7 @@ private struct FlowDashboardTodoRefreshID: Hashable {
     let calendar: Calendar
     let dayBoundaryHour: Int
     let dayRevision: Int
+    let persistenceRevision: Int
 }
 
 private struct FlowDashboardTrendRefreshID: Equatable {

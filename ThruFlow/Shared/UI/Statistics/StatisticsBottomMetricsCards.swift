@@ -10,6 +10,7 @@ struct StatisticsBottomMetricsCards: View {
     let habitsPlaceholderHeight: CGFloat
     let estimatePlaceholderHeight: CGFloat
     var fillsRow = false
+    var animatesReveal = true
 
     private var showsHabits: Bool { showsLoading || cards.habits != nil }
     private var showsEstimate: Bool { showsLoading || cards.estimateAccuracy != nil }
@@ -20,7 +21,7 @@ struct StatisticsBottomMetricsCards: View {
                 if showsHabits {
                     StatisticsCardSlot(
                         value: cards.habits, id: id, placeholderHeight: habitsPlaceholderHeight,
-                        showsLoading: showsLoading
+                        showsLoading: showsLoading, animatesReveal: animatesReveal
                     ) { summary in
                         HabitCompletionCard(summary: summary, compact: compact, embedded: true)
                     }
@@ -31,7 +32,7 @@ struct StatisticsBottomMetricsCards: View {
                 if showsEstimate {
                     StatisticsCardSlot(
                         value: cards.estimateAccuracy, id: id, placeholderHeight: estimatePlaceholderHeight,
-                        showsLoading: showsLoading
+                        showsLoading: showsLoading, animatesReveal: animatesReveal
                     ) { value in
                         StatisticsEstimateAccuracyCard(value: value, compact: compact, embedded: true)
                     }

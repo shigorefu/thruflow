@@ -58,9 +58,9 @@ final class ActiveFlowStore: ObservableObject {
     private var runtimeDeadlineTask: Task<Void, Never>?
     private var timerModelContext: ModelContext?
     private var firingRuntimeDeadline: Date?
-    private var synchronizationClock: AnyCancellable?
     private var synchronizationTask: Task<Void, Never>?
     private var pendingSynchronizationDate: Date?
+    private var pendingPersistenceRepair = false
     private var persistenceChangeObservers: Set<AnyCancellable> = []
     private var runtimeClockObservers: Set<AnyCancellable> = []
     private var lastAppliedRuntimeVersion: FlowRuntimeVersion?
@@ -449,46 +449,51 @@ final class ActiveFlowStore: ObservableObject {
     func beginSynchronization(modelContext: ModelContext, now: Date = .now) {
         timerModelContext = modelContext
         observePersistenceChangesIfNeeded(modelContext: modelContext)
+        lastPersistenceReconciliationAt = nil
         synchronizeFromPersistence(modelContext: modelContext, now: now)
         refresh(modelContext: modelContext, now: now)
         refreshLiveActivityTimeBoundary(now: now)
-        guard synchronizationClock == nil else { return }
-
-        synchronizationClock = Timer.publish(every: 2, on: .main, in: .common)
-            .autoconnect()
-            .sink { [weak self] date in
-                self?.requestSynchronization(modelContext: modelContext, now: date)
-            }
     }
 
     func endSynchronization() {
         _ = flushPendingModeChange()
-        synchronizationClock?.cancel()
-        synchronizationClock = nil
     }
 
     private func observePersistenceChangesIfNeeded(modelContext: ModelContext) {
         guard persistenceChangeObservers.isEmpty else { return }
+        let container = modelContext.container
 
         persistenceNotificationCenter.publisher(
             for: NSPersistentCloudKitContainer.eventChangedNotification
         )
         .compactMap(ActiveFlowPersistenceEvent.completedCloudKitImportDate)
         .receive(on: RunLoop.main)
-        .sink { [weak self] importedAt in
+        .sink { [weak self, weak modelContext] importedAt in
+            guard let modelContext else { return }
             self?.requestSynchronization(modelContext: modelContext, now: importedAt)
         }
         .store(in: &persistenceChangeObservers)
 
         persistenceNotificationCenter.publisher(for: .NSPersistentStoreRemoteChange)
             .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
+            .sink { [weak self, weak modelContext] _ in
+                guard let modelContext else { return }
                 self?.requestSynchronization(modelContext: modelContext, now: .now)
+            }
+            .store(in: &persistenceChangeObservers)
+
+        persistenceNotificationCenter.publisher(for: ModelContext.didSave)
+            .filter { PersistenceChangeScope.affects($0, entities: ["FlowSession", "FlowBreak", "FlowSegment"], container: container) }
+            .receive(on: RunLoop.main)
+            .sink { [weak self, weak modelContext] _ in
+                guard let modelContext else { return }
+                self?.requestSynchronization(modelContext: modelContext, now: .now, repairPersistence: false)
             }
             .store(in: &persistenceChangeObservers)
     }
 
-    private func requestSynchronization(modelContext: ModelContext, now: Date) {
+    private func requestSynchronization(modelContext: ModelContext, now: Date, repairPersistence: Bool = true) {
+        pendingPersistenceRepair = pendingPersistenceRepair || repairPersistence
         pendingSynchronizationDate = max(pendingSynchronizationDate ?? now, now)
         guard synchronizationTask == nil else { return }
         synchronizationTask = Task { [weak self] in
@@ -506,8 +511,15 @@ final class ActiveFlowStore: ObservableObject {
             if let modeCommitTask { await modeCommitTask.value }
             guard pendingModeChange == nil, let now = pendingSynchronizationDate else { continue }
             pendingSynchronizationDate = nil
+            let repairsPersistence = pendingPersistenceRepair
+            pendingPersistenceRepair = false
 
-            reconcilePersistenceIfNeeded(modelContext: modelContext, now: now)
+            if repairsPersistence {
+                // Each completed import is authoritative; a previous import's
+                // repair must not suppress a newer burst now that polling is gone.
+                lastPersistenceReconciliationAt = nil
+                reconcilePersistenceIfNeeded(modelContext: modelContext, now: now)
+            }
             if modelContext.hasChanges {
                 resolvePersistedRuntime(modelContext: modelContext, now: now)
                 continue
@@ -540,7 +552,7 @@ final class ActiveFlowStore: ObservableObject {
 
     func synchronizeFromPersistence(modelContext: ModelContext, now: Date = .now) {
         timerModelContext = modelContext
-        // Do not let periodic/import reconciliation interrupt the ring animation
+        // Do not let save/import reconciliation interrupt the ring animation
         // or adopt the durable state while the new mode is still optimistic.
         guard pendingModeChange == nil else { return }
         reconcilePersistenceIfNeeded(modelContext: modelContext, now: now)

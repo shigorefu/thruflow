@@ -1,4 +1,5 @@
 import Combine
+import CoreData
 import SwiftData
 import SwiftUI
 
@@ -30,6 +31,7 @@ struct IOSFlowView: View {
     @State private var editorMode: IOSTaskEditorMode?
     @State private var selectedHistoryItem: HistoryCalendarItem?
     @State private var preparationRevision = 0
+    @State private var persistenceRevision = 0
     @State private var taskFilter = IOSDashboardTaskFilter.task
     @State private var loadsRecentRecords = false
     @State private var recentRecords: IOSFlowRecentRecords?
@@ -184,6 +186,25 @@ struct IOSFlowView: View {
             loadsRecentRecords = true
             presentMemoIfNeeded()
         }
+        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)
+            .merge(with: NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange))
+            .receive(on: RunLoop.main)) { notification in
+            guard presentationActive, PersistenceChangeScope.affects(notification, entities: [
+                "FlowSession", "FlowSegment", "FlowBreak", "Todo", "Direction", "Project"
+            ], container: modelContext.container) else { return }
+            persistenceRevision &+= 1
+        }
+        .task(id: logicalDayRequest) {
+            guard presentationActive else { return }
+            while !Task.isCancelled {
+                let deadline = AppRefreshSchedule.nextLogicalDay(after: .now, calendar: calendar, dayBoundary: dayBoundary)
+                do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) }
+                catch { return }
+                guard presentationActive, !Task.isCancelled else { return }
+                preparationRevision &+= 1
+                reconcileSelectedTodo()
+            }
+        }
         .task(id: preparationTaskID) {
             await prepareTodayAfterPresentation()
         }
@@ -316,10 +337,8 @@ struct IOSFlowView: View {
             selectedAreaID: activeFlowStore.selectedAreaID,
             selectedTodoUpdate: selectedTodo?.updatedAt,
             selectedTodoAreaID: selectedTodo?.area?.id,
-            todoCount: todos.count,
-            latestTodoUpdate: todos.first?.updatedAt,
-            areaCount: areas.count,
-            latestAreaUpdate: areas.first?.updatedAt
+            todos: todoRevisions,
+            areas: areaRevisions
         )
     }
 
@@ -341,29 +360,40 @@ struct IOSFlowView: View {
         tint.opacity(activeFlowStore.timerState == nil ? 0.025 : 0.055)
     }
 
+    private var logicalDayRequest: IOSFlowLogicalDayRequest {
+        IOSFlowLogicalDayRequest(isVisible: presentationActive, calendar: calendar,
+                                 dayBoundaryHour: dayBoundary.hour, wallClockRevision: wallClockRevision)
+    }
+
+    private var areaRevisions: [IOSFlowRecordRevision] {
+        areas.map { IOSFlowRecordRevision(id: $0.id, updatedAt: $0.updatedAt) }
+    }
+
+    private var todoRevisions: [IOSFlowRecordRevision] {
+        todos.map { IOSFlowRecordRevision(id: $0.id, updatedAt: $0.updatedAt) }
+    }
+
     private var dashboardSnapshotRefreshID: IOSFlowDashboardRefreshID {
         IOSFlowDashboardRefreshID(
             isVisible: presentationActive,
             recordsRevision: recentRecords?.revision,
-            areaCount: areas.count,
-            latestAreaUpdate: areas.first?.updatedAt,
+            areas: areaRevisions,
             activeSessionID: activeFlowStore.activeSession?.id,
             timerState: activeFlowStore.timerState,
             todos: todoGroupsRefreshID,
             calendar: calendar,
             dayBoundaryHour: dayBoundary.hour,
             wallClockRevision: wallClockRevision,
-            preparationRevision: preparationRevision
+            preparationRevision: preparationRevision,
+            persistenceRevision: persistenceRevision
         )
     }
 
     private var preparationTaskID: IOSFlowPreparationID {
         IOSFlowPreparationID(
             isVisible: presentationActive,
-            areaCount: areas.count,
-            latestAreaUpdate: areas.first?.updatedAt,
-            todoCount: todos.count,
-            latestTodoUpdate: todos.first?.updatedAt,
+            areas: areaRevisions,
+            todos: todoRevisions,
             projectRevisions: projects.map {
                 IOSFlowProjectRevision(
                     id: $0.id, updatedAt: $0.updatedAt, completedAt: $0.completedAt,
@@ -377,8 +407,7 @@ struct IOSFlowView: View {
     private var todoGroupsRefreshID: IOSFlowTodoRefreshID {
         IOSFlowTodoRefreshID(
             isVisible: presentationActive,
-            todoCount: todos.count,
-            latestTodoUpdate: todos.first?.updatedAt,
+            todos: todoRevisions,
             calendar: calendar,
             dayBoundaryHour: dayBoundary.hour,
             preparationRevision: preparationRevision
@@ -425,8 +454,14 @@ struct IOSFlowView: View {
                 if let snapshot = projection.materialize(sessions: recentRecords.sessions, breaks: recentRecords.breaks) {
                     cachedSnapshot = snapshot
                 }
-                guard dashboardChangesWithTime else { return }
-                try await Task.sleep(for: .seconds(5))
+                let deadline = AppRefreshSchedule.nextProjectionRefresh(
+                    after: date, timerState: activeFlowStore.timerState,
+                    calendar: calendar, dayBoundary: dayBoundary
+                )
+                try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+                // The logical-day task restarts this request and rereads its input.
+                guard dayBoundary.day(containing: .now, calendar: calendar)
+                    == dayBoundary.day(containing: date, calendar: calendar) else { return }
             } while !Task.isCancelled && presentationActive && request == dashboardSnapshotRefreshID
         } catch is CancellationError {
             return
@@ -434,10 +469,6 @@ struct IOSFlowView: View {
             guard !Task.isCancelled, presentationActive, request == dashboardSnapshotRefreshID else { return }
             PersistenceIssueCenter.shared.log(error, operation: .dataLoad)
         }
-    }
-
-    private var dashboardChangesWithTime: Bool {
-        activeFlowStore.phase == .focusing || activeFlowStore.phase == .breakTime
     }
 
     @MainActor
@@ -666,17 +697,14 @@ private struct IOSFlowSelectedContextRevision: Hashable {
     let selectedAreaID: UUID?
     let selectedTodoUpdate: Date?
     let selectedTodoAreaID: UUID?
-    let todoCount: Int
-    let latestTodoUpdate: Date?
-    let areaCount: Int
-    let latestAreaUpdate: Date?
+    let todos: [IOSFlowRecordRevision]
+    let areas: [IOSFlowRecordRevision]
 }
 
 private struct IOSFlowDashboardRefreshID: Equatable {
     let isVisible: Bool
     let recordsRevision: IOSFlowRecentRecordsRevision?
-    let areaCount: Int
-    let latestAreaUpdate: Date?
+    let areas: [IOSFlowRecordRevision]
     let activeSessionID: UUID?
     let timerState: FlowTimerState?
     let todos: IOSFlowTodoRefreshID
@@ -684,12 +712,12 @@ private struct IOSFlowDashboardRefreshID: Equatable {
     let dayBoundaryHour: Int
     let wallClockRevision: Date
     let preparationRevision: Int
+    let persistenceRevision: Int
 }
 
 private struct IOSFlowTodoRefreshID: Hashable {
     let isVisible: Bool
-    let todoCount: Int
-    let latestTodoUpdate: Date?
+    let todos: [IOSFlowRecordRevision]
     let calendar: Calendar
     let dayBoundaryHour: Int
     let preparationRevision: Int
@@ -697,10 +725,8 @@ private struct IOSFlowTodoRefreshID: Hashable {
 
 private struct IOSFlowPreparationID: Hashable {
     let isVisible: Bool
-    let areaCount: Int
-    let latestAreaUpdate: Date?
-    let todoCount: Int
-    let latestTodoUpdate: Date?
+    let areas: [IOSFlowRecordRevision]
+    let todos: [IOSFlowRecordRevision]
     let projectRevisions: [IOSFlowProjectRevision]
     let revision: Int
 }
@@ -711,4 +737,16 @@ private struct IOSFlowProjectRevision: Hashable {
     let completedAt: Date?
     let areaUpdatedAt: Date?
     let areaArchivedAt: Date?
+}
+
+private struct IOSFlowRecordRevision: Hashable {
+    let id: UUID
+    let updatedAt: Date
+}
+
+private struct IOSFlowLogicalDayRequest: Hashable {
+    let isVisible: Bool
+    let calendar: Calendar
+    let dayBoundaryHour: Int
+    let wallClockRevision: Date
 }

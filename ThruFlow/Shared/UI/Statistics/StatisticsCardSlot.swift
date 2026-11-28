@@ -21,6 +21,7 @@ struct StatisticsCardSlot<Value, Content: View>: View {
     let placeholderHeight: CGFloat
     var showsLoading = true
     var fillsRow = false
+    var animatesReveal = true
     @ViewBuilder let content: (Value) -> Content
 
     private struct RevealRequest: Equatable {
@@ -30,7 +31,7 @@ struct StatisticsCardSlot<Value, Content: View>: View {
 
     var body: some View {
         let request = RevealRequest(id: id, isReady: value != nil)
-        let skipsAnimation = reduceMotion || Self.usesScreenshotAnchor
+        let skipsAnimation = !animatesReveal || reduceMotion || Self.usesScreenshotAnchor
         let isRevealed = value != nil && (skipsAnimation || revealedID == id)
 
         Group {
