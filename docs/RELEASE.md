@@ -20,7 +20,7 @@ and executable; the initial design acceptance is not release acceptance.
 Confirmed modernization checks: the actual native macOS Xcode host completed
 687 tests with 0 failures and 0 skipped. Code coverage is unavailable because
 profile extraction/merge was denied; earlier cancelled runs are not counted as
-passes. The portable script suite passed 32 tests and the notification backend
+passes. The portable script suite passed 33 tests after the Mach-tick sampler correction and the notification backend
 suite passed 40 tests using the explicit in-memory HTTP transport adapter.
 Default socket tests could not bind localhost in the sandbox (`EPERM`), so live
 HTTP socket behavior is unverified. The signed macOS Release build and signature
@@ -39,11 +39,25 @@ app sources match. Its SHA-256 is
 The final native result bundle is
 `/tmp/thruflow-151-native-tests-final.xcresult`; raw local artifacts are retained
 by the verification operator. [Performance](PERFORMANCE.md) separates current
-measurements from the old installed process and supplemental headless probes.
+measurements from the older running Production process and supplemental headless probes.
+
+The native Production comparison used locally built bundles launched from
+temporary QA directories on the existing local store. It measured foreground
+idle Flow at 30.266% before / 33.3503% candidate, visible weekly Statistics at
+0.132% / 0.02329%, and hidden Flow at 0.000% (Activity Monitor resolution) /
+0.11314%. These are one run per scenario with different counter precision and
+durations; no statistically supported improvement or regression is claimed.
+Visible Flow still exceeds the provisional 5% target. Static/hidden observations
+are below their nominal guides; active-timer, 60 FPS, GPU/energy and physical-device
+budgets are not established. Exact hashes, durations, CPU units, state qualification
+and local evidence paths are recorded in
+[Performance](PERFORMANCE.md#native-production-comparison--2026-11-28).
 
 The current machine was independently identified as Apple M4 with 16 GB memory,
 running macOS 27.2.1. A read-only Production CloudKit schema export was attempted
-but failed to read the authentication token from Keychain (`-50`). No schema
+but failed to read the authentication token from Keychain (`-50`). The web
+CloudKit Console also redirected to Apple login, so it provided no schema
+inspection. No schema
 change is requested and no records/stores were reset. Live Production readiness
 and real cross-device exchange therefore remain unverified for this work. No
 publication, merge, upload or deployment is recorded for this work.

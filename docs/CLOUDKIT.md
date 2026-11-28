@@ -489,6 +489,7 @@ follow-ups do not change this candidate source or justify another upload.
 A read-only schema export for the existing Production container was attempted
 while validating the 1.5.1 modernization. `cktool` could not read its authentication
 token from Keychain (error `-50`), so no live schema was retrieved or compared.
+The web CloudKit Console redirected to Apple login and did not expose the schema.
 No persisted model/schema changes, store resets or CloudKit record mutations are
 part of the modernization. Earlier schema evidence remains historical. The live
 Production gate and actual Mac/iPhone exchange are unverified for this candidate;

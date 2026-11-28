@@ -118,8 +118,10 @@ python3 scripts/performance_sample.py compare \
 
 Replace the example PID/path and provenance with the real values. Output retains
 executable hash, process identity, OS, provenance, raw samples and derived metrics.
-The sampler uses cumulative kernel user/system CPU time, sampled RSS and physical
-footprint. Sampling can miss short memory/CPU peaks and does not measure GPU,
+Sampler schema 2 stores cumulative kernel user/system Mach ticks and the
+runtime `mach_timebase_info` conversion before deriving CPU seconds, alongside
+sampled RSS and physical footprint. Reports using the earlier assumed-nanosecond
+conversion are invalid; comparison rejects the older unit protocol. Sampling can miss short memory/CPU peaks and does not measure GPU,
 energy, individual database queries or network requests. Keep sampling overhead
 consistent across both runs.
 
@@ -141,22 +143,72 @@ benchmark and do not establish the provisional targets.
 
 | Source / scenario | Observation | Limit |
 | --- | --- | --- |
-| Imported prior 1.5.1 Production candidate, open Flow | 24.575% mean CPU over 15.015 seconds (3.69 CPU seconds) | Historical installed process, not the new modernization executable |
+| Imported prior 1.5.1 Production candidate, open Flow | 24.575% mean CPU over 15.015 seconds (3.69 CPU seconds) | Historical running process, not the new modernization executable |
 | Same old Production process, later Activity Monitor view | 25.9% instantaneous CPU, 0.0 GPU at observation | A snapshot; cannot infer average GPU, energy or a before/after improvement |
 | Earlier isolated demo minimized running test | 20.055% before, 4.331% after; paused 0.250% | Historical approximately 12-second demo runs recorded in Development and QA; different fixture from Production |
 
-These approximately 24% observations refer to an older installed process and
+These approximately 24% observations refer to an older running Production process and
 are retained as historical context, not the current paired baseline. They cannot
 be compared directly with the new executable or attributed entirely to polling.
-Current paired Release measurements are recorded separately when available;
+The native Production comparison below supersedes these historical references;
 physical-device integration and resource-budget coverage remain distinct gates.
+
+## Native Production comparison — 2026-11-28
+
+The official comparison uses the real signed macOS applications on the same
+existing local store, with no running timer, on the M4 / 16 GB / macOS 27.2.1 host.
+The locally built app bundles were launched from temporary QA directories.
+The native window was 1,383 × 923 points. The candidate was the verified
+Production-CloudKit executable identified below; navigation and existing History/
+weekly totals were checked without resetting the store.
+
+| Scenario | Before mean CPU | Before duration | Candidate mean CPU | Candidate duration / CPU time |
+| --- | ---: | ---: | ---: | --- |
+| Foreground Flow, idle animation | 30.266% | 28.481 s | 33.3503% | 34.0273 s / 11.3482 CPU s |
+| Visible weekly Statistics | 0.132% | 22.791 s | 0.02329% | 32.0007 s / 0.007451 CPU s |
+| Hidden Flow, no timer | 0.000% at display resolution | 22.767 s | 0.11314% | 28.0172 s / 0.031700 CPU s |
+
+There is one run per scenario. Before uses Activity Monitor cumulative CPU-time
+deltas displayed to 0.01 seconds; the zero hidden delta means no change visible
+at that precision, not proof of zero CPU. Foreground Flow snapshots were roughly
+29–33%. Candidate uses qualified adjacent native process-resource samples after
+discarding warmup. It verifies exact PID/start identity and `NSWorkspace` /
+`CGWindow` active/frontmost/not-hidden state at both endpoints for visible
+intervals, or hidden state for hidden intervals. Disqualified gaps are excluded.
+
+Candidate CPU counters are Mach ticks, converted with the validated
+`mach_timebase_info` ratio `125 / 3` nanoseconds per tick. Legacy observer fields
+named `user_cpu_ns` / `system_cpu_ns` are ticks despite their names. Weighted mean
+CPU divides summed converted CPU deltas by summed monotonic qualified intervals;
+100% is one occupied core. The sanitized JSON records this correction explicitly.
+
+| Binary | SHA-256 |
+| --- | --- |
+| Before, older local Production 1.5.1 (17) | `3e9f0326410aba8d32c6b34450e37620357d15ebd85350eeca5dd4d68b333f26` |
+| Candidate, Production CloudKit / development APNs | `2fd0512df899699615c3e1b62e3649fd58008acef388b55b8ba396bf0cd62151` |
+
+Raw observations and qualified intervals are retained locally in the ignored
+`DerivedData/QA/Architecture-2026-11-28/production-before.json` and
+`production-after.json`. Candidate PID was 58097; the JSON preserves its start
+identity and state qualification. These are operational evidence, not committed
+user-data fixtures.
+
+Different precision/duration and a single run do not establish a statistically
+supported improvement or regression. Candidate visible Flow remains far above
+the provisional 5% idle-animation target; this work has not resolved that load.
+Static Statistics and hidden idle are below the nominal 0.5% / 0.2% guides in these
+samples. Hidden and minimized states are not interchangeable device scenarios,
+and these observations do not establish a full budget pass. The renderer's idle
+cadence is configured at 30 FPS; actual frame rate, GPU/energy cost and hitches
+were not measured here. The active-timer/no-animation and 60 FPS budgets remain
+unverified by this comparison.
 
 ## Confirmed verification — 2026-11-28
 
 | Check | Result | Evidence limit |
 | --- | --- | --- |
 | Native macOS Xcode test host | 687 tests passed, 0 failures, 0 skipped | Actual native run; code coverage unavailable because profile extraction/merge was denied |
-| Portable scripts | 32 tests passed | Includes sampler and narrow architecture-check regressions; not runtime performance proof |
+| Portable scripts | 33 tests passed after the schema-2 counter-unit correction | Includes sampler and narrow architecture-check regressions; not runtime performance proof |
 | Notification backend | 40 tests passed with explicit in-memory HTTP adapter | Localhost binding failed with `EPERM`; no live socket/APNs validation |
 | Signed macOS Release | Build/signature and running app checked | Actual CloudKit entitlement is Production; APNs entitlement is development |
 | Generic iOS Release | Build passed, including embedded Watch | Does not prove physical iPhone/Watch behavior or paired exchange |
