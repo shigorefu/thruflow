@@ -107,11 +107,13 @@ struct FlowStreamSurface: View, Equatable {
             background: background
         )
 #else
-        TimelineView(.animation(
-            minimumInterval: FlowRenderCadence.frameInterval(isActive: isActive),
-            paused: animationIsPaused
-        )) { timeline in
-            GeometryReader { proxy in
+        let isPaused = animationIsPaused
+        // Resolve layout size outside the per-frame subtree.
+        GeometryReader { proxy in
+            TimelineView(.animation(
+                minimumInterval: FlowRenderCadence.frameInterval(isActive: isActive),
+                paused: isPaused
+            )) { timeline in
                 Rectangle()
                     .fill(background)
                     .colorEffect(
@@ -120,7 +122,7 @@ struct FlowStreamSurface: View, Equatable {
                             .float(Float(animationClock.phase(
                                 at: ProcessInfo.processInfo.systemUptime,
                                 visualState: state,
-                                isPaused: animationIsPaused
+                                isPaused: isPaused
                             ))),
                             .float(isActive ? 1 : 0),
                             .float(Float(state.progress)),
@@ -439,7 +441,7 @@ struct FlowStreamSurface: View, Equatable {
     }
 
     private var animationIsPaused: Bool {
-        reduceMotion || isUITesting || scenePhase != .active || !isRenderingEnabled
+        reduceMotion || Self.isUITesting || scenePhase != .active || !isRenderingEnabled
     }
 
     private var completedHalfBlocks: Int {
@@ -476,9 +478,8 @@ struct FlowStreamSurface: View, Equatable {
         reactionState.consume(breakInteraction, breakStyle: breakStyle)
     }
 
-    private var isUITesting: Bool {
-        ProcessInfo.processInfo.arguments.contains("--uitesting")
-    }
+    // Launch arguments cannot change during a process lifetime.
+    private static let isUITesting = ProcessInfo.processInfo.arguments.contains("--uitesting")
 
     private func accessibilityValue(
         _ state: FlowVisualState,
