@@ -33,9 +33,11 @@ struct IOSFlowView: View {
     @State private var taskFilter = IOSDashboardTaskFilter.task
     @State private var loadsRecentRecords = false
     @State private var recentRecords: IOSFlowRecentRecords?
+    @State private var selectedTodo: Todo?
+    @State private var selectedArea: Area?
 
-    private var dashboardBuilder: FlowDashboardBuilder {
-        FlowDashboardBuilder(calendar: calendar, dayBoundary: dayBoundary)
+    private var presentationActive: Bool {
+        isVisible && scenePhase == .active
     }
 
     init(
@@ -64,7 +66,7 @@ struct IOSFlowView: View {
     var body: some View {
         dashboardContent
         .background {
-            if isVisible, loadsRecentRecords {
+            if presentationActive, loadsRecentRecords {
                 IOSFlowRecentRecordsQuery { records in
                     recentRecords = records
                 }
@@ -160,34 +162,30 @@ struct IOSFlowView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)
             .merge(with: NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange))) { _ in
-            guard isVisible else { return }
+            guard presentationActive else { return }
             wallClockRevision = .now
             reconcileSelectedTodo()
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+            guard presentationActive else { return }
             preparationRevision += 1
         }
-        .task(id: isVisible) {
-            guard isVisible else {
+        .onChange(of: selectedContextRevision, initial: true) { _, _ in
+            resolveSelectedContext()
+        }
+        .task(id: presentationActive) {
+            guard presentationActive else {
                 loadsRecentRecords = false
                 return
             }
             await Task.yield()
-            guard !Task.isCancelled, isVisible else { return }
+            guard !Task.isCancelled, presentationActive else { return }
+            wallClockRevision = .now
             loadsRecentRecords = true
             presentMemoIfNeeded()
         }
         .task(id: preparationTaskID) {
             await prepareTodayAfterPresentation()
-        }
-        .task(id: refreshTaskID) {
-            guard isVisible, activeFlowStore.timerState != nil else { return }
-            while !Task.isCancelled, activeFlowStore.timerState != nil {
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled, isVisible else { return }
-                activeFlowStore.refresh(modelContext: modelContext)
-                presentMemoIfNeeded()
-            }
         }
         .task(id: dashboardSnapshotRefreshID) {
             await refreshDashboardCache()
@@ -202,27 +200,21 @@ struct IOSFlowView: View {
             presentMemoIfNeeded()
         }
         .onChange(of: activeFlowStore.phase) { _, _ in
-            if isVisible, let recentRecords {
-                cachedSnapshot = makeSnapshot(at: .now, records: recentRecords)
-            }
             presentMemoIfNeeded()
         }
         .onChange(of: activeFlowStore.timerState == nil) { _, isIdle in
             guard isIdle else { return }
             reconcileSelectedTodo()
         }
-        .onChange(of: isVisible) { _, newValue in
+        .onChange(of: presentationActive) { _, newValue in
             guard !newValue else { return }
             loadsRecentRecords = false
+        }
+        .onChange(of: isVisible) { _, newValue in
+            // Suspending the scene must preserve a presented editor and its draft.
+            guard !newValue, scenePhase == .active else { return }
             selectedHistoryItem = nil
         }
-    }
-
-    private var refreshTaskID: FlowRefreshTaskID {
-        FlowRefreshTaskID(
-            isVisible: isVisible,
-            phaseRawValue: activeFlowStore.timerState?.phase.rawValue
-        )
     }
 
     private var dashboardContent: some View {
@@ -234,11 +226,11 @@ struct IOSFlowView: View {
                     mode: activeFlowStore.selectedMode,
                     breakStyle: activeFlowStore.flowStreamBreakStyle,
                     breakInteraction: activeFlowStore.flowBreakInteraction,
-                    isVisible: isVisible,
+                    isVisible: presentationActive,
                     onOpenHistory: inspectTimelineSelection
                 )
                 IOSFlowPlayerCard(
-                    isVisible: isVisible,
+                    isVisible: presentationActive,
                     wallClockRevision: wallClockRevision,
                     selectedTodo: selectedTodo,
                     selectedArea: selectedArea,
@@ -248,7 +240,10 @@ struct IOSFlowView: View {
                     onToggleTodoCompletion: toggleTodoCompletion,
                     onSelectMode: { activeFlowStore.selectMode($0, modelContext: modelContext) },
                     onTransportAction: handleTransportAction,
-                    onAppDayChange: { reconcileSelectedTodo(now: $0) }
+                    onAppDayChange: {
+                        preparationRevision += 1
+                        reconcileSelectedTodo(now: $0)
+                    }
                 )
                 #if DEBUG
                 .modifier(IOSFlowScreenshotTimerTarget())
@@ -314,13 +309,27 @@ struct IOSFlowView: View {
         }
     }
 
-    private var selectedTodo: Todo? {
-        todos.first { $0.id == activeFlowStore.selectedTodoID }
+    private var selectedContextRevision: IOSFlowSelectedContextRevision {
+        IOSFlowSelectedContextRevision(
+            isVisible: presentationActive,
+            selectedTodoID: activeFlowStore.selectedTodoID,
+            selectedAreaID: activeFlowStore.selectedAreaID,
+            selectedTodoUpdate: selectedTodo?.updatedAt,
+            selectedTodoAreaID: selectedTodo?.area?.id,
+            todoCount: todos.count,
+            latestTodoUpdate: todos.first?.updatedAt,
+            areaCount: areas.count,
+            latestAreaUpdate: areas.first?.updatedAt
+        )
     }
 
-    private var selectedArea: Area? {
-        if let area = selectedTodo?.area { return area }
-        return areas.first { $0.id == activeFlowStore.selectedAreaID }
+    private func resolveSelectedContext() {
+        guard presentationActive else { return }
+        // Resolve only when selection or query data changes. Timer ticks receive
+        // these captured models and never traverse the dashboard's Task list.
+        let todo = todos.first { $0.id == activeFlowStore.selectedTodoID }
+        selectedTodo = todo
+        selectedArea = todo?.area ?? areas.first { $0.id == activeFlowStore.selectedAreaID }
     }
 
     private var tint: Color {
@@ -332,36 +341,25 @@ struct IOSFlowView: View {
         tint.opacity(activeFlowStore.timerState == nil ? 0.025 : 0.055)
     }
 
-    private func makeSnapshot(at date: Date, records: IOSFlowRecentRecords) -> FlowDashboardSnapshot {
-        let day = dayBoundary.day(containing: date, calendar: calendar)
-        let interval = dayBoundary.interval(for: day, calendar: calendar)
-        let daySessions = records.sessions.filter { interval.contains($0.startedAt) }
-        let dayBreaks = records.breaks.filter { interval.contains($0.startedAt) }
-
-        return dashboardBuilder.build(
-            date: date,
-            sessions: daySessions,
-            breaks: dayBreaks,
-            activeSessionID: activeFlowStore.activeSession?.id,
-            activeFocusSeconds: activeFlowStore.actualFocusSeconds(now: date),
-            visualIdentityID: DailyFlowIdentity.resolve(from: areas)
-        )
-    }
-
     private var dashboardSnapshotRefreshID: IOSFlowDashboardRefreshID {
         IOSFlowDashboardRefreshID(
-            isVisible: isVisible,
+            isVisible: presentationActive,
             recordsRevision: recentRecords?.revision,
             areaCount: areas.count,
             latestAreaUpdate: areas.first?.updatedAt,
             activeSessionID: activeFlowStore.activeSession?.id,
-            phase: activeFlowStore.timerState?.phase.rawValue
+            timerState: activeFlowStore.timerState,
+            todos: todoGroupsRefreshID,
+            calendar: calendar,
+            dayBoundaryHour: dayBoundary.hour,
+            wallClockRevision: wallClockRevision,
+            preparationRevision: preparationRevision
         )
     }
 
     private var preparationTaskID: IOSFlowPreparationID {
         IOSFlowPreparationID(
-            isVisible: isVisible,
+            isVisible: presentationActive,
             areaCount: areas.count,
             latestAreaUpdate: areas.first?.updatedAt,
             todoCount: todos.count,
@@ -378,17 +376,20 @@ struct IOSFlowView: View {
 
     private var todoGroupsRefreshID: IOSFlowTodoRefreshID {
         IOSFlowTodoRefreshID(
-            isVisible: isVisible,
+            isVisible: presentationActive,
             todoCount: todos.count,
-            latestTodoUpdate: todos.first?.updatedAt
+            latestTodoUpdate: todos.first?.updatedAt,
+            calendar: calendar,
+            dayBoundaryHour: dayBoundary.hour,
+            preparationRevision: preparationRevision
         )
     }
 
     @MainActor
     private func prepareTodayAfterPresentation() async {
-        guard isVisible else { return }
+        guard presentationActive else { return }
         await Task.yield()
-        guard !Task.isCancelled, isVisible else { return }
+        guard !Task.isCancelled, presentationActive else { return }
         prepareToday()
         reconcileSelectedTodo()
         configureInitialContextIfNeeded()
@@ -396,22 +397,55 @@ struct IOSFlowView: View {
 
     @MainActor
     private func refreshDashboardCache() async {
-        guard isVisible, !Task.isCancelled, let recentRecords else { return }
-        cachedSnapshot = makeSnapshot(at: .now, records: recentRecords)
+        guard presentationActive, !Task.isCancelled, let recentRecords else { return }
+        let request = dashboardSnapshotRefreshID
+        do {
+            let input = try await FlowDashboardProjectionActor.loadInput(
+                modelContainer: modelContext.container,
+                date: .now,
+                calendar: calendar,
+                dayBoundary: dayBoundary
+            )
+            guard !Task.isCancelled, presentationActive, request == dashboardSnapshotRefreshID else { return }
 
-        while !Task.isCancelled, isVisible, activeFlowStore.timerState != nil {
-            try? await Task.sleep(for: .seconds(5))
-            guard !Task.isCancelled, isVisible else { return }
-            cachedSnapshot = makeSnapshot(at: .now, records: recentRecords)
+            // Reuse immutable input for visible growth. The actor rereads only
+            // for data/command/foreground events, never for presentation ticks.
+            repeat {
+                let date = Date.now
+                let projection = await FlowDashboardProjectionActor.project(
+                    input: input,
+                    date: date,
+                    calendar: calendar,
+                    dayBoundary: dayBoundary,
+                    activeSessionID: activeFlowStore.activeSession?.id,
+                    activeFocusSeconds: activeFlowStore.actualFocusSeconds(now: date),
+                    visualIdentityID: DailyFlowIdentity.resolve(from: areas)
+                )
+                guard !Task.isCancelled, presentationActive, request == dashboardSnapshotRefreshID else { return }
+                if let snapshot = projection.materialize(sessions: recentRecords.sessions, breaks: recentRecords.breaks) {
+                    cachedSnapshot = snapshot
+                }
+                guard dashboardChangesWithTime else { return }
+                try await Task.sleep(for: .seconds(5))
+            } while !Task.isCancelled && presentationActive && request == dashboardSnapshotRefreshID
+        } catch is CancellationError {
+            return
+        } catch {
+            guard !Task.isCancelled, presentationActive, request == dashboardSnapshotRefreshID else { return }
+            PersistenceIssueCenter.shared.log(error, operation: .dataLoad)
         }
+    }
+
+    private var dashboardChangesWithTime: Bool {
+        activeFlowStore.phase == .focusing || activeFlowStore.phase == .breakTime
     }
 
     @MainActor
     private func refreshTodoGroupsCache() async {
-        guard isVisible else { return }
+        guard presentationActive else { return }
 
         if cachedTodoGroups == nil { await Task.yield() }
-        guard !Task.isCancelled, isVisible else { return }
+        guard !Task.isCancelled, presentationActive else { return }
 
         cachedTodoGroups = FlowDashboardTodoGroupBuilder(
             calendar: calendar,
@@ -450,7 +484,13 @@ struct IOSFlowView: View {
 
     private func toggleTodoCompletion(_ todo: Todo) {
         if todo.setManuallyCompleted(!todo.isCompleted) {
-            _ = modelContext.saveReporting(.flowUpdate)
+            guard modelContext.saveReporting(.flowUpdate) else { return }
+            if !todo.isArchived, !todo.isDeleted,
+               todo.externalTaskLink?.completionChanges?.isEmpty == false {
+                ConnectorUserActionCenter.taskCompletionCommitted(
+                    todoIDs: [todo.id], modelContext: modelContext
+                )
+            }
         }
     }
 
@@ -541,7 +581,7 @@ struct IOSFlowView: View {
     }
 
     private func reconcileSelectedTodo(now: Date = .now) {
-        guard isVisible else { return }
+        guard presentationActive else { return }
         activeFlowStore.reconcileSelectedTodoForCurrentDay(
             todos: todos,
             areas: areas,
@@ -552,7 +592,7 @@ struct IOSFlowView: View {
     }
 
     private func presentMemoIfNeeded() {
-        guard isVisible, !showsContextPicker, !isMemoDismissing else { return }
+        guard presentationActive, !showsContextPicker, !isMemoDismissing else { return }
         if showsMemo, let requestID = presentedTaskSwitchID {
             if activeFlowStore.pendingTaskSwitch?.id != requestID { dismissMemo() }
             return
@@ -620,24 +660,39 @@ struct IOSFlowView: View {
 
 }
 
-private struct FlowRefreshTaskID: Hashable {
+private struct IOSFlowSelectedContextRevision: Hashable {
     let isVisible: Bool
-    let phaseRawValue: String?
+    let selectedTodoID: UUID?
+    let selectedAreaID: UUID?
+    let selectedTodoUpdate: Date?
+    let selectedTodoAreaID: UUID?
+    let todoCount: Int
+    let latestTodoUpdate: Date?
+    let areaCount: Int
+    let latestAreaUpdate: Date?
 }
 
-private struct IOSFlowDashboardRefreshID: Hashable {
+private struct IOSFlowDashboardRefreshID: Equatable {
     let isVisible: Bool
     let recordsRevision: IOSFlowRecentRecordsRevision?
     let areaCount: Int
     let latestAreaUpdate: Date?
     let activeSessionID: UUID?
-    let phase: String?
+    let timerState: FlowTimerState?
+    let todos: IOSFlowTodoRefreshID
+    let calendar: Calendar
+    let dayBoundaryHour: Int
+    let wallClockRevision: Date
+    let preparationRevision: Int
 }
 
 private struct IOSFlowTodoRefreshID: Hashable {
     let isVisible: Bool
     let todoCount: Int
     let latestTodoUpdate: Date?
+    let calendar: Calendar
+    let dayBoundaryHour: Int
+    let preparationRevision: Int
 }
 
 private struct IOSFlowPreparationID: Hashable {

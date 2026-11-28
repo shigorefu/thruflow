@@ -17,14 +17,31 @@ private nonisolated struct TogglURLTransport: ConnectorHTTPTransport {
 
 /// Toggl Track API v9, distinct from the Toggl Focus API.
 @MainActor final class TogglTrackClient: TogglTrackClientProtocol {
+    private let worker: TogglTrackWorker
+
+    init(token: String, transport: (any ConnectorHTTPTransport)? = nil, requestSpacing: TimeInterval = 1.1) {
+        worker = TogglTrackWorker(
+            token: token, transport: transport ?? TogglURLTransport(), requestSpacing: requestSpacing
+        )
+    }
+
+    func account() async throws -> ConnectorAccount { try await worker.account() }
+    func workspaces() async throws -> [TogglWorkspace] { try await worker.workspaces() }
+    func projects() async throws -> [TogglProject] { try await worker.projects() }
+    func create(_ payload: TogglTimePayload) async throws -> Int64 { try await worker.create(payload) }
+    func find(_ payload: TogglTimePayload) async throws -> Int64? { try await worker.find(payload) }
+}
+
+/// Keep response decoding, payload matching, and request pacing on one worker.
+private actor TogglTrackWorker {
     private let token: String
     private let transport: any ConnectorHTTPTransport
     private let requestSpacing: TimeInterval
     private var lastRequest: Date = .distantPast
 
-    init(token: String, transport: (any ConnectorHTTPTransport)? = nil, requestSpacing: TimeInterval = 1.1) {
+    init(token: String, transport: any ConnectorHTTPTransport, requestSpacing: TimeInterval) {
         self.token = token
-        self.transport = transport ?? TogglURLTransport()
+        self.transport = transport
         self.requestSpacing = requestSpacing
     }
 

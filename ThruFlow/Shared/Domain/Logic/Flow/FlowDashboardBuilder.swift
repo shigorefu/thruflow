@@ -161,7 +161,7 @@ struct FlowDashboardBreak: Identifiable {
     }
 }
 
-struct FlowDashboardSeriesSpan: Identifiable {
+nonisolated struct FlowDashboardSeriesSpan: Identifiable, Sendable {
     let id: UUID
     let startedAt: Date
     let endedAt: Date
@@ -303,174 +303,15 @@ struct FlowDashboardBuilder {
         visualIdentityID: UUID? = nil,
         explicitDay: Date? = nil
     ) -> FlowDashboardSnapshot {
-        let day = explicitDay.map(calendar.startOfDay(for:))
-            ?? dayBoundary.day(containing: date, calendar: calendar)
-        let dayInterval = dayBoundary.interval(for: day, calendar: calendar)
-        let dayStart = dayInterval.start
-        let nextDay = dayInterval.end
-        let dayDuration = max(dayInterval.duration, 1)
-
-        let segments = sessions.flatMap { session -> [FlowDashboardSegment] in
-            guard dayBoundary.contains(session.startedAt, in: day, calendar: calendar),
-                  session.status != .interrupted else {
-                return []
-            }
-
-            let isActive = session.id == activeSessionID
-            let resolvedFocusSeconds = isActive
-                ? max(session.resolvedActualFocusDurationSeconds, activeFocusSeconds)
-                : session.resolvedActualFocusDurationSeconds
-
-            if !session.resolvedSegments.isEmpty {
-                return session.resolvedSegments.compactMap { segment in
-                    let focusSeconds = segment.endFocusSeconds.map { max(0, $0 - segment.startFocusSeconds) }
-                        ?? (isActive ? max(0, resolvedFocusSeconds - segment.startFocusSeconds) : 0)
-                    guard focusSeconds > 0 else { return nil }
-
-                    return dashboardSegment(
-                        id: segment.id,
-                        session: session,
-                        storedSegment: segment,
-                        area: segment.area,
-                        todo: segment.todo,
-                        startedAt: segment.startedAt,
-                        endedAt: segment.endedAt ?? (isActive ? date : nil),
-                        focusSeconds: focusSeconds,
-                        isActive: isActive && segment.endedAt == nil,
-                        day: dayStart,
-                        dayDuration: dayDuration
-                    )
-                }
-            }
-
-            let focusSeconds = isActive && resolvedFocusSeconds < FlowTimerEngine.minimumCreditableFocusDurationSeconds
-                ? 0
-                : resolvedFocusSeconds
-            guard focusSeconds > 0 else { return [] }
-
-            return [dashboardSegment(
-                id: session.id,
-                session: session,
-                storedSegment: nil,
-                area: session.area,
-                todo: session.todo,
-                startedAt: session.startedAt,
-                endedAt: isActive && session.endedAt == nil ? date : session.endedAt,
-                focusSeconds: focusSeconds,
-                isActive: isActive,
-                day: dayStart,
-                dayDuration: dayDuration
-            )]
+        let input = FlowDashboardProjectionActor.capture(sessions: sessions, breaks: storedBreaks)
+        let projection = input.project(
+            date: date, calendar: calendar, dayBoundary: dayBoundary,
+            activeSessionID: activeSessionID, activeFocusSeconds: activeFocusSeconds,
+            visualIdentityID: visualIdentityID, explicitDay: explicitDay
+        )
+        guard let snapshot = projection.materialize(sessions: sessions, breaks: storedBreaks) else {
+            preconditionFailure("A projection must bind to the models used to capture it.")
         }
-        .sorted { $0.startFraction < $1.startFraction }
-
-        let sessionIDs = Set(segments.map { $0.session.id })
-        let breaks = storedBreaks.compactMap { flowBreak -> FlowDashboardBreak? in
-            guard !flowBreak.isDeleted,
-                  dayBoundary.contains(flowBreak.startedAt, in: day, calendar: calendar),
-                  sessionIDs.contains(flowBreak.previousSessionID) else {
-                return nil
-            }
-
-            let end = flowBreak.resolvedEndAt(referenceDate: date)
-            guard end > flowBreak.startedAt else { return nil }
-
-            return FlowDashboardBreak(
-                id: flowBreak.id,
-                storedBreak: flowBreak,
-                seriesID: flowBreak.seriesID,
-                startedAt: flowBreak.startedAt,
-                endedAt: min(end, nextDay),
-                plannedDurationSeconds: flowBreak.plannedDurationSeconds,
-                isLongBreak: flowBreak.isLongBreak,
-                isActive: flowBreak.timerStoppedAt == nil
-            )
-        }
-        .sorted { $0.startedAt < $1.startedAt }
-
-        let seriesSpans = Dictionary(grouping: segments, by: \.seriesID)
-            .compactMap { seriesID, values -> FlowDashboardSeriesSpan? in
-                let seriesBreaks = breaks.filter { $0.seriesID == seriesID }
-                guard !seriesBreaks.isEmpty,
-                      let first = values.map(\.startedAt).min(),
-                      let last = values.map(\.endedAt).max() else {
-                    return nil
-                }
-
-                return FlowDashboardSeriesSpan(
-                    id: seriesID,
-                    startedAt: min(first, seriesBreaks.map(\.startedAt).min() ?? first),
-                    endedAt: max(last, seriesBreaks.map(\.endedAt).max() ?? last)
-                )
-            }
-            .sorted { $0.startedAt < $1.startedAt }
-
-        let totalFocusSeconds = segments.reduce(0) { $0 + $1.focusSeconds }
-        let groupedColors = Dictionary(grouping: segments, by: \FlowDashboardSegment.colorHex)
-            .map { colorHex, values in
-                (colorHex: colorHex, seconds: values.reduce(0) { $0 + $1.focusSeconds })
-            }
-            .sorted {
-                if $0.seconds != $1.seconds {
-                    return $0.seconds > $1.seconds
-                }
-                return $0.colorHex < $1.colorHex
-            }
-        let paletteTotal = max(groupedColors.reduce(0) { $0 + $1.seconds }, 1)
-        let appearance = DailyFlowAppearance(
-            date: day,
-            identityID: visualIdentityID,
-            calendar: calendar
-        )
-
-        return FlowDashboardSnapshot(
-            date: day,
-            totalFocusSeconds: totalFocusSeconds,
-            flowCount: Set(segments.map { $0.session.id }).count,
-            segments: segments,
-            breaks: breaks,
-            seriesSpans: seriesSpans,
-            palette: groupedColors.map(\.colorHex),
-            paletteWeights: groupedColors.map { Double($0.seconds) / Double(paletteTotal) },
-            dailyVisualSeed: appearance.seed
-        )
-    }
-
-    private func dashboardSegment(
-        id: UUID,
-        session: FlowSession,
-        storedSegment: FlowSegment?,
-        area: Area?,
-        todo: Todo?,
-        startedAt: Date,
-        endedAt: Date?,
-        focusSeconds: Int,
-        isActive: Bool,
-        day: Date,
-        dayDuration: TimeInterval
-    ) -> FlowDashboardSegment {
-        let start = min(max(startedAt.timeIntervalSince(day) / dayDuration, 0), 1)
-        let resolvedEnd = endedAt ?? startedAt.addingTimeInterval(TimeInterval(focusSeconds))
-        let end = min(max(resolvedEnd.timeIntervalSince(day) / dayDuration, start), 1)
-
-        return FlowDashboardSegment(
-            id: id,
-            session: session,
-            seriesID: session.seriesID ?? session.id,
-            storedSegment: storedSegment,
-            startedAt: startedAt,
-            endedAt: resolvedEnd,
-            startFraction: start,
-            endFraction: min(1, max(end, start + (1 / dayDuration))),
-            focusSeconds: focusSeconds,
-            taskID: todo?.id,
-            areaID: area?.id ?? id,
-            areaName: area?.name ?? String(localized: "その他"),
-            colorHex: area?.colorHex ?? "#8E8E93",
-            symbol: area?.symbolName ?? "📥",
-            taskTitle: todo.map(TodoDisplay.title(for:))
-                ?? String(localized: "(\(area?.name ?? String(localized: "その他")))"),
-            isActive: isActive
-        )
+        return snapshot
     }
 }

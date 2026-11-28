@@ -1802,3 +1802,62 @@ and on the final Shared and native source. Regression assertions distinguish
 empty, zero and negative presentation inputs. Builds, test execution and native
 layout inspection remain separate verification steps; source agreement alone
 does not establish those results.
+
+
+### 2026-11-28 — Flow presentation eligibility and semantic deadlines
+
+Accepted: per-second Flow presentation consumes context captured outside its
+clock closures rather than searching the Task list for progress or color. Native
+visibility suspends presentation work for hidden, minimized, occluded or inactive
+surfaces. Reopening projects the current date immediately. Retained feature roots
+preserve navigation and drafts while expensive hidden content stops participating
+in layout. Main-window and menu-bar player visibility are independent; the visible
+Mac status-item countdown remains a separate lightweight clock.
+
+The shared store replaces its repeating display clock with a single semantic
+boundary task. Adaptive transitions and Live Activity overtime remain independent
+of presentation; foreground synchronization catches up immediately. Dashboard commands/data revisions and foreground entry reread the day on a
+SwiftData model actor; immutable values cross to background aggregate/palette/
+timeline calculations. Visible five-second live-growth projections reuse those
+values without new database reads and stop when hidden. Native editor model
+references are rebound only in their owning context. Stale/cancelled requests
+cannot replace current presentation. The 450 ms mode commit remains deferred
+MainActor persistence, as accepted
+on 2026-10-30. No persistence schema, history, notification or timer elapsed-time
+rule changes are introduced. Runtime CPU and signed integration evidence must be
+reported separately from source review and unsigned builds.
+
+
+Finite custom timeline schedules require a clock-subtree identity change after
+exhaustion. Player clocks restart on cadence/visibility or boundary changes;
+visible running mode transitions retain their dial identity and animation. Day
+timeline clocks restart on visibility changes. Outer player, draft and popover
+identities remain stable. Mac status-item countdown tasks stop in fixed paused
+and awaiting states and refresh immediately on timer commands. Native restore
+and pause/resume evidence is required in addition to schedule identity unit tests.
+
+
+### 2026-11-28 — Connectors run only after explicit actions
+
+Accepted: remove periodic connector scans, foreground/startup synchronization and
+generic persistence/CloudKit triggers. Explicit Import/Refresh/Enable and committed
+linked checkbox actions request import delivery; committed completed Flow/History
+commands and explicit Send now/Retry request Toggl export. Mapping Save remains
+configuration-only. Failed transactions emit no action. Watch/remote commands stay
+durable until an explicit supported-client action requests delivery.
+
+Each store coalesces explicit requests, owns one active worker and stops after
+its queue drains. Background-owned contexts perform heavy reads, validation and import preparation;
+immutable values cross actors. A short final MainActor reread/merge/save applies
+acknowledgements and relevant imported Tasks atomically with local checkbox
+commands. Duplicate repair preserves its existing history reconciliation path;
+this correctness exception is not claimed to be fully background I/O. Toggl uses background file I/O,
+loads the full outbox lazily on a relevant action/settings opening, excludes
+captured sessions before payload construction and does not rewrite unchanged
+outboxes. Provider decoding/mapping is kept away from UI coordination. Native
+permission/authentication remains at its supported presentation boundary;
+non-authorizing action consequences never permit interactive Keychain access.
+Durable UUID commands, retry/uncertain-request safeguards and persisted schema
+remain unchanged. Production idle measurements and delivery tests are separate
+verification requirements; isolated demo timing does not represent configured
+Production connectors.

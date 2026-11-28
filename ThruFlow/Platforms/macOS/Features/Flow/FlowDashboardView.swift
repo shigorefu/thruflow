@@ -35,17 +35,21 @@ struct FlowDashboardView: View {
     @Binding private var cachedSnapshot: FlowDashboardSnapshot?
     @Binding private var cachedTodoGroups: FlowDashboardTodoGroups?
     let isVisible: Bool
+    let isWindowVisible: Bool
+    private var presentationActive: Bool { isVisible && isWindowVisible }
     let onOpenTasks: (TaskCalendarFilter) -> Void
 
     private let progressCalculator = TodoProgressCalculator()
     init(
         isVisible: Bool = true,
+        isWindowVisible: Bool = true,
         areas: [Area],
         cachedSnapshot: Binding<FlowDashboardSnapshot?>,
         cachedTodoGroups: Binding<FlowDashboardTodoGroups?>,
         onOpenTasks: @escaping (TaskCalendarFilter) -> Void = { _ in }
     ) {
         self.isVisible = isVisible
+        self.isWindowVisible = isWindowVisible
         self.areas = areas
         self.onOpenTasks = onOpenTasks
         _cachedSnapshot = cachedSnapshot
@@ -55,7 +59,7 @@ struct FlowDashboardView: View {
     var body: some View {
         dashboardContent
         .background {
-            if isVisible && preparesDashboard {
+            if presentationActive && preparesDashboard {
                 FlowDashboardData(
                     areas: areas,
                     showsTrend: statisticsPage == .trend,
@@ -81,8 +85,8 @@ struct FlowDashboardView: View {
             editingTodo = nil
             showsQuickComposer = false
         }
-        .task(id: isVisible) {
-            guard isVisible else {
+        .task(id: presentationActive) {
+            guard presentationActive else {
                 preparesDashboard = false
                 return
             }
@@ -133,7 +137,7 @@ struct FlowDashboardView: View {
                             .frame(width: leftColumnWidth)
                             .frame(height: Self.topPanelHeight)
 
-                        FlowMiniPlayerView(style: .dashboard)
+                        FlowMiniPlayerView(style: .dashboard, isVisible: presentationActive)
                             .frame(width: Self.widePlayerWidth, height: Self.topPanelHeight)
                     }
 
@@ -150,7 +154,7 @@ struct FlowDashboardView: View {
                 .frame(width: availableWidth)
             } else {
                 VStack(spacing: Self.panelSpacing) {
-                    FlowMiniPlayerView(style: .dashboard)
+                    FlowMiniPlayerView(style: .dashboard, isVisible: presentationActive)
                         .frame(maxWidth: .infinity)
                         .frame(minHeight: 360)
                         .fixedSize(horizontal: false, vertical: true)
@@ -171,7 +175,7 @@ struct FlowDashboardView: View {
         FlowDashboardStage(
             snapshot: snapshot,
             isLoaded: cachedSnapshot != nil,
-            isVisible: isVisible
+            isVisible: presentationActive
         ) { now in
             FlowDashboardTimeline(
                 snapshot: snapshot,
@@ -291,7 +295,11 @@ struct FlowDashboardView: View {
 
     private func toggleTodo(_ todo: Todo) {
         guard todo.setManuallyCompleted(!todo.isCompleted) else { return }
-        _ = modelContext.saveReporting(.flowUpdate)
+        guard modelContext.saveReporting(.flowUpdate) else { return }
+        if !todo.isArchived, !todo.isDeleted,
+           todo.externalTaskLink?.completionChanges?.isEmpty == false {
+            ConnectorUserActionCenter.taskCompletionCommitted(todoIDs: [todo.id], modelContext: modelContext)
+        }
     }
 
 

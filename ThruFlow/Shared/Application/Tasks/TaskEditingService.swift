@@ -42,6 +42,7 @@ struct TaskEditingService {
         let errors = validationErrors(for: draft, editing: todo)
         guard errors.isEmpty else { throw TaskEditingError.validation(errors) }
 
+        let previousCompletionIDs = Set(todo?.externalTaskLink?.completionChanges?.map(\.id) ?? [])
         let journal = EditorMutationJournal(modelContext: modelContext)
         if let todo { journal.capture(todo) }
         do {
@@ -85,6 +86,10 @@ struct TaskEditingService {
                 savedTodo = created
             }
             try saveChanges(modelContext)
+            if savedTodo.measurement == .checkbox,
+               savedTodo.externalTaskLink?.completionChanges?.contains(where: { !previousCompletionIDs.contains($0.id) }) == true {
+                ConnectorUserActionCenter.taskCompletionCommitted(todoIDs: [savedTodo.id], modelContext: modelContext)
+            }
             return savedTodo
         } catch {
             journal.restore(modelContext: modelContext)

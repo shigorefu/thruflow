@@ -1,6 +1,6 @@
 import Foundation
 
-struct TaskTimingReconciler {
+nonisolated struct TaskTimingReconciler {
     /// Progress and generation timestamps cannot supersede an explicit timing edit.
     /// A cleared clock is an edit too; always copy the time and reminder together.
     func merge(todos: [Todo], into canonical: Todo) {

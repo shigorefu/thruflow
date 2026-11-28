@@ -60,3 +60,79 @@ clocks. The player's one-second presentation updates are scoped to the dial and
 live Task progress. Controls observe the focus deadline and player state, and
 Task selection follows the configured app-day boundary. The clock for checking
 timer phase transitions remains separate from rendering.
+
+Presentation schedules are suspended when their surface is not eligible to render.
+On Mac eligibility follows the actual host window (including minimization,
+occlusion, ordering out and application hiding), independently for the main window
+and menu-bar player. On iPhone/iPad it requires the selected feature and an active
+scene. Returning to a visible surface projects the current date immediately rather
+than replaying missed ticks. Selected Task/Area lookup and color selection occur
+outside the per-second timeline closures; those closures consume captured context.
+Dashboard data/command/foreground revisions trigger a day-range read on a
+SwiftData model actor. It returns immutable value records, never models or a
+context. Day aggregates, palettes and timeline projection run away from the UI
+actor. The visible dashboard reuses those values every five seconds for live
+focus totals and stream growth without another database read. Only reference
+rebinding for native editors returns to the owning context. Cancellation and
+request identity discard obsolete results; missing references retain the prior
+snapshot until the owning query catches up. Hidden dashboards suspend this work.
+Existing persistence notifications and synchronization probes continue through
+the background reader.
+
+The store has no repeating one-second display clock. It schedules only the next
+semantic deadline: adaptive focus transition or Live Activity overtime boundary.
+These deadlines remain independent of view visibility, with immediate timer and
+Live Activity catch-up on foreground entry and system-clock changes. Elapsed time remains date-derived;
+notifications, segments, deferred mode-save/rollback and persistent fields retain
+their existing rules. The visible Mac status-item countdown keeps its own clock.
+
+Finite custom timeline sequences are restarted by changing only the clock
+subtree identity when visibility/cadence or a scheduled boundary changes. This
+ensures immediate Date-based catch-up after restore and pause/resume without
+replacing player drafts or interrupting running mode-ring animation. Day timeline
+clocks likewise restart when their surface becomes visible. The Mac status-item
+countdown refreshes on timer commands and schedules seconds only while its text
+changes with time; a fixed paused or awaiting state has no repeating label task.
+
+
+### 2026-11-28 validation
+
+The shared owner and independent macOS and iOS/iPadOS reviewers agreed on the
+common visibility, background-projection and clock-restart contract and the final
+source. The final macOS unit suite passed 621 tests in 62 suites. Both macOS and
+iOS Release builds passed; the iOS build included the embedded Watch app. The
+isolated iOS simulator demo also built and ran on iPhone 17 with iOS 27.2.
+
+Native isolated macOS checks confirmed immediate catch-up after restoring a
+minimized window, an advancing countdown, a fixed paused display, correct resume,
+and functional rapid Short/Deep/Standard mode changes. Comparable approximately
+12-second minimized running samples fell from 20.055% to 4.331% of one CPU core;
+paused minimized CPU was 0.250%. No builds ran during these measurements. These
+are bounded demo measurements, not a promise of zero CPU usage. The visible Mac
+status-item countdown intentionally retains its one-second clock while running;
+fixed paused and awaiting states do not schedule label ticks.
+
+Native iPhone simulator checks confirmed start, fixed pause, resume, background
+via Home and immediate elapsed-time catch-up on return, followed by an advancing
+countdown. Rapid mode switching on iOS was not visually verified because the
+available interaction surface could not complete those taps. No frame-rate or
+animation-smoothness measurement is claimed. General occlusion/MenuBarExtra
+interaction coverage, physical-device behavior, signed CloudKit exchange,
+notifications, Live Activities and Watch integration remain unverified by these
+checks; successful builds do not establish those integrations.
+
+
+## Explicit connector work
+
+Connector registration does no work. Typed post-commit user intents are the only
+application-command trigger; generic save/import notifications and lifecycle
+changes never enqueue connector synchronization. A worker coalesces requests and
+stops when drained, with no periodic fallback. Read/preparation contexts are constructed away from MainActor and return only
+value records. Final acknowledgement and targeted import application use a short
+synchronous MainActor reread/merge/save so local checkbox commits cannot interleave
+and lose a newer UUID command. The full metadata scan and insertion-index
+preparation remain background work; duplicate repair retains its existing history
+reconciliation path and is not claimed to be entirely off the UI actor. Provider
+mapping/decoding and durable Toggl file operations follow the same ownership
+rule. UI configuration metadata and supported native authorization stay with
+presentation. See [Connectors](CONNECTORS.md) for action, retry and Watch limits.

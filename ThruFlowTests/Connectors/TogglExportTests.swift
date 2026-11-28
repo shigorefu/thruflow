@@ -87,8 +87,8 @@ import Testing
         await store.loadOptions()
         #expect(authorizationCalls == 0)
         #expect(client.accountCalls == 1)
-        try store.setEnabled(false)
-        try store.setEnabled(true, now: start)
+        try await store.setEnabled(false)
+        try await store.setEnabled(true, now: start)
         #expect(authorizationCalls == 1)
         #expect(store.configuration?.enabledAt == start)
         #expect(store.configuration?.areaProjects == config(area).areaProjects)
@@ -113,8 +113,8 @@ import Testing
             factory: { _ in client }
         )
 
-        try store.setEnabled(false)
-        #expect(throws: (any Error).self) { try store.setEnabled(true) }
+        try await store.setEnabled(false)
+        await #expect(throws: (any Error).self) { try await store.setEnabled(true) }
 
         #expect(authorizationCalls == 1)
         #expect(store.configuration?.isEnabled == false)
@@ -207,12 +207,12 @@ import Testing
         await store.synchronize(modelContext: container.mainContext, now: start.addingTimeInterval(1000))
         #expect(store.lastSyncResult == .delivered(1))
 
-        try store.configure(workspaceID: 10, areaProjects: [area.id.uuidString: 20], enabled: true)
+        try await store.configure(workspaceID: 10, areaProjects: [area.id.uuidString: 20], enabled: true)
         #expect(store.lastSyncResult == nil)
         await store.synchronize(modelContext: container.mainContext, now: start.addingTimeInterval(1030))
         #expect(store.lastSyncResult == .noNewEntries)
 
-        try store.disconnect()
+        try await store.disconnect()
         #expect(store.lastSyncResult == nil)
         #expect(store.configuration == nil)
         #expect(client.created.count == 1)
@@ -323,6 +323,23 @@ import Testing
         #expect(client.created.count == 1)
     }
 
+    @Test func repeatedUserActionRespectsRateLimitWithoutScheduledRetry() async throws {
+        let (container, area, _) = try setup()
+        let storage = TogglMemoryStorage()
+        storage.state.configuration = config(area)
+        let credentials = InMemoryConnectorCredentials()
+        try credentials.save(ConnectorCredentials(accessToken: "test"), for: .toggl)
+        let client = FakeTogglClient()
+        client.createError = TogglError.rateLimited(3600)
+        let store = TogglExportStore(credentials: credentials, storage: storage,
+                                    deviceID: "device-a", factory: { _ in client })
+        await store.synchronize(modelContext: container.mainContext, now: start.addingTimeInterval(1000))
+        let calls = client.accountCalls
+        await store.synchronize(modelContext: container.mainContext, now: start.addingTimeInterval(1001))
+        #expect(client.accountCalls == calls)
+        #expect(storage.state.jobs.first?.uncertain == false)
+    }
+
     @Test func missingSegmentsWaitAndLaterEditsDoNotExportAgain() async throws {
         let (container, area, session) = try setup()
         let original = session.resolvedSegments
@@ -381,7 +398,7 @@ import Testing
         await store.synchronize(modelContext: container.mainContext, now: start.addingTimeInterval(1000))
         #expect(client.created.count == 1)
         #expect(store.pendingJobs.first?.uncertain == true)
-        try store.allowRetry(jobID: try #require(store.pendingJobs.first?.id))
+        try await store.allowRetry(jobID: try #require(store.pendingJobs.first?.id))
         await store.synchronize(modelContext: container.mainContext, now: start.addingTimeInterval(1000))
         #expect(client.created.count == 2)
         #expect(store.pendingJobs.isEmpty)
@@ -433,7 +450,7 @@ import Testing
         await store.connect(token: "private-token-for-test")
         #expect(try credentials.read(for: .toggl)?.accessToken == "private-token-for-test")
         #expect(!String(data: try JSONEncoder().encode(memory.state), encoding: .utf8)!.contains("private-token-for-test"))
-        try store.disconnect()
+        try await store.disconnect()
         #expect(try credentials.read(for: .toggl) == nil)
         #expect(try container.mainContext.fetchCount(FetchDescriptor<FlowSession>()) == 1)
     }
@@ -464,14 +481,14 @@ import Testing
         let client = FakeTogglClient()
         let store = TogglExportStore(credentials: InMemoryConnectorCredentials(), storage: storage, deviceID: "device-a", factory: { _ in client })
         await store.connect(token: "test")
-        #expect(throws: (any Error).self) {
-            try store.configure(workspaceID: 999, areaProjects: [area.id.uuidString: 20], enabled: true)
+        await #expect(throws: (any Error).self) {
+            try await store.configure(workspaceID: 999, areaProjects: [area.id.uuidString: 20], enabled: true)
         }
-        try store.configure(workspaceID: 10, areaProjects: [area.id.uuidString: 20], enabled: true, now: start)
+        try await store.configure(workspaceID: 10, areaProjects: [area.id.uuidString: 20], enabled: true, now: start)
         #expect(store.configuration?.enabledAt == start)
-        try store.configure(workspaceID: 10, areaProjects: [area.id.uuidString: 20], enabled: false, now: start)
+        try await store.configure(workspaceID: 10, areaProjects: [area.id.uuidString: 20], enabled: false, now: start)
         let later = start.addingTimeInterval(100)
-        try store.configure(workspaceID: 10, areaProjects: [area.id.uuidString: 20], enabled: true, now: later)
+        try await store.configure(workspaceID: 10, areaProjects: [area.id.uuidString: 20], enabled: true, now: later)
         #expect(store.configuration?.enabledAt == later)
     }
 
@@ -486,11 +503,11 @@ import Testing
                                     deviceID: "device-a", factory: { _ in client })
         await store.connect(token: "test")
         let areaID = UUID().uuidString
-        try store.configure(workspaceID: 10, areaProjects: [areaID: 20], enabled: true)
+        try await store.configure(workspaceID: 10, areaProjects: [areaID: 20], enabled: true)
         #expect(store.configuration?.areaProjects[areaID] == 20)
         for invalidProject in [Int64(21), 22, 999] {
-            #expect(throws: (any Error).self) {
-                try store.configure(workspaceID: 10, areaProjects: [areaID: invalidProject], enabled: true)
+            await #expect(throws: (any Error).self) {
+                try await store.configure(workspaceID: 10, areaProjects: [areaID: invalidProject], enabled: true)
             }
         }
         #expect(store.configuration?.areaProjects[areaID] == 20)

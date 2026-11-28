@@ -163,7 +163,7 @@ struct FlowVisualState: Equatable {
     }
 }
 
-struct DailyFlowAppearance: Equatable {
+nonisolated struct DailyFlowAppearance: Equatable, Sendable {
     let seed: UInt64
     let topology: Double
     let bend: Double

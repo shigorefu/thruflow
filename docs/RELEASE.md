@@ -2,6 +2,40 @@
 
 This document is the operational checklist for ThruFlow releases. Product scope remains in [`ROADMAP.md`](ROADMAP.md), and CloudKit details remain in [`CLOUDKIT.md`](CLOUDKIT.md).
 
+## Local 1.5.1 (17) candidate — 2026-11-28
+
+The maintainer requested version `1.5.1`, build `17`, and a local commit of the
+current changes. All 14 target configurations use that version/build pair,
+including macOS, iOS, Watch and extensions. This does not change or replace the
+historical 1.5.0 delivery records below. No upload, submission, approval or public
+release is claimed for 1.5.1.
+
+The candidate includes timer visibility/restore fixes and background dashboard
+projections, explicit-action connector workers and safe atomic completion
+receipts, the 320-point Mac Flow picker, and the normal Mac Run scheme using
+Release configuration and Production CloudKit. Explicit Debug builds retain
+Development CloudKit. No persisted schema or data-reset operation is introduced.
+See the current [Changelog](../CHANGELOG.md) and
+[technical validation](TECHNICAL_PLAN.md).
+
+The unchanged implementation baseline passed 634 macOS unit tests in 63 suites
+before the metadata bump. The final signed universal macOS Release build passed,
+including strict deep code-signature verification. The main app, Live Activity/
+widget extension and notification extension all report `1.5.1` / `17`; the main
+app's CloudKit environment is Production. The final unsigned generic iOS Release
+build also passed;
+the main app, embedded Watch app and both extensions all report `1.5.1` / `17`.
+Both client source reviews and the five-locale localization review agreed.
+
+The normal Production app's open-Flow idle measurement was approximately 24.0%
+of one CPU core before and 24.6% after, each over 15 seconds. These observations
+do not establish a material CPU improvement. Native Mac local Connectors/Toggl
+screens were checked without importing or sending real provider data; native iOS
+connector behavior remains unverified for this candidate. No upload, live-provider
+delivery or cross-device exchange is established. The live Production CloudKit
+schema was not reinspected for this local candidate; prior dated schema evidence
+is not a new release-gate verification.
+
 ## SDK 27 rebuild, 1.5.0 (17) — 2026-11-25
 
 The maintainer requested withdrawal of build 16 from App Review, rebuild with

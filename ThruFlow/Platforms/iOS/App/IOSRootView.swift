@@ -4,6 +4,7 @@ import SwiftUI
 struct IOSRootView: View {
     @Environment(\.appDayBoundary) private var dayBoundary
     @Environment(\.calendar) private var calendar
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject private var activeFlowStore: ActiveFlowStore
     @EnvironmentObject private var onboarding: OnboardingStore
@@ -277,20 +278,20 @@ struct IOSRootView: View {
         switch route {
         case .flow:
             IOSFlowView(
-                isVisible: selection == .flow && !onboarding.isPresented,
+                isVisible: scenePhase == .active && selection == .flow && !onboarding.isPresented,
                 cachedSnapshot: $flowSnapshotCache,
                 cachedTodoGroups: $flowTodoGroupsCache,
                 open: open
             )
         case .tasks:
-            IOSTasksView(isVisible: selection == .tasks)
+            IOSTasksView(isVisible: scenePhase == .active && selection == .tasks)
         case .history:
-            IOSHistoryView(isVisible: selection == .history, selectedDate: $selectedHistoryDate)
+            IOSHistoryView(isVisible: scenePhase == .active && selection == .history, selectedDate: $selectedHistoryDate)
         case .areas:
-            IOSAreasView(isVisible: selection == .areas)
+            IOSAreasView(isVisible: scenePhase == .active && selection == .areas)
         case .statistics:
             IOSStatisticsView(
-                isVisible: selection == .statistics,
+                isVisible: scenePhase == .active && selection == .statistics,
                 cache: $statisticsCache,
                 selection: $statisticsSelection
             ) { date in

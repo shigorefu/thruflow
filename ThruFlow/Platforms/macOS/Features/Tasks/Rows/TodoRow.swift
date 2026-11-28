@@ -17,7 +17,11 @@ struct TodoRow: View {
         HStack(alignment: .top, spacing: 12) {
             TodoProgressControl(todo: todo) {
                 if todo.setManuallyCompleted(!todo.isCompleted) {
-                    _ = modelContext.saveReporting(.taskUpdate)
+                    guard modelContext.saveReporting(.taskUpdate) else { return }
+                    if !todo.isArchived, !todo.isDeleted,
+                       todo.externalTaskLink?.completionChanges?.isEmpty == false {
+                        ConnectorUserActionCenter.taskCompletionCommitted(todoIDs: [todo.id], modelContext: modelContext)
+                    }
                 }
             }
 

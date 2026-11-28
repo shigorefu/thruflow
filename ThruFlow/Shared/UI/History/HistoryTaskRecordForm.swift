@@ -575,13 +575,14 @@ struct HistoryTaskRecordForm: View {
         errorMessage = nil
         let recordedAt = requiresFlow ? timeDraft.startedAt : checkboxRecordedAt
 
+        var recorded: HistoryTaskRecordResult?
         do {
             switch selectedTarget {
             case let .todo(id):
                 guard let todo = dayTodos.first(where: { $0.id == id }) else { return }
                 if context == .flow {
                     guard let area = todo.area else { return }
-                    try editor.recordFlow(
+                    recorded = try editor.recordFlow(
                         todo: todo,
                         area: area,
                         recordedAt: recordedAt,
@@ -590,7 +591,7 @@ struct HistoryTaskRecordForm: View {
                         modelContext: modelContext
                     )
                 } else {
-                    try editor.record(
+                    recorded = try editor.record(
                         todo: todo,
                         recordedAt: recordedAt,
                         mode: mode,
@@ -602,7 +603,7 @@ struct HistoryTaskRecordForm: View {
                 guard let option = habitOptions.first(where: { $0.id == areaID }) else { return }
                 if let todo = option.todo {
                     if context == .flow {
-                        try editor.recordFlow(
+                        recorded = try editor.recordFlow(
                             todo: todo,
                             area: option.area,
                             recordedAt: recordedAt,
@@ -611,7 +612,7 @@ struct HistoryTaskRecordForm: View {
                             modelContext: modelContext
                         )
                     } else {
-                        try editor.record(
+                        recorded = try editor.record(
                             todo: todo,
                             recordedAt: recordedAt,
                             mode: mode,
@@ -621,7 +622,7 @@ struct HistoryTaskRecordForm: View {
                     }
                 } else {
                     if context == .flow {
-                        try editor.createHabitOccurrenceAndRecordFlow(
+                        recorded = try editor.createHabitOccurrenceAndRecordFlow(
                             area: option.area,
                             scheduledDate: timeDraft.startedAt,
                             recordedAt: recordedAt,
@@ -630,7 +631,7 @@ struct HistoryTaskRecordForm: View {
                             modelContext: modelContext
                         )
                     } else {
-                        try editor.createHabitOccurrenceAndRecord(
+                        recorded = try editor.createHabitOccurrenceAndRecord(
                             area: option.area,
                             scheduledDate: timeDraft.startedAt,
                             recordedAt: recordedAt,
@@ -642,7 +643,7 @@ struct HistoryTaskRecordForm: View {
                 }
             case let .area(areaID):
                 guard let area = availableAreas.first(where: { $0.id == areaID }) else { return }
-                try editor.record(
+                recorded = try editor.record(
                     area: area,
                     recordedAt: timeDraft.startedAt,
                     mode: mode,
@@ -651,7 +652,7 @@ struct HistoryTaskRecordForm: View {
                 )
             case .newTask:
                 guard let selectedArea else { return }
-                try editor.createAndRecord(
+                recorded = try editor.createAndRecord(
                     title: title,
                     area: selectedArea,
                     measurement: measurement,
@@ -669,6 +670,13 @@ struct HistoryTaskRecordForm: View {
             }
 
             try modelContext.save()
+            if let session = recorded?.flowSession {
+                ConnectorUserActionCenter.flowHistoryCommitted(sessionIDs: [session.id], modelContext: modelContext)
+            }
+            if let todo = recorded?.todo, todo.measurement == .checkbox,
+               todo.externalTaskLink?.completionChanges?.isEmpty == false {
+                ConnectorUserActionCenter.taskCompletionCommitted(todoIDs: [todo.id], modelContext: modelContext)
+            }
             onDismiss()
         } catch let error as HistoryTaskRecordError {
             modelContext.rollback()

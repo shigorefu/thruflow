@@ -20,7 +20,7 @@ struct IOSFlowPlayerCard: View {
 
     var body: some View {
         FlowTimerPanelShell(style: .mobile) {
-            TimelineView(displaySchedule) { tick in
+            FlowPlayerTimeline(displaySchedule) { tick in
                 let now = tick.date
                 FlowTimerPresentation(
                     progress: activeFlowStore.phaseProgress(now: now),
@@ -37,16 +37,17 @@ struct IOSFlowPlayerCard: View {
         } mode: {
             modePicker
         } controls: {
-            TimelineView(FlowPlayerSchedule.overtime(
-                for: isVisible ? activeFlowStore.timerState : nil,
-                revision: wallClockRevision
+            FlowPlayerTimeline(FlowPlayerSchedule.overtime(
+                for: activeFlowStore.timerState,
+                revision: wallClockRevision,
+                active: isVisible
             )) { tick in
                 controls(now: tick.date)
             }
         }
         .background {
             if isVisible {
-                TimelineView(FlowPlayerSchedule.appDay(dayBoundary, calendar, revision: wallClockRevision)) { tick in
+                FlowPlayerTimeline(FlowPlayerSchedule.appDay(dayBoundary, calendar, revision: wallClockRevision)) { tick in
                     Color.clear
                         .task(id: dayBoundary.day(containing: tick.date, calendar: calendar)) {
                             onAppDayChange(tick.date)
@@ -87,7 +88,7 @@ struct IOSFlowPlayerCard: View {
         } progress: {
             Group {
                 if let todo = selectedTodo {
-                    TimelineView(taskProgressSchedule(for: todo)) { tick in
+                    FlowPlayerTimeline(taskProgressSchedule(for: todo)) { tick in
                         TodoProgressControl(
                             todo: todo,
                             additionalFocusSeconds: activeTodoFocusSeconds(at: tick.date)
@@ -128,7 +129,7 @@ struct IOSFlowPlayerCard: View {
     }
 
     private var displaySchedule: FlowPlayerSchedule {
-        .display(for: isVisible ? activeFlowStore.timerState : nil)
+        .display(for: activeFlowStore.timerState, active: isVisible)
     }
 
     private func taskProgressSchedule(for todo: Todo) -> FlowPlayerSchedule {

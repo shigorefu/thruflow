@@ -59,6 +59,7 @@ struct ThruFlowApp: App {
                 .defaultAppStorage(appDefaults)
                 .onAppear {
                     guard !ScreenshotMode.isEnabled() else { return }
+                    connectors.observeUserActions(modelContainer: sharedModelContainer)
                     taskReminders.start(
                         modelContext: sharedModelContainer.mainContext,
                         calendar: settings.effectiveCalendar
@@ -80,7 +81,6 @@ struct ThruFlowApp: App {
                         modelContext: sharedModelContainer.mainContext,
                         calendar: settings.effectiveCalendar
                     )
-                    await connectors.runForegroundSync(modelContext: sharedModelContainer.mainContext)
                 }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     activeFlowStore.flushPendingModeChange()

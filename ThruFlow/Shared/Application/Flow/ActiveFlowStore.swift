@@ -31,7 +31,7 @@ final class ActiveFlowStore: ObservableObject {
     @Published var intent: String
     @Published var timerState: FlowTimerState? {
         didSet {
-            synchronizeDisplayClock()
+            synchronizeRuntimeDeadline()
             invalidateTaskSwitchIfNeeded()
         }
     }
@@ -40,10 +40,6 @@ final class ActiveFlowStore: ObservableObject {
     }
     @Published private(set) var pendingTaskSwitch: FlowTaskSwitchRequest?
     var memoTodo: Todo? { pendingTaskSwitch?.todo ?? activeSession?.todo }
-    // Timer presentation surfaces own their local one-second TimelineView.
-    // Publishing this value would invalidate every ActiveFlowStore observer,
-    // including the 60 FPS Metal stream, once per second.
-    private(set) var displayDate: Date = .now
     @Published private(set) var isAwaitingBreakMemo = false
     @Published private(set) var flowBreakInteraction: FlowBreakInteraction?
 
@@ -59,11 +55,14 @@ final class ActiveFlowStore: ObservableObject {
     private let persistenceNotificationCenter: NotificationCenter
     private var didApplyProgress = false
     private var stateBeforeResultPrompt: FlowTimerState?
-    private var displayClock: AnyCancellable?
+    private var runtimeDeadlineTask: Task<Void, Never>?
+    private var timerModelContext: ModelContext?
+    private var firingRuntimeDeadline: Date?
     private var synchronizationClock: AnyCancellable?
     private var synchronizationTask: Task<Void, Never>?
     private var pendingSynchronizationDate: Date?
     private var persistenceChangeObservers: Set<AnyCancellable> = []
+    private var runtimeClockObservers: Set<AnyCancellable> = []
     private var lastAppliedRuntimeVersion: FlowRuntimeVersion?
     private var lastPublishedLiveActivityWasOvertime: Bool?
     private var lastPersistenceReconciliationAt: Date?
@@ -97,6 +96,12 @@ final class ActiveFlowStore: ObservableObject {
         selectedTodoID = defaults.uuid(forKey: "flow.selectedTodoID")
         selectedMode = defaults.flowMode(forKey: "flow.selectedMode") ?? .twentyFiveFive
         intent = defaults.string(forKey: "flow.lastIntent") ?? ""
+        for name in [Notification.Name.NSSystemClockDidChange, .NSSystemTimeZoneDidChange] {
+            persistenceNotificationCenter.publisher(for: name)
+                .receive(on: RunLoop.main)
+                .sink { [weak self] _ in self?.runtimeClockDidChange() }
+                .store(in: &runtimeClockObservers)
+        }
     }
 
     var phase: FlowPhase {
@@ -197,6 +202,7 @@ final class ActiveFlowStore: ObservableObject {
     }
 
     func start(area: Area, todo: Todo?, modelContext: ModelContext, now: Date = .now) {
+        timerModelContext = modelContext
         guard flushPendingModeChange() else { return }
         stateBeforeResultPrompt = nil
         let state = engine.start(mode: selectedMode, now: now)
@@ -441,8 +447,11 @@ final class ActiveFlowStore: ObservableObject {
     }
 
     func beginSynchronization(modelContext: ModelContext, now: Date = .now) {
+        timerModelContext = modelContext
         observePersistenceChangesIfNeeded(modelContext: modelContext)
         synchronizeFromPersistence(modelContext: modelContext, now: now)
+        refresh(modelContext: modelContext, now: now)
+        refreshLiveActivityTimeBoundary(now: now)
         guard synchronizationClock == nil else { return }
 
         synchronizationClock = Timer.publish(every: 2, on: .main, in: .common)
@@ -530,6 +539,7 @@ final class ActiveFlowStore: ObservableObject {
     }
 
     func synchronizeFromPersistence(modelContext: ModelContext, now: Date = .now) {
+        timerModelContext = modelContext
         // Do not let periodic/import reconciliation interrupt the ring animation
         // or adopt the durable state while the new mode is still optimistic.
         guard pendingModeChange == nil else { return }
@@ -679,6 +689,7 @@ final class ActiveFlowStore: ObservableObject {
         if let completedSessionID {
             TaskCompletionFeedbackPlayer.shared.playFlow(for: completedSessionID, now: now)
             NotificationCenter.default.post(name: .flowDidComplete, object: completedSessionID)
+            ConnectorUserActionCenter.flowHistoryCommitted(sessionIDs: [completedSessionID], modelContext: modelContext)
         }
         return true
     }
@@ -1175,6 +1186,7 @@ final class ActiveFlowStore: ObservableObject {
 
     @discardableResult
     private func apply(_ state: FlowTimerState, modelContext: ModelContext, now: Date) -> Bool {
+        timerModelContext = modelContext
         guard state != timerState else { return true }
 
         let previousState = timerState
@@ -1281,23 +1293,48 @@ final class ActiveFlowStore: ObservableObject {
         return activePhaseStart.addingTimeInterval(TimeInterval(Self.forgottenTimerReminderSeconds))
     }
 
-    private func synchronizeDisplayClock() {
-        displayDate = .now
-
-        guard timerState != nil else {
-            displayClock?.cancel()
-            displayClock = nil
-            return
+    /// Only semantic timer boundaries need a process wakeup. Visible surfaces
+    /// render elapsed time from their own clock; hiding them does not stop time.
+    static func runtimeDeadline(for state: FlowTimerState?) -> Date? {
+        guard let state else { return nil }
+        switch state.phase {
+        case .focusing where state.mode == .adaptive:
+            return state.plannedEndAt
+        case .focusing, .breakTime, .awaitingExtensionDecision:
+            // Live Activity overtime begins when remainingSeconds becomes negative.
+            return state.plannedEndAt.addingTimeInterval(1)
+        default:
+            return nil
         }
+    }
 
-        guard displayClock == nil else { return }
+    private func runtimeClockDidChange() {
+        let now = Date.now
+        if let timerModelContext { refresh(modelContext: timerModelContext, now: now) }
+        refreshLiveActivityTimeBoundary(now: now)
+        synchronizeRuntimeDeadline()
+    }
 
-        displayClock = Timer.publish(every: 1, on: .main, in: .common)
-            .autoconnect()
-            .sink { [weak self] date in
-                self?.displayDate = date
-                self?.refreshLiveActivityTimeBoundary(now: date)
+    private func synchronizeRuntimeDeadline() {
+        runtimeDeadlineTask?.cancel()
+        runtimeDeadlineTask = nil
+        guard let deadline = Self.runtimeDeadline(for: timerState),
+              deadline != firingRuntimeDeadline else { return }
+        runtimeDeadlineTask = Task { [weak self] in
+            let delay = max(0, deadline.timeIntervalSinceNow)
+            do { try await Task.sleep(for: .seconds(delay)) }
+            catch { return }
+            guard let self, !Task.isCancelled else { return }
+            let now = Date.now
+            self.firingRuntimeDeadline = deadline
+            defer { self.firingRuntimeDeadline = nil }
+            if let modelContext = self.timerModelContext {
+                self.refresh(modelContext: modelContext, now: now)
             }
+            // An adaptive transition schedules the next boundary via timerState.
+            guard !Task.isCancelled else { return }
+            self.refreshLiveActivityTimeBoundary(now: now)
+        }
     }
 
     private func applyProgressIfNeeded(modelContext: ModelContext, now: Date) throws {

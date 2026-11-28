@@ -15,6 +15,8 @@ struct AreaListView: View {
     @AppStorage("directionKanbanColumnOrder") private var areaGroupOrderRaw = AreaGroupOrder.encode(AreaGroupOrder.defaultValue)
 
     var isVisible = true
+    var isWindowVisible = true
+    private var presentationActive: Bool { isVisible && isWindowVisible }
 
     @State private var data: MacAreaListData?
     @State private var startsDataSource = false
@@ -101,7 +103,7 @@ struct AreaListView: View {
             }
         }
         .background {
-            if isVisible && startsDataSource {
+            if presentationActive && startsDataSource {
                 MacAreaListDataSource { result in
                     switch result {
                     case .success(let newData):
@@ -118,8 +120,8 @@ struct AreaListView: View {
                 }
             }
         }
-        .task(id: isVisible) {
-            guard isVisible else {
+        .task(id: presentationActive) {
+            guard presentationActive else {
                 startsDataSource = false
                 return
             }
@@ -127,8 +129,8 @@ struct AreaListView: View {
             guard !Task.isCancelled else { return }
             startsDataSource = true
         }
-        .task(id: isVisible && data != nil) {
-            guard isVisible, data != nil, !hasNormalizedSortIndexes else { return }
+        .task(id: presentationActive && data != nil) {
+            guard presentationActive, data != nil, !hasNormalizedSortIndexes else { return }
             await Task.yield()
             guard !Task.isCancelled else { return }
             normalizeSortIndexesIfNeeded()

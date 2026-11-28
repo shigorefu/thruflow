@@ -21,6 +21,7 @@ struct IOSFlowTimelineView: View {
         )) { timeline in
             timelineContent(now: isVisible ? timeline.date : .now)
         }
+        .id(isVisible)
         .onChange(of: isVisible) { _, visible in
             if !visible { selectedTimelineItem = nil }
         }

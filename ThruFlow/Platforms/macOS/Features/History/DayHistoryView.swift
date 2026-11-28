@@ -16,6 +16,8 @@ struct DayHistoryView: View {
     private let initialDate: Date
     private let navigationRevision: Int
     private let isVisible: Bool
+    private let isWindowVisible: Bool
+    private var presentationActive: Bool { isVisible && isWindowVisible }
     @State private var startsDataSource = false
     @State private var dataCache: [MacHistoryCacheEntry] = []
     @State private var failedRequest: MacHistoryRequest?
@@ -87,11 +89,13 @@ struct DayHistoryView: View {
         initialDate: Date = .now,
         navigationRevision: Int = 0,
         isVisible: Bool = true,
+        isWindowVisible: Bool = true,
         onClose: (() -> Void)? = nil
     ) {
         self.initialDate = initialDate
         self.navigationRevision = navigationRevision
         self.isVisible = isVisible
+        self.isWindowVisible = isWindowVisible
         _selectedDate = State(initialValue: Calendar.current.startOfDay(for: initialDate))
         self.onClose = onClose
     }
@@ -113,9 +117,11 @@ struct DayHistoryView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            modeContent
-                .productContentFade(on: selectedMode)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if isVisible {
+                modeContent
+                    .productContentFade(on: selectedMode)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
         .toolbar {
             if isVisible {
@@ -153,7 +159,7 @@ struct DayHistoryView: View {
             }
         }
         .background {
-            if isVisible && startsDataSource {
+            if presentationActive && startsDataSource {
                 let requested = request
                 MacHistoryDataSource(request: requested) { result in
                     guard requested == request else { return }
@@ -173,8 +179,8 @@ struct DayHistoryView: View {
                 .id(requested)
             }
         }
-        .task(id: isVisible) {
-            guard isVisible else {
+        .task(id: presentationActive) {
+            guard presentationActive else {
                 startsDataSource = false
                 return
             }
@@ -727,7 +733,13 @@ struct DayHistoryView: View {
               task.todos.allSatisfy({ $0.measurement == .checkbox }) else { return }
         let shouldComplete = !task.todos.allSatisfy(\.isCompleted)
         task.todos.forEach { $0.setManuallyCompleted(shouldComplete) }
-        _ = modelContext.saveReporting(.historyUpdate)
+        guard modelContext.saveReporting(.historyUpdate) else { return }
+        let linkedTodoIDs = task.todos.filter {
+            !$0.isArchived && !$0.isDeleted && $0.externalTaskLink?.completionChanges?.isEmpty == false
+        }.map(\.id)
+        if !linkedTodoIDs.isEmpty {
+            ConnectorUserActionCenter.taskCompletionCommitted(todoIDs: linkedTodoIDs, modelContext: modelContext)
+        }
     }
 
     private func area(withID id: UUID) -> Area? {
