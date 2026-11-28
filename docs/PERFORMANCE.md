@@ -13,6 +13,25 @@ branch. The version remains 1.5.1. Earlier 1.5.0 publication is not inferred fro
 this branch name. Baseline and candidate measurements must identify their exact
 commit and dirty diff, toolchain, hardware, OS, build flags and fixture.
 
+## Mac Flow with zero Blocks — 2026-11-29
+
+The original retained renderer compressed six nearly parallel waves into the
+middle of an empty card. Source `6571eaf` restores six individually curved
+lanes in visible card coordinates and rasterizes their soft edges before motion.
+In a 1,068 × 294 static rendering of the real layer tree, visible pixels covered
+7.5% then 74.8% of the middle column in dark appearance, and 6.8% then 70.4%
+in light appearance. Both versions used zero focus, zero sessions and the empty
+palette. A pixel counted if any sRGB channel differed from the backdrop by at
+least 8/255.
+
+The signed Mac Release executable (`b21cb235dffe49fb36be7e61bd8d92d55b3c0720a3a8f12dae84098a4b779c2b`)
+showed the revised waves in the real empty-day window with the timer stopped.
+On the M4, the app used 0.066% mean process CPU over 37.0 qualifying foreground
+seconds in the 1,383 × 923 window. Later, with a focus timer running and the
+counter still showing zero Blocks, the same foreground process used 2.95% over
+50.0 seconds. All 700 native Mac tests passed, including
+regressions that render both empty-day appearances and sample five columns.
+
 ## Selected Mac renderer — 2026-11-28
 
 The final local Mac 1.5.1 (17) implementation uses retained Core Animation
