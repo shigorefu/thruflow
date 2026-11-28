@@ -30,7 +30,7 @@ def main():
     # A build manifest is required to prevent accidental launch of the GUI app.
     manifest_path = Path(str(args.executable) + '.build.json')
     manifest = json.loads(manifest_path.read_text())
-    if manifest.get('kind') != 'supplemental-headless-flow-probe':
+    if manifest.get('kind') != 'supplemental-headless-flow-probe' or not manifest.get('keychain_bypass_required'):
         parser.error('Executable is not a built supplemental probe')
     import hashlib
     if hashlib.sha256(args.executable.read_bytes()).hexdigest() != manifest['executable_sha256']:
@@ -38,7 +38,7 @@ def main():
     logs = args.output.with_suffix('.log')
     stdout_log = args.output.with_suffix('.stdout.log')
     with logs.open('w') as stderr, stdout_log.open('w') as stdout:
-        child = subprocess.Popen([str(args.executable.resolve()), args.scenario, str(duration)],
+        child = subprocess.Popen([str(args.executable.resolve()), args.scenario, str(duration), '--uitesting'],
                                  stdout=stdout, stderr=subprocess.PIPE, bufsize=0)
         ready = False
         try:
@@ -65,7 +65,7 @@ def main():
                             '--scenario', args.scenario, '--fixture', 'one-area-in-memory',
                             '--settings', 'headless-defaults/no-op-notifications-and-widgets',
                             '--machine', args.machine, '--revision', args.revision,
-                            '--instrumentation', 'supplemental-O-source-probe',
+                            '--instrumentation', 'supplemental-O-source-probe-v2',
                             '--configuration', 'OptimizedProbe',
                             '--seconds', str(args.seconds), '--warmup', str(args.warmup),
                             '--output', str(args.output)], check=True)

@@ -90,7 +90,7 @@ def compare(baseline, candidate, budgets):
             failures.append(f'Incomparable {key}')
     if baseline.get('configuration') not in ('Release', 'OptimizedProbe'):
         failures.append('Measurements must use Release or explicitly labeled OptimizedProbe')
-    if baseline.get('configuration') == 'OptimizedProbe' and baseline.get('instrumentation') != 'supplemental-O-source-probe':
+    if baseline.get('configuration') == 'OptimizedProbe' and baseline.get('instrumentation') != 'supplemental-O-source-probe-v2':
         failures.append('OptimizedProbe requires explicit supplemental instrumentation label')
     if not budgets:
         failures.append('At least one approved metric budget is required')
