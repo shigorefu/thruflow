@@ -17,6 +17,30 @@ lifecycle and retained work are recorded in [Architecture](ARCHITECTURE.md) and
 [Performance](PERFORMANCE.md). Verification results must identify the exact source
 and executable; the initial design acceptance is not release acceptance.
 
+Confirmed modernization checks: the actual native macOS Xcode host completed
+687 tests with 0 failures and 0 skipped. Code coverage is unavailable because
+profile extraction/merge was denied; earlier cancelled runs are not counted as
+passes. The portable script suite passed 32 tests and the notification backend
+suite passed 40 tests using the explicit in-memory HTTP transport adapter.
+Default socket tests could not bind localhost in the sandbox (`EPERM`), so live
+HTTP socket behavior is unverified. The signed macOS Release build and signature
+were checked;
+its actual CloudKit environment is Production and its APNs entitlement is
+**development**. The generic iOS Release build passed, including the embedded
+Watch app. Native macOS inspection checked existing local History and weekly
+aggregates, preserving the user's store. These checks establish neither live
+Production push delivery nor physical-device synchronization.
+
+The native 687-test run and iOS Release build used source `c4ba332`. The signed
+macOS executable was built from `c075eb8`; `c4ba332` adds only a test change, so
+app sources match. Its SHA-256 is
+`2fd0512df899699615c3e1b62e3649fd58008acef388b55b8ba396bf0cd62151`.
+
+The final native result bundle is
+`/tmp/thruflow-151-native-tests-final.xcresult`; raw local artifacts are retained
+by the verification operator. [Performance](PERFORMANCE.md) separates current
+measurements from the old installed process and supplemental headless probes.
+
 The current machine was independently identified as Apple M4 with 16 GB memory,
 running macOS 27.2.1. A read-only Production CloudKit schema export was attempted
 but failed to read the authentication token from Keychain (`-50`). No schema

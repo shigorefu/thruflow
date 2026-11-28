@@ -89,7 +89,9 @@ flowchart TD
   state. Implementations may use Apple frameworks available on every supported
   platform, such as UserNotifications.
 - `Shared/Application` coordinates domain operations and persistence. It may
-  import Foundation, Combine, and SwiftData, but not AppKit or UIKit.
+  import Foundation, Combine, and SwiftData, but not AppKit or UIKit. The existing
+  `TaskCompletionFeedbackPlayer.swift` UIKit import is a single named legacy
+  exception in `scripts/check_architecture.py`, not permission for new imports.
 - `Shared/Connectors` owns optional EventKit and URLSession clients plus
   Keychain and OAuth adapters. Its value DTOs are available on every platform;
   active provider and browser operations are macOS/iOS only. The Todo import
@@ -661,6 +663,13 @@ Crown behavior. The timer page has no nested vertical scroll, so the page swipe
 is not intercepted by its controls. Its compact layout keeps context and mode
 selection above a two-column player: the timer ring on the left and transport
 controls on the right. Off-screen Flow rendering is disabled.
+The timer uses the shared `FlowPlayerTimeline` display schedule, active only for
+its visible page. Flow and Statistics use `WatchFlowDashboardProjection`: data
+revisions load immutable input through the shared projection actor, then minute/
+logical-day deadlines reuse it. They no longer rebuild the full dashboard every
+second. Scene/page visibility still owns rendering eligibility; physical Watch
+power and interaction behavior require a separate device check.
+
 
 The Watch target reuses `ActiveFlowStore`, SwiftData models, domain builders,
 Task progress controls, and `FlowVisualState`. macOS and iOS render the stream
@@ -756,6 +765,11 @@ flowchart TD
   View -->|"visibility / cancellation"| Request
   Deadline["Nearest semantic deadline"] --> Request
 ```
+
+`PersistenceChangeScope` reads immutable saved entity identifiers only. A delayed
+notification can outlive its posting context/container or cross executors, so
+filters must not dereference its sender or managed objects. Missing identifier
+detail conservatively invalidates rather than dropping a possible data change.
 
 Only matching request identity/revision may publish a completion. Cancellation
 stops unnecessary preparation and stale-result guards protect state even when an

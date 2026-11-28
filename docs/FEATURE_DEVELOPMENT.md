@@ -28,6 +28,11 @@ pass live SwiftData models or a UI `ModelContext` to detached work. Application
 state publishes only the smallest result the feature renders. Commands continue
 to use existing shared editing/persistence operations.
 
+Save-event adapters must use immutable saved identifiers. Never dereference a
+notification sender or managed objects after queue/executor delivery: the posting
+context may already have been released. Use `PersistenceChangeScope` for the
+existing safe entity-level filter and conservative missing-detail behavior.
+
 Subscribe only to relevant events; an event is an invalidation hint, not the
 record payload or a reason to recompute every feature. Match affected entity
 identities/revisions and report filters. Scope request/cache keys to every input

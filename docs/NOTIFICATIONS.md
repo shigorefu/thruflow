@@ -216,3 +216,24 @@ required-reason privacy manifest. The macOS and iOS reviewers agreed on the
 server-only preference contract and final source; the localization reviewer
 agreed on its five new strings in all five supported locales. Physical-device
 delivery and exact production-signed exports remain unverified.
+
+
+## Modernization verification — 2026-11-28
+
+The backend worker now waits for committed queue changes or its nearest
+scheduled/retry/maintenance deadline instead of quarter-second SQLite polling.
+The single-owner lock, retained transport result and lost-wakeup protection are
+described in [the service guide](../server/notifications/README.md). Existing
+HTTP shutdown polling and Docker health checks remain. No deployment was made.
+
+Forty backend tests passed using `THRUFLOW_HTTP_TEST_TRANSPORT=memory`; the
+sandbox prevented localhost socket binding (`EPERM`), so actual socket integration
+remains unverified. A two-second isolated empty queue reduced claim calls from
+8 to 1 and SQLite statements from 20 to 7, including startup maintenance. This
+is an operation-count comparison, not CPU/energy or live delivery evidence.
+See [Performance](PERFORMANCE.md#isolated-notification-worker-comparison).
+
+The signed local macOS Release app uses Production CloudKit but development
+APNs entitlement. Neither that build nor the isolated backend tests establish
+Production APNs acceptance, signed device delivery, Live Activity updates or
+cross-device exchange.

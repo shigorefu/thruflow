@@ -29,6 +29,9 @@ cancellation and ordering assertions are deterministic.
 
 ## Existing starting points
 
+- `ThruFlowTests/Runtime/AppRefreshScheduleTests.swift` covers shared scheduling
+  boundaries; `FlowEventSynchronizationTests.swift` covers event-driven Flow
+  reconciliation; `StatisticsCardRequestTests.swift` covers independent cards.
 - `ThruFlowTests/Statistics/StatisticsPresentationCacheTests.swift` covers
   filter/calendar/day-boundary cache identity and independent report sections.
 - `ThruFlowTests/Flow/FlowTests.swift` covers shared timer behavior;
@@ -66,7 +69,10 @@ cannot stand in for native touch/keyboard, battery or sync verification.
 ## CI scope and limits
 
 The existing workflow classifies Markdown-only changes, validates platform review
-routing and runs Python/server tests, then builds/tests Apple targets when needed.
+routing, runs `python3 scripts/check_architecture.py` and Python/server tests, then
+builds/tests Apple targets when needed. The checker enforces narrow lexical
+imports and snapshot-extension construction rules, including the one named
+existing UIKit adapter exception; see [Performance](PERFORMANCE.md).
 Static checks are useful only for rules they can reliably recognize. An import
 allowlist cannot prove absence of cycles through runtime values, leaks, actor
 races or performance regressions. Keep those claims bounded to the specific

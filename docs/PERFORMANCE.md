@@ -47,11 +47,17 @@ ownership. This is a source comparison, not a measured cost reduction.
 | Flow semantic transition | Single replaceable adaptive/overtime deadline | Independent of view visibility; no global 1-second display clock |
 | Flow dashboard aggregates | Data/command revisions + next relevant focused minute/logical day | Reuse immutable data; local dial/timeline clocks still render finer changes |
 | Statistics | Visible card requests + committed revisions/clock/day boundary | Shared immutable input; only requested card calculations; CSV export reads separately |
-| Reminder queue | Save/import/time events + nearest queue-capacity refill | Refill only when eligible reminders exceed capacity; earliest queued fire +31 seconds preserves Flow reserve |
+| Reminder queue | Save/import/time events + nearest queue-capacity refill | Refill after a queue slot becomes available; zero capacity follows the nearest actual pending trigger; unknown capacity release or failed scheduling retains failure-only retry |
 | Notification transport | One-shot retry after failed readiness/replacement/network operation | Failed operations retain a 60-second retry delay; accepted idle state has no repeating retry |
 | Connectors / Toggl | Explicit relevant action, coalesced worker until drained | Durable pending work waits for supported explicit delivery; no startup/foreground scans |
 | Mac/iOS renderer and player | Native visibility-scoped 30/60 FPS and local display clocks | These are intentional visible presentation work, not eliminated clocks |
-| Watch presentation | Existing local timelines | Watch-specific power/runtime behavior requires physical-device evidence |
+| Notification backend worker | Committed queue-change condition + nearest delivery/retry/maintenance deadline | Single queue owner; existing HTTP shutdown polling and Docker health check remain |
+| Watch presentation | Visible-page dashboard projection + shared player schedule | Immutable input reused until data/day changes; no per-second full dashboard rebuild; physical-device resource behavior unverified |
+
+`FlowStreamSurface` resolves geometry outside its animation timeline and caches
+its immutable launch-argument check. This removes layout-size resolution from
+the per-frame subtree while preserving the existing shader/cadence. The source
+change alone does not quantify its contribution to total CPU.
 
 `StatisticsCardRequest` retains a bounded shared input load across card-scroll
 requests, but exposes cancellation when the report revision is replaced or the
@@ -118,12 +124,13 @@ energy, individual database queries or network requests. Keep sampling overhead
 consistent across both runs.
 
 Comparison fails for unmatched scenario, fixture, settings, machine, Release
-configuration, instrumentation or sampling cadence/duration. The budget JSON maps
+configuration, OS, instrumentation or sampling cadence/duration. The budget JSON maps
 metric names to an approved absolute allowed increase over baseline, for example
 `mean_cpu_percent` in percentage points and `peak_sampled_rss_bytes` in bytes.
 Calibrate and approve those tolerances on repeated paired runs before treating a
-comparison as a release gate. No universal performance pass is implied by the
-sampler's unit tests. Existing CI discovers its regression tests through
+comparison as a release gate. `scripts/performance_budget.example.json` is illustrative and unapproved; its
+values are not calibrated release thresholds. No universal performance pass is
+implied by the sampler's unit tests. Existing CI discovers its regression tests through
 `python3 -m unittest discover -s scripts/tests -p 'test_*.py'`.
 
 ## Available observations — 2026-11-28
@@ -138,12 +145,97 @@ benchmark and do not establish the provisional targets.
 | Same old Production process, later Activity Monitor view | 25.9% instantaneous CPU, 0.0 GPU at observation | A snapshot; cannot infer average GPU, energy or a before/after improvement |
 | Earlier isolated demo minimized running test | 20.055% before, 4.331% after; paused 0.250% | Historical approximately 12-second demo runs recorded in Development and QA; different fixture from Production |
 
-The approximately 24% Production observation is the unresolved motivation for
-further profiling. Source polling is a candidate contributor, but total CPU
-attribution requires stack/render/query measurements. No source-only diagnosis
-establishes that polling explains this load or that the new implementation fixes
-it. Current paired Release measurements and full physical-device integration
-coverage remain required before declaring modernization complete.
+These approximately 24% observations refer to an older installed process and
+are retained as historical context, not the current paired baseline. They cannot
+be compared directly with the new executable or attributed entirely to polling.
+Current paired Release measurements are recorded separately when available;
+physical-device integration and resource-budget coverage remain distinct gates.
+
+## Confirmed verification — 2026-11-28
+
+| Check | Result | Evidence limit |
+| --- | --- | --- |
+| Native macOS Xcode test host | 687 tests passed, 0 failures, 0 skipped | Actual native run; code coverage unavailable because profile extraction/merge was denied |
+| Portable scripts | 32 tests passed | Includes sampler and narrow architecture-check regressions; not runtime performance proof |
+| Notification backend | 40 tests passed with explicit in-memory HTTP adapter | Localhost binding failed with `EPERM`; no live socket/APNs validation |
+| Signed macOS Release | Build/signature and running app checked | Actual CloudKit entitlement is Production; APNs entitlement is development |
+| Generic iOS Release | Build passed, including embedded Watch | Does not prove physical iPhone/Watch behavior or paired exchange |
+| Existing local data | History and weekly aggregates checked in the native app | User store preserved; no reset or schema mutation; not a CloudKit convergence test |
+
+The native 687-test run and iOS Release build used source `c4ba332`. The signed
+macOS executable was built from `c075eb8`; `c4ba332` adds only a test change, so
+app sources match. Its SHA-256 is
+`2fd0512df899699615c3e1b62e3649fd58008acef388b55b8ba396bf0cd62151`.
+
+The native test result is retained by the verification operator as
+`/tmp/thruflow-151-native-tests-final.xcresult`, with parsed object/test JSON.
+It is a local operational artifact, not a committed test fixture. Earlier aborted
+or cancelled runs are not included in the 687-test success claim. Source reviewers
+for macOS and iOS/Watch agreed on the final shared contract; their agreement does
+not replace the missing physical-device/runtime integration checks.
+
+The Production CloudKit schema export failed to read its Keychain token (`-50`).
+No schema change was requested. Development APNs entitlements on the signed local
+app do not establish Production APNs acceptance. Signed cross-device exchange,
+provider delivery and physical Watch/Live Activity behavior remain unverified;
+see [Release](RELEASE.md).
+
+## Isolated notification-worker comparison
+
+A two-second empty-queue sample compared baseline `server.py` blob `b8fbf62`
+with implementation commit `9f135d1`. Each worker used SQLite `:memory:`, no
+registrations/events, real wall time and a no-op unused APNs boundary. An inline
+operator script wrapped `Store.claim` and attached SQLite trace callbacks; both
+workers were stopped and joined after the sample.
+
+| Worker | Claim calls in 2 seconds | SQLite statements including initial maintenance |
+| --- | ---: | ---: |
+| Baseline quarter-second polling | 8 | 20 |
+| Condition and nearest deadline | 1 | 7 |
+
+The table is recorded in [the service guide](../server/notifications/README.md).
+No standalone raw benchmark artifact was retained. This measures idle queue
+operations, not CPU, energy, loaded throughput or APNs/device delivery. The normal
+HTTP server shutdown cadence and Docker health check remain. The worker's
+condition-based wakeup assumes writes through its single owning service; direct
+SQLite writes cannot notify it. An isolated wall-clock jump is observed at the
+next committed change or maintenance wake, at most one hour.
+
+Backend verification used:
+
+```sh
+THRUFLOW_HTTP_TEST_TRANSPORT=memory python3 -m unittest discover -s server/notifications -p 'test_*.py'
+```
+
+The adapter covers the HTTP handler/parser/response path without a socket. It
+cannot establish accept/concurrency/timeouts/shutdown behavior of a live server.
+
+## Supplemental probe and architecture checks
+
+The optimized Flow probe is separate from the GUI app. Build it with
+`scripts/build_performance_probe.py --file-list <Release SwiftFileList> --output
+<probe>` and run through `scripts/run_performance_probe.py` with the executable,
+scenario (`idle-sync`, `active-sync` or `active-hidden`), revision, machine,
+duration, warmup and output path. Its manifest records source/toolchain/binary
+hashes; the driver requires the manifest and owns/cleans up only its child PID.
+
+The probe requires `--uitesting` before model/store work, verifies the existing
+`isolated-preview` recording-device identity, and uses an in-memory store, unique
+preferences and no-op notification/widget adapters. Reports use configuration
+`OptimizedProbe` and instrumentation `supplemental-O-source-probe-v2`; they must
+never be labeled GUI Release or Production measurements. The comparator permits
+matched probe pairs separately from matched Release pairs. Earlier pilots with
+incorrect event-loop setup, build contention or missing identity isolation were
+discarded. A functional probe preflight is not a resource comparison; it excludes
+SwiftUI, shader, scene, widget and CloudKit costs.
+
+`python3 scripts/check_architecture.py` is wired into CI. It checks all on-disk
+conditional import branches: Domain/Logic cannot import SwiftUI/AppKit/UIKit;
+Application cannot import AppKit/UIKit, except the existing exact UIKit feedback
+adapter `TaskCompletionFeedbackPlayer.swift`. Widget sources cannot construct
+`ModelContainer`, `ModelContext`, `ActiveFlowStore` or `FlowTimerEngine`, or call
+`Timer.publish`. These are lexical boundaries, not dependency-cycle, race, leak,
+cancellation or performance proofs. Existing technical debt remains explicit.
 
 ## Initial budgets
 
