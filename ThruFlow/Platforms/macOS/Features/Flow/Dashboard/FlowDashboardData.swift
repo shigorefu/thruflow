@@ -74,7 +74,7 @@ struct FlowDashboardData: View {
                 .receive(on: RunLoop.main)) { notification in
                 guard PersistenceChangeScope.affects(notification, entities: [
                     "FlowSession", "FlowSegment", "FlowBreak", "Todo", "Direction", "Project"
-                ], container: modelContext.container) else { return }
+                ]) else { return }
                 persistenceRevision &+= 1
             }
             .task(id: FlowDashboardDayScheduleID(calendar: calendar, boundary: dayBoundary.hour, revision: dayRevision)) {

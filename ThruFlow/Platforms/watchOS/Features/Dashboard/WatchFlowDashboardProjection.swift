@@ -30,7 +30,7 @@ struct WatchFlowDashboardProjection<Content: View>: View {
                 .receive(on: RunLoop.main)) { notification in
                 guard isVisible, PersistenceChangeScope.affects(notification, entities: [
                     "FlowSession", "FlowSegment", "FlowBreak", "Todo", "Direction", "Project"
-                ], container: modelContext.container) else { return }
+                ]) else { return }
                 persistenceRevision &+= 1
             }
             .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)

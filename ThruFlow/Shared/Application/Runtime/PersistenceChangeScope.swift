@@ -1,14 +1,12 @@
-import CoreData
 import Foundation
 import SwiftData
 
-/// SwiftData save notifications carry stable entity identifiers. Filter local
-/// saves before scheduling a fresh read; an OS event without detail stays safe.
+/// Read only immutable save identifiers. A notification can outlive its posting
+/// context/container or arrive on another executor; never inspect its sender or
+/// managed objects. Events without identifier detail conservatively invalidate.
 nonisolated enum PersistenceChangeScope {
-    static func affects(_ notification: Notification, entities: Set<String>, container: ModelContainer? = nil) -> Bool {
+    static func affects(_ notification: Notification, entities: Set<String>) -> Bool {
         if notification.name == ModelContext.didSave {
-            if let container, let sender = notification.object as? ModelContext,
-               sender.container !== container { return false }
             let keys: [ModelContext.NotificationKey] = [.insertedIdentifiers, .updatedIdentifiers, .deletedIdentifiers]
             var identifiers: [PersistentIdentifier] = []
             var hasDetails = false
@@ -24,11 +22,6 @@ nonisolated enum PersistenceChangeScope {
             }
             if !hasDetails { return true }
             return identifiers.contains { entities.contains($0.entityName) }
-        }
-        if notification.name == .NSManagedObjectContextDidSave {
-            let keys = [NSInsertedObjectsKey, NSUpdatedObjectsKey, NSDeletedObjectsKey]
-            let objects = keys.flatMap { notification.userInfo?[$0] as? Set<NSManagedObject> ?? [] }
-            return objects.isEmpty || objects.contains { $0.entity.name.map(entities.contains) ?? true }
         }
         return true
     }

@@ -277,7 +277,7 @@ struct IOSStatisticsView: View {
             persistenceRevision &+= 1
         }
         .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).receive(on: RunLoop.main)) { notification in
-            if presentationActive, PersistenceChangeScope.affects(notification, entities: Self.projectionEntities, container: modelContext.container) {
+            if presentationActive, PersistenceChangeScope.affects(notification, entities: Self.projectionEntities) {
                 persistenceRevision &+= 1
             }
         }

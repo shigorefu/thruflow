@@ -148,7 +148,7 @@ struct StatisticsView: View {
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).receive(on: RunLoop.main)) { notification in
-                guard presentationActive, PersistenceChangeScope.affects(notification, entities: Self.projectionEntities, container: modelContext.container) else { return }
+                guard presentationActive, PersistenceChangeScope.affects(notification, entities: Self.projectionEntities) else { return }
                 persistenceRevision &+= 1
             }
             .onReceive(NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange).receive(on: RunLoop.main)) { _ in

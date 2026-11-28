@@ -191,7 +191,7 @@ struct IOSFlowView: View {
             .receive(on: RunLoop.main)) { notification in
             guard presentationActive, PersistenceChangeScope.affects(notification, entities: [
                 "FlowSession", "FlowSegment", "FlowBreak", "Todo", "Direction", "Project"
-            ], container: modelContext.container) else { return }
+            ]) else { return }
             persistenceRevision &+= 1
         }
         .task(id: logicalDayRequest) {

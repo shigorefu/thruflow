@@ -461,7 +461,6 @@ final class ActiveFlowStore: ObservableObject {
 
     private func observePersistenceChangesIfNeeded(modelContext: ModelContext) {
         guard persistenceChangeObservers.isEmpty else { return }
-        let container = modelContext.container
 
         persistenceNotificationCenter.publisher(
             for: NSPersistentCloudKitContainer.eventChangedNotification
@@ -483,7 +482,7 @@ final class ActiveFlowStore: ObservableObject {
             .store(in: &persistenceChangeObservers)
 
         persistenceNotificationCenter.publisher(for: ModelContext.didSave)
-            .filter { PersistenceChangeScope.affects($0, entities: ["FlowSession", "FlowBreak", "FlowSegment"], container: container) }
+            .filter { PersistenceChangeScope.affects($0, entities: ["FlowSession", "FlowBreak", "FlowSegment"]) }
             .receive(on: RunLoop.main)
             .sink { [weak self, weak modelContext] _ in
                 guard let modelContext else { return }

@@ -60,11 +60,6 @@ struct AppRefreshScheduleTests {
         let flowSave = Notification(name: ModelContext.didSave, userInfo: [ModelContext.NotificationKey.insertedIdentifiers.rawValue: Set([flow])])
         #expect(PersistenceChangeScope.affects(flowSave, entities: ["FlowSession"]))
         #expect(PersistenceChangeScope.affects(Notification(name: ModelContext.didSave), entities: ["FlowSession"]))
-        let otherConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
-        let otherContainer = try ModelContainer(for: schema, configurations: [otherConfiguration])
-        let foreignSave = Notification(name: ModelContext.didSave, object: otherContainer.mainContext,
-            userInfo: [ModelContext.NotificationKey.updatedIdentifiers.rawValue: [flow]])
-        #expect(!PersistenceChangeScope.affects(foreignSave, entities: ["FlowSession"], container: container))
     }
 
     @Test func remindersWakeOnlyToRefillAnOverflowingQueueAfterSafetyWindow() {

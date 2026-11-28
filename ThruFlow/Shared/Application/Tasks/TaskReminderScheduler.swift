@@ -218,9 +218,8 @@ final class TaskReminderScheduler: ObservableObject {
                 NSPersistentCloudKitContainer.eventChangedNotification,
                 .NSSystemTimeZoneDidChange, .NSSystemClockDidChange
             ]
-            let container = modelContext.container
             Publishers.MergeMany(names.map { center.publisher(for: $0) })
-                .filter { PersistenceChangeScope.affects($0, entities: ["Todo", "Direction", "Project"], container: container) }
+                .filter { PersistenceChangeScope.affects($0, entities: ["Todo", "Direction", "Project"]) }
                 .debounce(for: .milliseconds(200), scheduler: RunLoop.main)
                 .sink { [weak self] _ in self?.refresh() }
                 .store(in: &subscriptions)
