@@ -6,7 +6,8 @@ import Testing
 @MainActor
 struct PersistenceChangeScopeTests {
     @Test func delayedBackgroundSaveNeedsNoLiveSenderOrContainer() async throws {
-        let notification = try await backgroundSaveNotification()
+        let capture = try await backgroundSaveNotification()
+        let notification = try #require(capture.value())
         // The posting actor, context owner and temporary container have left
         // scope. This models Combine.receive(on:) delivering on the UI executor.
         await Task.yield()
@@ -20,7 +21,7 @@ struct PersistenceChangeScopeTests {
         #expect(PersistenceChangeScope.affects(notification, entities: ["Todo"]))
     }
 
-    private func backgroundSaveNotification() async throws -> Notification {
+    private func backgroundSaveNotification() async throws -> ScopeNotificationCapture {
         let schema = AppModelContainerFactory.schema
         let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         let container = try ModelContainer(for: schema, configurations: [configuration])
@@ -33,16 +34,18 @@ struct PersistenceChangeScopeTests {
 
 @ModelActor
 private actor ScopeSaveActor {
-    func saveNotification() throws -> Notification {
+    func saveNotification() throws -> ScopeNotificationCapture {
         let capture = ScopeNotificationCapture()
         let center = NotificationCenter.default
         let token = center.addObserver(forName: ModelContext.didSave, object: modelContext, queue: nil) {
             capture.store($0)
         }
         defer { center.removeObserver(token) }
-        modelContext.insert(Todo(title: "Isolated background fixture"))
+        let area = Area(name: "Isolated background fixture", type: .neutral)
+        modelContext.insert(area)
+        modelContext.insert(Todo(title: "Isolated task", area: area))
         try modelContext.save()
-        return try #require(capture.value())
+        return capture
     }
 }
 
