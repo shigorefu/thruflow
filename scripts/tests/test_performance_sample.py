@@ -12,15 +12,16 @@ spec.loader.exec_module(performance)
 class MeasurementTests(unittest.TestCase):
     def setUp(self):
         self.samples = [
-            dict(elapsed_seconds=0, cpu_seconds=10, rss_bytes=100, footprint_bytes=200),
-            dict(elapsed_seconds=1, cpu_seconds=10.1, rss_bytes=120, footprint_bytes=220),
-            dict(elapsed_seconds=3, cpu_seconds=10.7, rss_bytes=110, footprint_bytes=210)]
+            dict(elapsed_seconds=0, cpu_seconds=10, user_cpu_ticks=240000000, system_cpu_ticks=0, rss_bytes=100, footprint_bytes=200),
+            dict(elapsed_seconds=1, cpu_seconds=10.1, user_cpu_ticks=242400000, system_cpu_ticks=0, rss_bytes=120, footprint_bytes=220),
+            dict(elapsed_seconds=3, cpu_seconds=10.7, user_cpu_ticks=256800000, system_cpu_ticks=0, rss_bytes=110, footprint_bytes=210)]
         self.report = dict(scenario='idle-flow', fixture='empty-in-memory',
                            settings='ja/dark/1280x800', machine='same-device',
                            configuration='Release', instrumentation='none',
                            interval_seconds=1, requested_seconds=3, warmup_seconds=15,
                            revision='abc', executable_sha256='123', samples=self.samples,
-                           os='same-os',
+                           os='same-os', schema_version=2, cpu_counter_units='mach_absolute_ticks',
+                           mach_timebase=dict(numer=125, denom=3),
                            metrics=performance.summarize(self.samples))
 
     def test_cpu_mean_is_time_weighted_delta_and_peak_is_interval_delta(self):
@@ -33,6 +34,7 @@ class MeasurementTests(unittest.TestCase):
     def test_approved_budget_passes_but_regression_fails(self):
         candidate = copy.deepcopy(self.report)
         candidate['samples'][-1]['cpu_seconds'] += .3
+        candidate['samples'][-1]['user_cpu_ticks'] += 7200000
         candidate['metrics'] = performance.summarize(candidate['samples'])
         self.assertEqual(performance.compare(self.report, candidate, {'mean_cpu_percent': 11}), [])
         self.assertTrue(performance.compare(self.report, candidate, {'mean_cpu_percent': 9}))
@@ -73,6 +75,18 @@ class MeasurementTests(unittest.TestCase):
                 samples[0]['rss_bytes'] = value
                 with self.assertRaises(ValueError):
                     performance.summarize(samples)
+
+    def test_apple_silicon_ticks_are_converted_and_wrong_units_fail_closed(self):
+        self.assertAlmostEqual(performance.ticks_to_seconds(2400000, 0, dict(numer=125, denom=3)), .1)
+        self.assertAlmostEqual(performance.ticks_to_seconds(100000000, 0, dict(numer=1, denom=1)), .1)
+        candidate = copy.deepcopy(self.report)
+        for sample in candidate['samples']:
+            sample['cpu_seconds'] = (sample['user_cpu_ticks'] + sample['system_cpu_ticks']) / 1e9
+        candidate['metrics'] = performance.summarize(candidate['samples'])
+        self.assertTrue(performance.compare(self.report, candidate, {'cpu_seconds': 100}))
+        candidate = copy.deepcopy(self.report)
+        candidate['schema_version'] = 1
+        self.assertTrue(performance.compare(self.report, candidate, {'cpu_seconds': 100}))
 
 
 if __name__ == '__main__':

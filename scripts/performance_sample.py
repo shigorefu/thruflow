@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Read-only macOS process sampler. Never launches or modifies an app/store.
 
-CPU is a delta of kernel cumulative user+system time, not ps's decaying %CPU.
+CPU is a delta of kernel cumulative user+system Mach ticks, converted using
+mach_timebase_info, not ps's decaying %CPU. These counters are not nanoseconds
+on Apple Silicon (the measured M4 timebase is 125/3 ns per tick).
 100% means one CPU core. RSS and footprint are bytes; peaks are sampled peaks.
 Scenario/state, fixture and build provenance must be supplied by the operator.
 performance_budget.example.json is illustrative, not a calibrated/approved gate.
@@ -26,6 +28,22 @@ class RUsage(ctypes.Structure):
             "user_time", "system_time", "pkg_idle_wkups", "interrupt_wkups",
             "pageins", "wired_size", "resident_size", "phys_footprint",
             "proc_start_abstime", "proc_exit_abstime")]
+
+
+class MachTimebase(ctypes.Structure):
+    _fields_ = [('numer', ctypes.c_uint32), ('denom', ctypes.c_uint32)]
+
+
+def mach_timebase():
+    value = MachTimebase()
+    status = ctypes.CDLL('/usr/lib/libSystem.B.dylib').mach_timebase_info(ctypes.byref(value))
+    if status or not value.numer or not value.denom:
+        raise RuntimeError('Cannot determine Mach CPU counter timebase')
+    return dict(numer=value.numer, denom=value.denom)
+
+
+def ticks_to_seconds(user_ticks, system_ticks, timebase):
+    return (user_ticks + system_ticks) * timebase['numer'] / timebase['denom'] / 1e9
 
 
 def read_process(pid):
@@ -72,11 +90,22 @@ def compare(baseline, candidate, budgets):
     """
     failures = []
     for label, report in (('baseline', baseline), ('candidate', candidate)):
+        if report.get('schema_version') != 2 or report.get('cpu_counter_units') != 'mach_absolute_ticks':
+            failures.append(f'Invalid {label} CPU unit protocol (require schema 2 Mach ticks)')
         for key in ('revision', 'executable_sha256', 'samples', 'metrics'):
             if not report.get(key):
                 failures.append(f'Missing {label} {key}')
         if report.get('samples'):
             try:
+                timebase = report['mach_timebase']
+                if not all(isinstance(timebase[key], int) and timebase[key] > 0 for key in ('numer', 'denom')):
+                    raise ValueError('Invalid Mach timebase')
+                for sample in report['samples']:
+                    user, system = sample['user_cpu_ticks'], sample['system_cpu_ticks']
+                    if not all(isinstance(value, int) and value >= 0 for value in (user, system)):
+                        raise ValueError('Invalid CPU tick counters')
+                    if not math.isclose(sample['cpu_seconds'], ticks_to_seconds(user, system, timebase), rel_tol=1e-9, abs_tol=1e-9):
+                        failures.append(f'Invalid {label} CPU tick conversion')
                 recomputed = summarize(report['samples'])
                 for metric, value in recomputed.items():
                     recorded = report.get('metrics', {}).get(metric)
@@ -85,7 +114,8 @@ def compare(baseline, candidate, budgets):
             except (KeyError, TypeError, ValueError):
                 failures.append(f'Invalid {label} samples')
     for key in ('scenario', 'fixture', 'settings', 'machine', 'configuration',
-                'instrumentation', 'interval_seconds', 'requested_seconds', 'warmup_seconds', 'os'):
+                'instrumentation', 'interval_seconds', 'requested_seconds', 'warmup_seconds', 'os',
+                'schema_version', 'cpu_counter_units', 'mach_timebase'):
         if baseline.get(key) != candidate.get(key) or key not in baseline:
             failures.append(f'Incomparable {key}')
     if baseline.get('configuration') not in ('Release', 'OptimizedProbe'):
@@ -130,7 +160,7 @@ def main():
         return bool(failures)
     if platform.system() != 'Darwin':
         parser.error('Sampling requires physical macOS; comparison is portable')
-    if args.pid <= 0 or args.interval <= 0 or args.seconds < args.interval or args.warmup < 0:
+    if not all(math.isfinite(value) for value in (args.interval, args.seconds, args.warmup)) or args.pid <= 0 or args.interval <= 0 or args.seconds < args.interval or args.warmup < 0:
         parser.error('Require PID > 0, seconds >= interval > 0, warmup >= 0')
     executable = args.executable.resolve(strict=True)
     actual, initial = read_process(args.pid)
@@ -138,6 +168,7 @@ def main():
         parser.error('PID executable does not match --executable')
     digest = hashlib.sha256(executable.read_bytes()).hexdigest()
     identity = initial.proc_start_abstime
+    timebase = mach_timebase()
     time.sleep(args.warmup)
     started = time.monotonic()
     samples = []
@@ -147,7 +178,8 @@ def main():
             raise RuntimeError('Process identity changed during measurement')
         elapsed = time.monotonic() - started
         samples.append(dict(elapsed_seconds=elapsed,
-                            cpu_seconds=(usage.user_time + usage.system_time) / 1e9,
+                            user_cpu_ticks=usage.user_time, system_cpu_ticks=usage.system_time,
+                            cpu_seconds=ticks_to_seconds(usage.user_time, usage.system_time, timebase),
                             rss_bytes=usage.resident_size,
                             footprint_bytes=usage.phys_footprint))
         if elapsed >= args.seconds:
@@ -155,7 +187,8 @@ def main():
         time.sleep(min(args.interval, args.seconds - elapsed))
     if hashlib.sha256(executable.read_bytes()).hexdigest() != digest:
         raise RuntimeError('Executable changed during measurement')
-    report = dict(schema_version=1, scenario=args.scenario, fixture=args.fixture,
+    report = dict(schema_version=2, cpu_counter_units='mach_absolute_ticks', mach_timebase=timebase,
+                  scenario=args.scenario, fixture=args.fixture,
                   settings=args.settings, machine=args.machine, revision=args.revision,
                   configuration=args.configuration, instrumentation=args.instrumentation,
                   interval_seconds=args.interval, requested_seconds=args.seconds,
