@@ -96,11 +96,26 @@ countdown refreshes on timer commands and schedules seconds only while its text
 changes with time; a fixed paused or awaiting state has no repeating label task.
 
 
-### 2026-11-28 validation
+### macOS retained stream presentation
+
+The Mac Flow stream uses `FlowRetainedRibbonSurface`: semantic state, size and
+backing-scale changes prepare retained gradients/masks, while Core Animation
+advances curving drift/rotation/breathing without an application frame callback.
+Requested cadence is 30 idle / 60 active, capped at 30 in Low Power Mode. Native
+visibility freezes local layer time and preserves phase on return; Reduce Motion
+keeps the surface static. Timer/player updates remain independently owned.
+
+This is a Mac presentation change only. Its exact-build native test and CPU
+records, including short/excluded fixture intervals and signing limits, are in
+[Performance](PERFORMANCE.md). Earlier shader/diagnostic and QA
+measurements below do not verify the new compositor. Actual FPS, GPU energy and
+remaining active costs require their own evidence.
+
+### Historical visibility/projection validation — 2026-11-28
 
 The shared owner and independent macOS and iOS/iPadOS reviewers agreed on the
 common visibility, background-projection and clock-restart contract and the final
-source. The final macOS unit suite passed 621 tests in 62 suites. Both macOS and
+source. That candidate's macOS unit suite passed 621 tests in 62 suites. Both macOS and
 iOS Release builds passed; the iOS build included the embedded Watch app. The
 isolated iOS simulator demo also built and ran on iPhone 17 with iOS 27.2.
 

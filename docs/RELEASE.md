@@ -10,6 +10,32 @@ integration `41223a9` incorporates the existing 1.5.1 candidate `a24fb94` before
 further scoped scheduling/card work. The earlier candidate evidence below is
 historical; it does not verify the final modernization diff.
 
+The selected Mac renderer/ring implementation is source `f2ea63c`. Its signed
+Release executable SHA-256 is
+`737cd2318f0fd732228f7a659ff56c0773a278f373bb7c6bb596f0ba893b5538`,
+with Production CloudKit. The final native suite passed 699 tests, 0 failures,
+0 skipped; 33 portable checks passed. Actual foreground Flow with a stopped timer
+measured 0.026037% process CPU over 38.9983 seconds; hidden Flow measured
+0.011189% over 16.0180 seconds. Mode selection and continued countdown were
+checked on an exact-source disposable fixture, without starting a real user
+timer; frame-by-frame easing was not verified. After real-app relaunch, timer
+context initially defaulted and the original Habit/Task was manually reselected.
+The exact-source fixture measured moving idle at 0.13895% over 22.0000 seconds
+and active Standard at 2.88164% over only 4.0002 eligible seconds. The active
+observation is exploratory; focus loss excluded the rest, and hidden running-timer
+capture yielded no eligible intervals or mean. Retained transform changes were
+observed; actual compositor FPS, GPU energy and sustained active/hidden-running
+cost remain unverified. A longer repeat was unavailable after automatic Mac lock.
+
+The native Mac app launched. Team/Production entitlement, 1,859 code-page hashes,
+metadata seals and CMS signature were verified; the sandbox could not verify the
+full trust chain (`CSSMERR_TP_NOT_TRUSTED`). No notarization is claimed. iPhone
+renderer work is deferred. See
+[Performance](PERFORMANCE.md#selected-mac-renderer--2026-11-28).
+
+The following earlier modernization evidence applies to its named sources and
+binaries, preceding the selected Mac renderer/ring implementation.
+
 The modernization replaces recurring application housekeeping with relevant
 persistence events and semantic deadlines, defers unrequested Statistics cards,
 and adds reproducible sampling and feature-development guidance. The owner map,
@@ -17,7 +43,7 @@ lifecycle and retained work are recorded in [Architecture](ARCHITECTURE.md) and
 [Performance](PERFORMANCE.md). Verification results must identify the exact source
 and executable; the initial design acceptance is not release acceptance.
 
-Confirmed modernization checks: the actual native macOS Xcode host completed
+Earlier confirmed modernization checks: the actual native macOS Xcode host completed
 687 tests with 0 failures and 0 skipped. Code coverage is unavailable because
 profile extraction/merge was denied; earlier cancelled runs are not counted as
 passes. The portable script suite passed 33 tests after the Mach-tick sampler correction and the notification backend
@@ -36,7 +62,7 @@ macOS executable was built from `c075eb8`; `c4ba332` adds only a test change, so
 app sources match. Its SHA-256 is
 `2fd0512df899699615c3e1b62e3649fd58008acef388b55b8ba396bf0cd62151`.
 
-The final native result bundle is
+The earlier native result bundle is
 `/tmp/thruflow-151-native-tests-final.xcresult`; raw local artifacts are retained
 by the verification operator. [Performance](PERFORMANCE.md) separates current
 measurements from the older running Production process and supplemental headless probes.
@@ -47,11 +73,11 @@ idle Flow at 30.266% before / 33.3503% candidate, visible weekly Statistics at
 0.132% / 0.02329%, and hidden Flow at 0.000% (Activity Monitor resolution) /
 0.11314%. These are one run per scenario with different counter precision and
 durations; no statistically supported improvement or regression is claimed.
-Visible Flow still exceeds the provisional 5% target. Static/hidden observations
+That earlier shader candidate exceeds the provisional 5% target. Static/hidden observations
 are below their nominal guides; active-timer, 60 FPS, GPU/energy and physical-device
 budgets are not established. Exact hashes, durations, CPU units, state qualification
 and local evidence paths are recorded in
-[Performance](PERFORMANCE.md#native-production-comparison--2026-11-28).
+[Performance](PERFORMANCE.md#earlier-native-production-comparison--2026-11-28).
 
 The current machine was independently identified as Apple M4 with 16 GB memory,
 running macOS 27.2.1. A read-only Production CloudKit schema export was attempted

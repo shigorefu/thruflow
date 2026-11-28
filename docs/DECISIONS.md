@@ -1923,3 +1923,64 @@ in [Performance](PERFORMANCE.md). The independent-card template is documented in
 claim that every module has migrated, budgets passed, devices synchronized or a
 release was delivered; current implementation and gates are recorded in
 [Architecture](ARCHITECTURE.md) and [Release](RELEASE.md).
+
+
+### 2026-11-28 — macOS Flow uses retained Core Animation presentation
+
+Selected for the Mac implementation: `FlowStreamView` supplies existing semantic
+state to `FlowRetainedRibbonSurface`, an AppKit/QuartzCore retained compositor.
+Geometry, masks and palette update for semantic, size or backing-scale changes;
+Core Animation owns smooth curving ribbon motion between changes. There is no
+application per-frame callback or Metal shader in this Mac Flow presentation.
+Layered drift, rotation and breathing retain micro/macro motion rather than
+replacing the animated experience with the static diagnostic background.
+
+The requested cadence remains 30 FPS idle / 60 FPS active. Low Power Mode caps
+active requests at 30 FPS. Hidden/ineligible surfaces freeze local layer time
+and resume from that phase; Reduce Motion presents a static state without
+transient motion. Actual compositor frame rate and GPU energy need separate
+measurement. The scene/window and feature visibility contract continues to
+control presentation only; timer state, history, save/sync and notifications
+retain their existing owners.
+
+The reason for choosing retained presentation is to let the system compositor
+advance the ongoing scene without an application frame callback. The preceding
+Mac A–B–A diagnostic isolated substantial process CPU in the combined animated
+stream path; it did not establish that shader math alone caused the load. The
+selected implementation has its own exact-build measurement and native-test
+record in Performance; pilot results do not establish every resource budget.
+
+Existing shared visual state, daily identity, Area palette and sequenced rest
+interaction semantics remain inputs. Mac-specific geometry and effects are not
+a claim of pixel equality with the previous shader. iPhone/iPad and Watch are
+unchanged by this decision; no experimental renderer or diagnostic switch is
+added to their UI. Earlier shader decisions and measurements remain historical.
+See [Architecture](ARCHITECTURE.md) for ownership and
+[Performance](PERFORMANCE.md) for bounded evidence. The subsequent ring-policy decision separates ordinary
+tick interpolation from mode-selection feedback.
+
+
+### 2026-11-28 — Mac timer-ring interpolation follows mode selection
+
+The Mac dashboard supplies `selectedMode` as the optional ring-animation trigger.
+`FlowTimerRingAnimationPolicy` renders ordinary elapsed-time ticks directly and
+retains the established smooth 380 ms interpolation when the user changes mode.
+Manual ±5-minute adjustments in a stable mode also update the ring directly;
+countdown values and command behavior are unchanged.
+An elapsed tick during that transition does not disable the in-flight mode
+feedback; another mode selection restarts the bounded transition window. Reduce
+Motion suppresses interpolation. The existing ordered 450 ms deferred mode save
+and rollback remain independent and unchanged.
+
+The shared presentation parameter defaults to `nil`, preserving existing behavior
+for callers that do not opt in; iPhone/iPad presentation is unchanged. No elapsed
+focus, ring segment coordinate, timer, persisted field or history rule changes.
+The policy lives outside the view and is independently testable.
+
+An isolated whole-fixture comparison with the retained compositor showed lower
+active process CPU when ring interpolation alone was disabled. Its distinct-PID,
+single-run scope does not establish final Production cost or explain all remaining
+active CPU. The reason for the policy is to keep mode-selection animation while
+avoiding a fresh geometry interpolation for each ordinary clock update. Final
+native/UI validation and exact-build performance evidence are separate gates in
+[Performance](PERFORMANCE.md).

@@ -13,6 +13,57 @@ branch. The version remains 1.5.1. Earlier 1.5.0 publication is not inferred fro
 this branch name. Baseline and candidate measurements must identify their exact
 commit and dirty diff, toolchain, hardware, OS, build flags and fixture.
 
+## Selected Mac renderer — 2026-11-28
+
+The final local Mac 1.5.1 (17) implementation uses retained Core Animation
+ribbons and mode-triggered timer-ring smoothing. App source is `f2ea63c`; the
+signed Release executable, built from the same unchanged files before commit,
+has SHA-256
+`737cd2318f0fd732228f7a659ff56c0773a278f373bb7c6bb596f0ba893b5538`.
+CloudKit entitlement is Production. Measurements use the actual app and existing
+store on the M4 host, with the same 1,383 × 923 window.
+
+| Actual signed Mac observation | Mean process CPU | Duration |
+| --- | ---: | ---: |
+| Earlier original shader, diagnostic run 1 | 18.58945% | 34.001 s |
+| Earlier original shader, diagnostic repeat | 22.43495% | 28.9965 s |
+| Selected retained renderer, foreground Flow with stopped timer | 0.026037% | 38.9983 s (0.010154 CPU s) |
+| Selected retained renderer, hidden Flow | 0.011189% | 16.0180 s |
+
+The old-shader repetitions use the same signed diagnostic build; the selected
+renderer uses the final signed executable above. These are distinct processes,
+not alternating modes inside one final process. The earlier 33.3503% observation
+remains separate historical evidence below. The low idle measurements establish
+process CPU in these windows, not GPU energy, actual compositor FPS, all-device
+budgets or statistical confidence across repeated final-build runs.
+
+Exact-source disposable-fixture observations were separate from the real-store
+rows above:
+
+| Fixture state | Mean process CPU | Eligible duration | Cadence request / evidence |
+| --- | ---: | ---: | --- |
+| Moving idle | 0.13895% | 22.0000 s | 30 FPS requested; retained transform matrices changed across the window |
+| Active Standard timer | 2.88164% | 4.0002 s | 60 FPS requested; **short exploratory sample** |
+| Hidden running timer | Not reported | 0 s | No eligible intervals; no mean can be established |
+
+The remaining active capture lost focus and was excluded. A longer repeat was
+unavailable after the Mac automatically locked following QA cleanup/restoration.
+The four-second active result does not establish sustained performance or a
+cadence/budget pass. The separate 32-second interpolation-disabled control below
+supports the mechanism; it is not a substitute final-build active measurement.
+Actual compositor FPS, GPU energy and hidden-running-timer resource cost remain
+unverified.
+
+The final native unit suite passed 699 tests with 0 failures and 0 skipped;
+33 portable checks passed. The disposable fixture verified mode selection while
+active and a continuing countdown; no real user timer was started for that check,
+and frame-by-frame easing was not verified. After real-app relaunch the timer
+context initially defaulted; the original Habit/Task was manually reselected.
+The native Mac app launched. Signing checks confirmed the team, Production
+CloudKit entitlement, 1,859 code-page hashes, metadata seals and CMS signature.
+The sandbox could not verify the full trust chain (`CSSMERR_TP_NOT_TRUSTED`);
+no notarization is claimed. iPhone renderer work remains deferred.
+
 ## Source audit baseline — 2026-11-28
 
 These are observed scheduling mechanisms at the starting commit, not measured
@@ -35,11 +86,12 @@ A 25 ms synchronization coalescing delay, 450 ms mode persistence debounce,
 work, not continuous polling. Removing them solely to eliminate `Task.sleep`
 would change their scheduling semantics without demonstrating a performance gain.
 
-## Candidate scheduling changes
+## Earlier scheduling migration
 
 The working modernization incorporates the prior 1.5.1 candidate from `a24fb94`
 via integration commit `41223a9`; later working-tree changes add the following
-ownership. This is a source comparison, not a measured cost reduction.
+ownership before the retained Mac renderer selection. This is a source
+comparison, not a measured cost reduction.
 
 | Process | Candidate mechanism | Retained work / limitation |
 | --- | --- | --- |
@@ -150,10 +202,10 @@ benchmark and do not establish the provisional targets.
 These approximately 24% observations refer to an older running Production process and
 are retained as historical context, not the current paired baseline. They cannot
 be compared directly with the new executable or attributed entirely to polling.
-The native Production comparison below supersedes these historical references;
+The later native comparisons supersede these historical references;
 physical-device integration and resource-budget coverage remain distinct gates.
 
-## Native Production comparison — 2026-11-28
+## Earlier native Production comparison — 2026-11-28
 
 The official comparison uses the real signed macOS applications on the same
 existing local store, with no running timer, on the M4 / 16 GB / macOS 27.2.1 host.
@@ -194,8 +246,8 @@ identity and state qualification. These are operational evidence, not committed
 user-data fixtures.
 
 Different precision/duration and a single run do not establish a statistically
-supported improvement or regression. Candidate visible Flow remains far above
-the provisional 5% idle-animation target; this work has not resolved that load.
+supported improvement or regression. This earlier shader candidate remained far above
+the provisional 5% idle-animation target; it did not resolve that load.
 Static Statistics and hidden idle are below the nominal 0.5% / 0.2% guides in these
 samples. Hidden and minimized states are not interchangeable device scenarios,
 and these observations do not establish a full budget pass. The renderer's idle
@@ -253,7 +305,37 @@ GPU energy, total system energy and shader math alone were not established.
 This is a diagnostic experiment, not a shipped renderer change or a claim that
 the original animated presentation meets its resource budget.
 
-## Confirmed verification — 2026-11-28
+## Retained-compositor and ring-policy pilots
+
+These synthetic whole-fixture measurements informed the Mac implementation;
+they are separate from the real-store Production comparisons above and are not
+final-build benchmarks. Moving idle and active with existing ring interpolation
+used the same compositor prototype process (PID 89539). Only the interpolation-
+disabled control used a distinct process (PID 98180), on the same fixture.
+
+| Pilot | Mean process CPU | Duration |
+| --- | ---: | ---: |
+| Retained Core Animation stream, moving idle | 0.24336% | 150 s |
+| Retained stream, active timer with existing ring interpolation | 14.0195% | 18 s |
+| Same active fixture with ring interpolation alone disabled | 2.82586% | 32 s |
+
+The active control observation is retained locally in ignored
+`DerivedData/QA/Architecture-2026-11-28/ca-ring-interpolation-control.json`.
+These observations distinguish an interpolation contribution under fixture
+conditions; they do not attribute all active cost to the ring, measure GPU
+energy, establish visual parity or prove a final Production improvement.
+
+The selected Mac policy renders ordinary elapsed ticks and stable-mode ±5-minute
+adjustments directly. Actual mode switches keep smooth 380 ms ring interpolation,
+including a tick arriving inside that transition window. Countdown/actions and
+the existing 450 ms deferred mode save remain unchanged. Other callers keep
+their default presentation behavior. A native 695-test run passed with 0 failures
+and 0 skips for the interim compositor-only implementation, before the
+final ring-policy change; it is not evidence that the final combination passed.
+The final 699-test run and selected signed build are recorded above; these pilot
+results do not substitute for that build's active/hidden QA.
+
+## Earlier modernization verification — 2026-11-28
 
 | Check | Result | Evidence limit |
 | --- | --- | --- |

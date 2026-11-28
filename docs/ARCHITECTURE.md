@@ -270,34 +270,43 @@ native OAuth release checks.
 - Reusable UI belongs in `Shared/UI` only when behavior and layout are genuinely
   the same across owning platforms. Sharing a large desktop screen to avoid a
   platform-native presentation is not a valid abstraction.
-- `FlowStreamSurface` and `FlowStreamShader.metal` form one shared Metal render
-  path for macOS and iOS. `DailyFlowAppearance` derives a deterministic daily
-  seed from the local calendar date and the oldest synced Area UUID, so
-  the same user's devices render the same daily topology without adding a new
-  persisted setting. The topology is independent of time of day.
-- `FlowVisualState` maps actual daily focus into depth, glow, detail, and
-  motion. At zero progress the shader preserves the baseline six-ribbon
-  neutral S-stream. `identityReveal` blends it into the seven-ribbon daily
-  topology over the first canonical Block; there is no renderer swap or phase
-  reset. The shader accumulates colored ribbon cores and wider halos
-  independently, preserving visible diffusion without washing the ribbon
-  centers toward white.
-  `FlowRenderCadence` owns the explicit 30 FPS idle / 60 FPS active contract.
-  Platform wrappers only decide when rendering pauses: macOS requires the key
-  window, while iOS requires an active scene. Pausing freezes the shared
-  `FlowAnimationClock` phase instead of rebuilding the picture. The render
-  surface is equatable and advances from monotonic uptime, so unrelated
-  one-second timer updates neither rebuild it nor interrupt its phase. The
-  shared store keeps its display clock non-publishing; timer panels and the
-  macOS menu bar label own narrowly scoped periodic timelines instead.
+- macOS `FlowStreamView` selects the native retained compositor in
+  `Platforms/macOS/Features/Flow/FlowRetainedRibbonSurface.swift`. SwiftUI passes
+  semantic inputs; an AppKit host retains Core Animation gradient ribbons and
+  soft shape masks. It has no application per-frame `TimelineView`, display-link
+  callback or custom shader evaluation. Geometry/colors are prepared when size,
+  backing scale or semantic inputs change; retained animations provide curving
+  drift, rotation and breathing between updates. This is a platform presentation
+  owner over existing shared state, not another timer or persistence layer.
+- The shared `FlowVisualState`, daily seed, weighted Area palette and
+  `FlowBreakInteraction` continue to supply semantic inputs. Native ribbon
+  geometry represents accumulated focus and deterministic daily variation.
+  Its dark/light presentation and rest/growth reactions are macOS-owned;
+  rendering equality with the earlier shader is not implied.
+- macOS requests 30 FPS idle and 60 FPS active through Core Animation frame-rate
+  ranges. Low Power Mode caps the requested active rate at 30. These are
+  scheduling requests, not measured display/GPU frame-rate guarantees.
+  Rendering eligibility retains selected/loaded feature, active scene and key
+  host-window requirements. Hidden, minimized, occluded or detached presentation
+  freezes its retained local animation time; restoring visibility resumes that
+  phase. Reduce Motion keeps a static image and suppresses transient motion.
+  No per-frame application callback is required to detect these changes.
+- `FlowStreamSurface` and `FlowStreamShader.metal` remain the existing shared
+  surface for iOS; watchOS retains its Canvas presentation. This Mac change does
+  not migrate either client. Their implementation and validation are outside
+  the Mac renderer selection.
 - `ActiveFlowStore` publishes a transient sequenced `FlowBreakInteraction` for
-  each valid rest request and each confirmed rest start. It is application/UI
-  state only: it never enters SwiftData, CloudKit, runtime synchronization, or
-  history. `FlowStreamSurface` combines that cue with the derived regular/long
-  break style. macOS and iOS use the shared Metal pass; watchOS mirrors the same
-  spread and glow parameters in its shared Canvas renderer.
-- The renderer has separate dark additive and light ink-style composition
-  paths. Palette weights come from actual focused seconds per Area.
+  each valid rest request and confirmed rest start. It remains application/UI
+  state only and never enters SwiftData, CloudKit, runtime synchronization or
+  history. Platform renderers consume that cue with regular/long-rest style.
+  Renderer scheduling remains separate from date-based timer correctness,
+  local player timelines and the Mac menu-bar countdown.
+- The Mac dashboard opts into `FlowTimerRingAnimationPolicy` with its selected
+  mode. Ordinary elapsed ticks and stable-mode ±5-minute adjustments render
+  directly; mode changes keep the smooth
+  380 ms transition, including ticks inside its bounded window. The existing
+  450 ms deferred mode save/rollback is separate. Other callers retain the
+  default animation behavior; this is not an iPhone renderer migration.
 - Desktop-specific dashboard layout remains macOS-owned.
   Each other platform receives its own explicit implementation and performance budget.
 
@@ -624,10 +633,11 @@ Rapid navigation cancels superseded work, and the lightweight path saves only
 when an occurrence actually needs to be created or moved.
 
 The Flow dashboard creates its one-second `TimelineView` only while selected,
-and its Metal stream renders only while both selected and in the key window.
+and its retained stream animates only while selected and eligible in its host
+window.
 The iOS shell retains tab roots through the system `TabView`; it passes the same
 visibility signal to Flow and Statistics so hidden tabs suspend periodic
-refresh, projection building, habit materialization, and Metal rendering. Scene
+refresh, projection building, habit materialization, and stream rendering. Scene
 inactivity continues to stop rendering on every platform.
 
 Visible Statistics invalidates from committed-data revisions, foreground/clock
@@ -672,8 +682,9 @@ power and interaction behavior require a separate device check.
 
 
 The Watch target reuses `ActiveFlowStore`, SwiftData models, domain builders,
-Task progress controls, and `FlowVisualState`. macOS and iOS render the stream
-with the shared Metal shader. watchOS uses a `Canvas` renderer because SwiftUI
+Task progress controls, and `FlowVisualState`. macOS owns its retained Core
+Animation compositor; iOS continues using the shared Metal shader. watchOS uses
+a `Canvas` renderer because SwiftUI
 `ShaderLibrary` and `colorEffect` are unavailable there; both renderers consume
 the same palette, daily seed, growth, speed, and mode parameters. The Watch
 Tasks page creates new records through a platform form composed of system
