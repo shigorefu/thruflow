@@ -280,7 +280,11 @@ native OAuth release checks.
   owner over existing shared state, not another timer or persistence layer.
 - The shared `FlowVisualState`, daily seed, weighted Area palette and
   `FlowBreakInteraction` continue to supply semantic inputs. Native ribbon
-  geometry represents accumulated focus and deterministic daily variation.
+  geometry represents accumulated focus and deterministic daily variation. An
+  empty Mac day already shows six broad, separately curved ribbons in the
+  neutral palette. As the first Block accumulates, the seventh ribbon, the
+  day's shape and Area colors emerge. Further focus increases the stream's
+  fullness through six Blocks.
   Its dark/light presentation and rest/growth reactions are macOS-owned;
   rendering equality with the earlier shader is not implied.
 - macOS requests 30 FPS idle and 60 FPS active through Core Animation frame-rate

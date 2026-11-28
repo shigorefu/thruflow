@@ -37,10 +37,11 @@ struct FlowRetainedRibbonTests {
         let (view, motion, ribbons) = try fixture(input(blocks: 0, paused: true))
         let stroke = try firstStroke(ribbons[0])
         let beforeWidth = stroke.lineWidth
+        let beforePath = try #require(stroke.path).boundingBoxOfPath
         let beforeColor = try #require(ribbons[0].colors?.dropFirst(2).first) as! CGColor
         view.update(input(blocks: 6.5, paused: true, color: "#30D5C8"))
         let afterColor = try #require(ribbons[0].colors?.dropFirst(2).first) as! CGColor
-        #expect(stroke.lineWidth > beforeWidth)
+        #expect(stroke.lineWidth != beforeWidth || stroke.path?.boundingBoxOfPath != beforePath)
         #expect(beforeColor.alpha > 0)
         #expect(afterColor.alpha > 0)
         let beforeRGB = Array(try #require(beforeColor.components).prefix(3))
@@ -51,19 +52,45 @@ struct FlowRetainedRibbonTests {
         #expect(ribbons.allSatisfy { $0.animation(forKey: "palette") == nil })
     }
 
-    @Test func fullGrowthSpreadsAcrossCanvasWithSoftShoulders() throws {
-        let (view, _, ribbons) = try fixture(input(blocks: 0, paused: true))
-        let quietHeight = try coveredHeight(ribbons)
-        #expect(ribbons[6].opacity == 0)
-        view.update(input(blocks: 6.5, paused: true))
-        let fullHeight = try coveredHeight(ribbons)
-        #expect(fullHeight > view.bounds.height * 0.75)
-        #expect(fullHeight < view.bounds.height * 1.05)
-        #expect(quietHeight < view.bounds.height * 0.35)
+    @Test func emptyDayHasSeparatedReadableRibbonsAcrossTheViewport() throws {
+        for dark in [true, false] {
+            let (view, motion, ribbons) = try fixture(emptyDayInput(dark: dark))
+            let visible = ribbons.filter { $0.opacity > 0.01 }
+            #expect(visible.count == 6)
+            #expect(ribbons[6].opacity == 0)
+            #expect(motion.speed == 0)
+            #expect(try laneCenterSpan(visible) > view.bounds.height * 0.40)
+            let columns = try contrastCoverage(view)
+            // Inspect actual rendered cores, not transparent halo bounds.
+            #expect(columns.allSatisfy { $0.occupancy > 0.25 && $0.span > 0.40 })
+            #expect(columns.map { $0.span }.reduce(0, +) / CGFloat(columns.count) > 0.50)
+        }
+    }
+
+    @Test func firstHalfBlockRevealsSeventhAndPreservesGrowth() throws {
+        let (view, _, ribbons) = try fixture(emptyDayInput())
+        let zero = try laneCenterSpan(ribbons.filter { $0.opacity > 0.01 })
+        view.update(emptyDayInput(blocks: 0.5))
+        #expect(ribbons[6].opacity > 0)
+        #expect(ribbons[6].opacity < 1)
+        let half = try laneCenterSpan(ribbons)
+        #expect(half > zero)
+        view.update(emptyDayInput(blocks: 6.5))
+        #expect(ribbons[6].opacity == 1)
+        #expect(try laneCenterSpan(ribbons) >= half)
         let strokes = try #require(ribbons[0].mask?.sublayers as? [CAShapeLayer])
-        #expect(strokes.count == 9)
+        #expect(strokes.count >= 3)
+        let widths = strokes.map(\.lineWidth)
+        #expect(zip(widths, widths.dropFirst()).allSatisfy { pair in pair.0 > pair.1 })
+        var coverage: CGFloat = 0
+        for stroke in strokes {
+            let alpha = try #require(stroke.strokeColor).alpha
+            let next = coverage + (1 - coverage) * alpha
+            #expect(next > coverage && next < 1)
+            coverage = next
+        }
         #expect(try #require(strokes.first?.strokeColor).alpha < 0.02)
-        #expect(try #require(strokes.first).lineWidth > #require(strokes.last).lineWidth)
+        #expect(coverage > 0.70)
     }
 
     @Test func pausingClearsFiniteTransitionsAndRetainsContinuousLoops() throws {
@@ -125,6 +152,7 @@ struct FlowRetainedRibbonTests {
 
     private func fixture(_ value: FlowRetainedRibbonInput) throws -> (FlowRetainedRibbonView, CALayer, [CAGradientLayer]) {
         let view = FlowRetainedRibbonView(frame: CGRect(x: 0, y: 0, width: 720, height: 240))
+        view.appearance = NSAppearance(named: value.dark ? .darkAqua : .aqua)
         view.update(value)
         let motion = try #require(view.layer?.sublayers?.first)
         let ribbons = try #require(motion.sublayers as? [CAGradientLayer])
@@ -136,14 +164,54 @@ struct FlowRetainedRibbonTests {
         try #require(ribbon.mask?.sublayers?.first as? CAShapeLayer)
     }
 
-    private func coveredHeight(_ ribbons: [CAGradientLayer]) throws -> CGFloat {
-        let bounds = try ribbons.map { ribbon -> CGRect in
+    private var sampleFractions: [CGFloat] { [0.15, 0.35, 0.5, 0.65, 0.85] }
+
+    private func emptyDayInput(blocks: Double = 0, dark: Bool = true) -> FlowRetainedRibbonInput {
+        FlowRetainedRibbonInput(
+            state: FlowVisualState(blocks: blocks, flowCount: blocks == 0 ? 0 : 1, isActive: false, mode: .twentyFiveFive),
+            seed: 42,
+            colors: FlowStreamPaletteLayout.ribbonColorHexes(palette: [], weights: [], ribbonCount: FlowVisualState.ribbonCount),
+            dark: dark, active: false, breakStyle: .none, interaction: nil,
+            halfBlocks: Int(floor(max(0, blocks) * 2)), paused: true, lowPower: false
+        )
+    }
+
+    private func laneCenterSpan(_ ribbons: [CAGradientLayer]) throws -> CGFloat {
+        let centers = try ribbons.map { ribbon in
             let stroke = try firstStroke(ribbon)
-            let path = try #require(stroke.path)
-            return path.boundingBoxOfPath.insetBy(dx: -stroke.lineWidth / 2, dy: -stroke.lineWidth / 2)
-                .offsetBy(dx: ribbon.frame.minX, dy: ribbon.frame.minY)
+            return try #require(stroke.path).boundingBoxOfPath.midY + ribbon.frame.minY
         }
-        return bounds.reduce(CGRect.null) { $0.union($1) }.height
+        return try #require(centers.max()) - #require(centers.min())
+    }
+
+    private func contrastCoverage(_ view: FlowRetainedRibbonView) throws -> [(occupancy: CGFloat, span: CGFloat)] {
+        view.layoutSubtreeIfNeeded()
+        view.layout()
+        let layer = try #require(view.layer)
+        layer.frame = view.bounds
+        CATransaction.flush()
+        let width = Int(view.bounds.width), height = Int(view.bounds.height)
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        func context(_ width: Int, _ height: Int) throws -> CGContext {
+            try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        }
+        let bitmap = try context(width, height)
+        layer.render(in: bitmap)
+        let backdrop = try context(1, 1)
+        backdrop.setFillColor(try #require(layer.backgroundColor))
+        backdrop.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        let pixels = try #require(bitmap.data).assumingMemoryBound(to: UInt8.self)
+        let background = try #require(backdrop.data).assumingMemoryBound(to: UInt8.self)
+        return sampleFractions.map { fraction in
+            let x = Int(CGFloat(width - 1) * fraction)
+            let rows = (0..<height).filter { y in
+                let offset = y * bitmap.bytesPerRow + x * 4
+                return (0..<3).contains { abs(Int(pixels[offset + $0]) - Int(background[$0])) >= 12 }
+            }
+            return (CGFloat(rows.count) / CGFloat(height),
+                    CGFloat((rows.last ?? 0) - (rows.first ?? 0)) / CGFloat(height))
+        }
     }
 }
 #endif

@@ -199,7 +199,7 @@ final class FlowRetainedRibbonView: NSView {
         let size = bounds.size
         let appearance = DailyFlowAppearance(seed: input.seed)
         let reveal = input.state.identityReveal
-        let background = input.dark ? NSColor(red: 0.025 - 0.003 * reveal, green: 0.032 - 0.003 * reveal, blue: 0.052 - 0.004 * reveal, alpha: 1) : NSColor(red: 0.91 + 0.015 * reveal, green: 0.93 + 0.01 * reveal, blue: 0.96 + 0.005 * reveal, alpha: 1)
+        let background = input.dark ? NSColor(red: 0.030 - 0.004 * reveal, green: 0.043 - 0.005 * reveal, blue: 0.078 - 0.008 * reveal, alpha: 1) : NSColor(red: 0.91 + 0.015 * reveal, green: 0.93 + 0.01 * reveal, blue: 0.96 + 0.005 * reveal, alpha: 1)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let previousBackground = layer?.presentation()?.backgroundColor ?? layer?.backgroundColor
@@ -221,9 +221,13 @@ final class FlowRetainedRibbonView: NSView {
             ribbon.rasterizationScale = scale
             ribbon.contentsScale = scale
             ribbon.mask?.frame = ribbon.bounds
-            let path = ribbonPath(index: index, size: box.size, state: input.state, appearance: appearance)
-            let growth = input.state.progress * input.state.progress * (3 - 2 * input.state.progress)
-            let width = box.height * (0.035 + 0.11 * growth)
+            let path = ribbonPath(index: index, canvas: size, box: box, state: input.state, appearance: appearance)
+            let depth = index % 3
+            let legacyScale = [1.30, 0.92, 0.58][depth]
+            let dailyScale = [1.20, 0.98, 0.78][depth]
+            let legacyWidth = (0.070 + 0.035 * input.state.volume) * legacyScale
+            let dailyWidth = (0.044 + 0.022 * input.state.volume) * dailyScale
+            let width = size.height * 4 * (legacyWidth + (dailyWidth - legacyWidth) * reveal)
             ribbon.opacity = index == 6 ? Float(reveal) : 1
             for (level, stroke) in strokes.enumerated() {
                 let previousPath = stroke.presentation()?.path ?? stroke.path
@@ -247,11 +251,18 @@ final class FlowRetainedRibbonView: NSView {
                     stroke.add(thickness, forKey: "thickness")
                 }
             }
+            let classic = ["#5266C7", "#28B9CF", "#8E69D0", "#3F8CCF"]
             let source = NSColor(Color(hex: input.colors[index])).usingColorSpace(.sRGB) ?? .systemBlue
-            let hue = source.blended(withFraction: input.dark ? 0.20 : 0.14, of: input.dark ? .white : background) ?? source
-            let strength = input.dark ? 0.16 + 0.50 * reveal : 0.10 + 0.38 * reveal
+            let strength = (input.dark ? [0.48, 0.62, 0.72] : [0.24, 0.33, 0.42])[depth]
+                * (1 + input.state.progress * 0.10)
             let previousColors = ribbon.presentation()?.colors ?? ribbon.colors
-            ribbon.colors = [hue.withAlphaComponent(0).cgColor, hue.withAlphaComponent(strength * 0.45).cgColor, hue.withAlphaComponent(strength).cgColor, hue.withAlphaComponent(strength * 0.68).cgColor, hue.withAlphaComponent(0).cgColor]
+            ribbon.colors = [0.45, 0.82, 1.0, 0.85, 0.45].enumerated().map { stop, alpha in
+                let neutral = NSColor(Color(hex: classic[(index + stop) % classic.count]))
+                let mixed = neutral.blended(withFraction: reveal, of: source) ?? source
+                let lit = mixed.blended(withFraction: input.dark ? 0.08 : 0.06,
+                                       of: input.dark ? .white : background) ?? mixed
+                return lit.withAlphaComponent(strength * alpha).cgColor
+            }
             if animated, let previousColors {
                 let transition = CABasicAnimation(keyPath: "colors")
                 transition.fromValue = previousColors; transition.toValue = ribbon.colors
@@ -264,29 +275,56 @@ final class FlowRetainedRibbonView: NSView {
         CATransaction.commit()
     }
 
-    private func ribbonPath(index: Int, size: CGSize, state: FlowVisualState, appearance: DailyFlowAppearance) -> CGPath {
-        let width = size.width, height = size.height
-        let ordinal = Double(index) / 6
-        let growth = state.progress * state.progress * (3 - 2 * state.progress)
-        // At full growth the band centers span about 60% of the visible
-        // canvas, with soft shoulders extending the stream to roughly 80%.
-        let spread = 0.035 + 0.345 * growth
-        let center = height * (0.5 + (ordinal - 0.5) * spread + (appearance.topology - 0.5) * 0.04 * state.identityReveal)
-        let bend = height * (0.07 + 0.10 * growth + appearance.bend * 0.035) * state.waveFrequency
-        let phase = (ordinal - 0.5) * height * state.turbulence * (0.025 + 0.055 * growth)
-        let p = CGMutablePath()
-        p.move(to: CGPoint(x: -width * 0.05, y: center + phase))
-        p.addCurve(to: CGPoint(x: width * 1.05, y: center - phase), control1: CGPoint(x: width * 0.30, y: center - bend), control2: CGPoint(x: width * 0.68, y: center + bend))
-        return p
+    private func ribbonPath(index: Int, canvas: CGSize, box: CGRect, state: FlowVisualState, appearance: DailyFlowAppearance) -> CGPath {
+        let lane = Double(min(index, 5)) / 5
+        let dailyLane = Double(index) / 6
+        let depth = Double(index % 3) - 1
+        let phase = Double(index) * 0.91
+        let topology = appearance.topology * 2 * Double.pi
+        let reveal = state.identityReveal
+        func center(_ x: Double) -> Double {
+            let spine = 0.5 + sin(x * .pi * 1.45) * 0.070 + sin(x * .pi * 1.44) * 0.028
+            let stagger = sin(x * .pi * 2 * state.waveFrequency + phase) * (0.035 + 0.040 * state.turbulence)
+                + sin(x * .pi * 4 * (0.72 + Double(index) * 0.041) - phase * 0.63) * 0.020 * state.turbulence * state.detail
+            let legacy = spine + (lane - 0.5) * 0.49 + depth * sin(x * 4.2) * 0.018 + stagger
+            let dailySpine = 0.5 + sin(x * 4.10 + topology) * (0.048 + 0.034 * appearance.topology)
+                + sin(x * 7.15 - topology * 0.63) * 0.024 * (appearance.bend < 0.5 ? -1 : 1)
+                + (x - 0.5) * (-0.075 + 0.15 * appearance.bend)
+            let daily = dailySpine + (dailyLane - 0.5) * (0.66 + 0.14 * appearance.spacing)
+                + sin(x * .pi * 2 * state.waveFrequency + phase + topology * (dailyLane - 0.5)) * (0.025 + 0.035 * state.turbulence)
+                + depth * sin(x * 4.4 + topology) * (0.006 + 0.019 * state.depth)
+            return legacy + (daily - legacy) * reveal
+        }
+        func point(_ x: Double) -> CGPoint {
+            CGPoint(x: x * canvas.width - box.minX, y: center(x) * canvas.height - box.minY)
+        }
+        let path = CGMutablePath()
+        let start = box.minX / canvas.width
+        let step = box.width / canvas.width / 20
+        path.move(to: point(start))
+        // Static cubic samples preserve the classic S-spine and independently
+        // staggered lanes; overscan never changes their visible-card spacing.
+        for segment in 0..<20 {
+            let x0 = start + Double(segment) * step, x1 = x0 + step
+            let p0 = point(x0), p1 = point(x1)
+            let slope0 = (center(x0 + 0.001) - center(x0 - 0.001)) / 0.002
+            let slope1 = (center(x1 + 0.001) - center(x1 - 0.001)) / 0.002
+            path.addCurve(to: p1,
+                control1: CGPoint(x: p0.x + step * canvas.width / 3, y: p0.y + slope0 * step * canvas.height / 3),
+                control2: CGPoint(x: p1.x - step * canvas.width / 3, y: p1.y - slope1 * step * canvas.height / 3))
+        }
+        return path
     }
 
-    /// Nine retained strokes approximate a Gaussian alpha shoulder. They are
-    /// rasterized with each gradient only when inputs or geometry change.
+    /// These strokes form a soft core and halo, rasterized together before motion.
     private static func softMaskStrokes() -> [CAShapeLayer] {
+        let levels = 28
         var accumulated = 0.0
-        return (0..<9).map { level in
-            let distance = 1 - Double(level) / 8
-            let target = exp(-distance * distance * 4.5) * 0.85
+        return (0..<levels).map { level in
+            let distance = 1 - Double(level) / Double(levels - 1)
+            let edge = min(max((distance - 0.23) / 0.30, 0), 1)
+            let core = 1 - edge * edge * (3 - 2 * edge)
+            let target = core * 0.72 + exp(-distance * distance * 3.5) * 0.17
             let alpha = (target - accumulated) / (1 - accumulated)
             accumulated = target
             let stroke = CAShapeLayer()
