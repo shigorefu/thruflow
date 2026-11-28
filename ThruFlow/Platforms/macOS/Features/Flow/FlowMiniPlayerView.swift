@@ -288,7 +288,7 @@ struct FlowMiniPlayerView: View {
                     footer: timerPhaseName,
                     slices: activeFlowStore.timerRingSlices(now: tick.date)
                 )
-                .dial(style: .dashboard)
+                .dial(style: .dashboard, ringAnimationMode: activeFlowStore.selectedMode)
             }
         } context: {
             taskPickerButton

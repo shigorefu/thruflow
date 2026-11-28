@@ -27,7 +27,7 @@ struct FlowStreamView: View {
     }
 
     var body: some View {
-        FlowStreamSurface(
+        FlowRetainedRibbonSurface(
             blocks: blocks,
             flowCount: flowCount,
             palette: palette,
