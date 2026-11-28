@@ -203,6 +203,56 @@ cadence is configured at 30 FPS; actual frame rate, GPU/energy cost and hitches
 were not measured here. The active-timer/no-animation and 60 FPS budgets remain
 unverified by this comparison.
 
+## First theory experiment: bypass animated stream — 2026-11-28
+
+Scope was limited to the actual macOS Production app; iPhone work was deferred.
+A signed local 1.5.1 (17) diagnostic build used source `e0ee1bc` plus a disposable
+two-file diff. By default it bypassed both the original Flow Metal shader and its
+per-frame `TimelineView`, drawing a same-sized static solid background. The
+in-memory `Stream Diagnostic → Use Original Metal Stream` switch restored the
+original animated path. The switch exists only in the diagnostic build; it is
+absent from the main branch and was not distributed.
+
+The same process (PID 76596), existing store, dashboard, stopped timer and
+1,383 × 923 foreground window were retained across the native A–B–A experiment.
+Foreground/window eligibility was verified. All three measurements use matched
+counter precision; 100% CPU is one occupied core.
+
+| Native Production diagnostic phase | Mean process CPU | Qualified duration |
+| --- | ---: | ---: |
+| A1: static background | 0.03234% | 32.002 s |
+| B: original animated stream | 18.58945% | 34.001 s |
+| A2: static background restored | 0.02124% | 33.987 s |
+
+Diagnostic diff SHA-256:
+`a85ce43ff9ed243b9f54263cbdec5f6949af65da2640084c08a5e9558d210c3c`.
+Executable SHA-256:
+`8fd34ddc1d066b739745be447246be1c7d7078d77c2f2b70d3d5d6f994a9c65f`.
+The earlier 33.3503% result belongs to a different signed process/window
+observation and is not a paired phase of this experiment.
+
+A separate isolated whole-fixture A–B–A test retained the animated scene while
+freezing/restoring its stream updates:
+
+| Isolated fixture phase | Mean process CPU | Duration | Stream callbacks |
+| --- | ---: | ---: | ---: |
+| Live | 21.2194% | 30 s | 900 |
+| Frozen | 0.07623% | 22 s | 0 |
+| Live restored | 21.1391% | 30 s | 900 |
+
+The fixture observation and window qualification are retained locally in ignored
+`DerivedData/QA/Architecture-2026-11-28/streamtoggle-aba.json` and
+`streamtoggle-aba-windows.json`. Fixture results are separate from the native
+Production-process phases above. Callback counts measure submitted presentation
+work, not GPU completion or verified display frame rate.
+
+The reversible results isolate a large process-CPU contribution from the combined
+animated stream path under these conditions. They do not separate shader math
+from SwiftUI timeline/layout/submission work. The macOS compositor remains active;
+GPU energy, total system energy and shader math alone were not established.
+This is a diagnostic experiment, not a shipped renderer change or a claim that
+the original animated presentation meets its resource budget.
+
 ## Confirmed verification — 2026-11-28
 
 | Check | Result | Evidence limit |
