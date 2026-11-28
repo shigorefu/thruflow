@@ -20,6 +20,8 @@ struct StatisticsView: View {
     @Binding private var filter: StatisticsPeriodFilter
     let onSelectHistoryDate: (Date) -> Void
     private let isVisible: Bool
+    private let isWindowVisible: Bool
+    private var presentationActive: Bool { isVisible && isWindowVisible }
 
     @State private var didScrollToScreenshotCard = false
     @State private var customStartDraft = Date.now
@@ -48,10 +50,12 @@ struct StatisticsView: View {
         cache: Binding<StatisticsPresentationCache>,
         selection: Binding<StatisticsPeriodFilter>,
         isVisible: Bool = true,
+        isWindowVisible: Bool = true,
         onSelectHistoryDate: @escaping (Date) -> Void = { _ in }
     ) {
         self.areas = areas
         self.isVisible = isVisible
+        self.isWindowVisible = isWindowVisible
         _cache = cache
         _filter = selection
         self.onSelectHistoryDate = onSelectHistoryDate
@@ -117,22 +121,26 @@ struct StatisticsView: View {
 
     var body: some View {
         let request = refreshID
-        return workspace(request: request)
+        return Group {
+            if isVisible {
+                workspace(request: request)
+            }
+        }
             .toolbar {
                 if isVisible {
                     statisticsToolbar
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).receive(on: RunLoop.main)) { _ in
-                guard isVisible else { return }
+                guard presentationActive else { return }
                 persistenceRevision &+= 1
             }
             .onReceive(NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange).receive(on: RunLoop.main)) { _ in
-                guard isVisible else { return }
+                guard presentationActive else { return }
                 persistenceRevision &+= 1
             }
-            .task(id: isVisible ? request : nil) {
-                guard isVisible else {
+            .task(id: presentationActive ? request : nil) {
+                guard presentationActive else {
                     partialReport = nil
                     return
                 }

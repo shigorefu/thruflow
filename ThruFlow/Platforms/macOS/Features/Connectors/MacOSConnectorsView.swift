@@ -52,6 +52,7 @@ struct MacOSConnectorsView: View {
                     .accessibilityIdentifier("connectors.done")
             }
         }
+        .task { await connectors.toggl.loadLocalState() }
         .frame(minWidth: 560, idealWidth: 620, minHeight: 480, idealHeight: 650)
     }
 }

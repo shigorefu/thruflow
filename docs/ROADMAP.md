@@ -23,7 +23,17 @@ See [release notes](releases/1.4.0.md) for user-facing changes and
 (15) is the latest published version, confirmed by the maintainer on
 2026-11-12. Earlier release checklists are available in Git history.
 
-## 1.5.0 — in development
+## 1.5.1 (17) — local candidate
+
+- Suspend hidden presentation work and restore date-based timer displays promptly.
+- Prepare Flow dashboard projections away from the UI actor.
+- Replace connector polling with coalesced work after explicit relevant actions.
+- Align the Mac Flow picker width and use the normal Production Mac Run scheme.
+
+Publication and submission are not claimed. See [Release](RELEASE.md) for actual
+verification and [Changelog](../CHANGELOG.md) for the candidate notes.
+
+## 1.5.0 — previous release preparation
 
 - Docker-hosted APNs scheduling for Mac/iOS, with local notification fallback.
   See [Notifications](NOTIFICATIONS.md) for actual scope and verification.

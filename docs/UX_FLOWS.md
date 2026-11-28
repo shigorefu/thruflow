@@ -65,6 +65,9 @@ then Edit and Move when available, with Delete in its own final group. Task and
 Habit headings navigate to their corresponding Tasks groups. On mobile, the
 player places its dial beside the controls, including expanded Duo.
 
+The Mac Flow player's Task/Area picker popover is 320 points wide, matching the
+wide dashboard's timer card, and retains its 460-point height.
+
 The compact Statistics carousel ranks Task/Area time rows by recorded duration.
 The longest row fills the common left-to-right bar width; other rows use that
 same maximum as their denominator, and the scale labels that maximum duration

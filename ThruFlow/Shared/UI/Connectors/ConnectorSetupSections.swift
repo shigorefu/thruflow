@@ -46,9 +46,6 @@ struct ConnectorSetupSections: View {
                         didLoadDraft = true
                         connectors.errorMessage = nil
                         restoreSelection()
-                        if connection != nil {
-                            await connectors.loadSources(for: provider)
-                        }
                     }
                     .onChange(of: connection?.account.id) { _, _ in
                         restoreSelection()

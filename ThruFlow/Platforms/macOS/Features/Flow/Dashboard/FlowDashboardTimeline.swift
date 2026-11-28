@@ -435,6 +435,7 @@ struct FlowDashboardTimeline: View {
     }
 
     private func deleteTimelineSegment(_ segment: FlowDashboardSegment) {
+        let sessionID = segment.session.id
         selectedTimelineItem = nil
 
         do {
@@ -453,7 +454,8 @@ struct FlowDashboardTimeline: View {
             return
         }
 
-        _ = modelContext.saveReporting(.flowUpdate)
+        guard modelContext.saveReporting(.flowUpdate) else { return }
+        ConnectorUserActionCenter.flowHistoryCommitted(sessionIDs: [sessionID], modelContext: modelContext)
     }
 }
 

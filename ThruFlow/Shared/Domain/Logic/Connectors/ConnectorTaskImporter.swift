@@ -20,7 +20,7 @@ nonisolated struct ExternalTaskLink: Codable, Equatable, Sendable {
         Identity(provider: provider, accountID: accountID, taskID: taskID)
     }
 
-    struct Identity: Hashable {
+    struct Identity: Hashable, Sendable {
         let provider: ConnectorProviderID
         let accountID: String
         let taskID: String
@@ -44,7 +44,7 @@ nonisolated struct ConnectorCompletionChange: Codable, Equatable, Sendable, Iden
     var createdAt: Date
 }
 
-nonisolated struct ConnectorImportResult: Equatable {
+nonisolated struct ConnectorImportResult: Equatable, Sendable {
     var inserted: Int = 0
     var updated: Int = 0
     var skipped: Int = 0
@@ -64,8 +64,7 @@ nonisolated enum ConnectorImportError: LocalizedError {
     }
 }
 
-@MainActor
-struct ConnectorTaskImporter {
+nonisolated struct ConnectorTaskImporter {
     private var save: (ModelContext) throws -> Void
 
     init(save: @escaping (ModelContext) throws -> Void = { try $0.save() }) {
@@ -98,7 +97,9 @@ struct ConnectorTaskImporter {
         accountID: String,
         areasBySourceID: [String: Area],
         modelContext: ModelContext,
-        now: Date = .now
+        now: Date = .now,
+        existingTodos: [Todo]? = nil,
+        insertionSortIndex: Int? = nil
     ) throws -> ConnectorImportResult {
         guard areasBySourceID.values.allSatisfy({ !$0.isArchived && $0.type != .habit }) else {
             throw ConnectorImportError.unavailableArea
@@ -113,13 +114,15 @@ struct ConnectorTaskImporter {
 
         let journal = MutationJournal(modelContext: modelContext)
         do {
-            let todos = try modelContext.fetch(FetchDescriptor<Todo>())
+            let todos: [Todo]
+            if let existingTodos { todos = existingTodos }
+            else { todos = try modelContext.fetch(FetchDescriptor<Todo>()) }
             let linked = try linkedTodos(todos)
             let repaired = try reconcile(linked, modelContext: modelContext, journal: journal, now: now)
             var existing = Dictionary(grouping: linked, by: { $0.link.identity })
             var seen = Set<String>()
             var result = ConnectorImportResult()
-            var nextSortIndex = (todos.map(\.sortIndex).min() ?? 0) - 1
+            var nextSortIndex = insertionSortIndex ?? ((todos.map(\.sortIndex).min() ?? 0) - 1)
 
             for task in tasks {
                 guard seen.insert(task.id).inserted else {

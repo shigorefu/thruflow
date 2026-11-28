@@ -434,9 +434,16 @@ struct IOSHistoryItemDetail: View {
     }
 
     private func performHistoryMutation(_ mutation: () throws -> Void) -> Bool {
+        let sessionID = item.session?.id
         do {
             try mutation()
-            return modelContext.saveReporting(.historyUpdate)
+            guard modelContext.saveReporting(.historyUpdate) else { return false }
+            if let sessionID {
+                ConnectorUserActionCenter.flowHistoryCommitted(
+                    sessionIDs: [sessionID], modelContext: modelContext
+                )
+            }
+            return true
         } catch {
             modelContext.rollback()
             PersistenceIssueCenter.shared.report(error, operation: .historyUpdate)

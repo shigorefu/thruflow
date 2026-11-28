@@ -51,6 +51,7 @@ struct IOSConnectorsView: View {
                 }
             }
         }
+        .task { await connectors.toggl.loadLocalState() }
     }
 }
 

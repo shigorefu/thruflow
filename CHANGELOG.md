@@ -3,9 +3,27 @@
 All notable user-facing changes to ThruFlow are documented in this file.
 Release dates below record GitHub publication in Asia/Tokyo (JST).
 
-## [Unreleased 1.5.0]
+## [Unreleased 1.5.1]
 
-Candidate version **1.5.0**, build **16**. Publication is not confirmed.
+Candidate version **1.5.1**, build **17**. This is a local build candidate;
+publication, upload and App Review submission are not claimed.
+
+- Suspend hidden and minimized Flow presentation work while preserving timer
+  elapsed time, editor drafts and immediate restore/pause/resume catch-up.
+- Resolve selected Task context outside timer ticks and calculate dashboard
+  projections in the background from reusable immutable inputs.
+- Run connector delivery only after explicit relevant actions, with background
+  provider processing, coalesced requests and lazy durable Toggl file access.
+  Preserve newer checkbox commands and uncertain-export retry safeguards.
+- Match the Mac Flow Task/Area picker to the 320-point Task editing popup width.
+- Use the normal Mac Xcode Run scheme with Release configuration and Production
+  CloudKit. Explicit Debug builds retain Development CloudKit; persisted schema
+  and existing data remain unchanged.
+
+## [1.5.0] — previous release preparation
+
+Earlier candidate version **1.5.0**, build **16**. Publication is not confirmed.
+See [Release](docs/RELEASE.md) for the subsequent build 17 delivery record.
 Proposed localized App Store notes are in [the release draft](docs/releases/1.5.0.md).
 
 - Redesign Statistics with daily focus time, Task estimate accuracy, responsive

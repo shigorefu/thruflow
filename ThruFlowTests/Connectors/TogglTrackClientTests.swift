@@ -3,6 +3,16 @@ import Testing
 @testable import ThruFlow
 
 @MainActor struct TogglTrackClientTests {
+    @Test func mismatchedSuccessReceiptCannotAcknowledgeExport() async {
+        let mismatched = entry.replacingOccurrences(of: "\"duration\":1500", with: "\"duration\":1499")
+        let transport = TogglHTTPStub(responses: [(200, mismatched, [:])])
+        let client = TogglTrackClient(token: "test-token", transport: transport, requestSpacing: 0)
+        await #expect(throws: ConnectorProviderError.invalidResponse) {
+            try await client.create(payload)
+        }
+        #expect(await transport.requests.count == 1)
+    }
+
     private var payload: TogglTimePayload {
         TogglTimePayload(workspace_id: 10, project_id: 20, description: "Study", start: "2026-09-14T01:00:00Z", duration: 1500)
     }

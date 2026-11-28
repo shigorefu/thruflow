@@ -13,8 +13,9 @@ struct MacOSFlowMenuBarLabel: View {
             Text(menuTitle(now: displayDate))
                 .font(.system(.body, design: .default))
                 .monospacedDigit()
-                .task(id: activeFlowStore.timerState?.startedAt) {
+                .task(id: activeFlowStore.timerState) {
                     displayDate = .now
+                    guard changesWithTime else { return }
                     while !Task.isCancelled {
                         try? await Task.sleep(for: .seconds(1))
                         guard !Task.isCancelled else { return }
@@ -22,6 +23,12 @@ struct MacOSFlowMenuBarLabel: View {
                     }
                 }
         }
+    }
+
+    private var changesWithTime: Bool {
+        guard let state = activeFlowStore.timerState else { return false }
+        return state.phase == .focusing || state.phase == .breakTime ||
+            (state.phase == .paused && state.pausedAt == nil)
     }
 
     private func menuTitle(now: Date) -> String {

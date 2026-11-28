@@ -35,8 +35,10 @@ intact. Account changes reset source/Area selections while preserving Tasks
 already imported from the previous account.
 
 The form shows the last successful update and the number of newly imported
-Tasks. Manual refresh and opening the app can update configured connections;
-automatic attempts are throttled and are not guaranteed background delivery.
+Tasks. Explicit Import/Refresh/Enable actions and successfully saved local linked
+checkbox actions request synchronization. Launching or foregrounding the app,
+ordinary navigation, generic saves and CloudKit arrivals do not start connector
+work. Requests are coalesced and run only until the explicit-action queue drains.
 Failures remain visible in the connector form and do not update its successful
 import timestamp. Disconnect removes this device's connection and credentials
 and retains imported Tasks and all Flow history. Other devices manage their
@@ -84,13 +86,20 @@ Duplicate queues merge by timestamp and UUID. Simultaneous independent device
 edits still depend on CloudKit convergence; signed multi-device verification is
 a release gate, not an atomic global ordering guarantee.
 
-While the scene is active, a five-second wake checks for newly saved commands;
-ordinary reads and repeated failures are throttled to 60 seconds. No background
-execution or push delivery is promised. Unsaved editor changes defer sync.
-Disconnect stops this device's delivery and retains pending Task commands;
-reconnecting the same account resumes them. Other authorized devices can send
-CloudKit-synchronized commands. A different Todoist account cannot receive them.
-Deleted/archived local Tasks and unselected lists are not written.
+There is no periodic connector polling or timed retry. A successful relevant
+local action requests background-owned reads, metadata validation and import
+preparation. Only immutable values cross to the UI coordinator. A short final
+MainActor reread/merge/save serializes acknowledgements and relevant imported Task
+application with local checkbox commits, preserving newer command UUIDs. Import
+application fetches only the prepared relevant identities and destination Areas;
+rare duplicate-history reconciliation retains its existing correctness path. Unsaved editor changes block
+the attempt. Failed delivery remains durable and retries on the next relevant
+explicit action or manual refresh. Disconnect stops this device's delivery and
+retains pending Task commands. Other authorized devices, including Watch, can
+synchronize durable commands through CloudKit, but arrival alone does not send
+them: delivery waits for an explicit supported-client action. A different Todoist
+account cannot receive them. Deleted/archived local Tasks and unselected lists
+are not written. Mapping Save remains configuration-only.
 
 Todoist uses Sync API `item_close` / `item_uncomplete` with the persisted command
 UUID and checks `sync_status`, including errors inside HTTP 200. Retry keeps the
@@ -352,10 +361,14 @@ not supply an assumed idempotency contract. An explicit retry after a lost
 response can duplicate a remote entry; automatic sending does not silently
 make that decision.
 
-Export runs on the existing scene-scoped foreground loop, at most every 30
-seconds when enabled, plus manual Send now. No pending jobs means no provider
-requests. The API client spaces requests and honors quota Retry-After cooldowns
-for automatic sync. There is no guaranteed background delivery. Account identity
+Export runs only after explicit Enable/Send now/Retry actions or a successfully
+committed local completed Flow or History command. It has no foreground/startup
+loop or timed retry. Coalesced background workers own session reads, candidate
+construction and durable JSON outbox I/O. The full outbox is loaded lazily after
+the first relevant action or explicit Toggl settings opening, not at app startup.
+Already captured sessions are excluded before payload construction, and unchanged
+outboxes are not rewritten. No pending jobs means no provider requests. The API
+client retains request spacing and quota safeguards. Account identity
 is verified before draining an outbox. Reconnect to another account cannot send
 the previous account's jobs; disconnect stops export and removes the token,
 while retaining local/remote history and receipts. Same-account pending jobs

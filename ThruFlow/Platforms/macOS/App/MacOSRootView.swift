@@ -21,6 +21,7 @@ struct MacOSRootView: View {
     @Query private var onboardingFlowBreaks: [FlowBreak]
     @State private var selection: AppSection?
     @State private var visitedSections: Set<AppSection> = []
+    @State private var isWindowVisible = false
     @State private var showsConnectors = false
     @State private var tasksInitialFilter: TaskCalendarFilter = .all
     @State private var tasksFilterRevision = 0
@@ -131,6 +132,9 @@ struct MacOSRootView: View {
             }
             visitedSections.insert(section)
         }
+        .background {
+            MacWindowVisibilityAnchor { isWindowVisible = $0 }
+        }
         .task {
             guard !didReconcileFlowProgress else { return }
             didReconcileFlowProgress = true
@@ -187,6 +191,7 @@ struct MacOSRootView: View {
         if currentSection == .flow {
             FlowDashboardView(
                 isVisible: !onboarding.isPresented,
+                isWindowVisible: isWindowVisible,
                 areas: areas,
                 cachedSnapshot: $flowSnapshotCache,
                 cachedTodoGroups: $flowTodoGroupsCache,
@@ -202,6 +207,7 @@ struct MacOSRootView: View {
                 initialFilter: tasksInitialFilter,
                 filterRevision: tasksFilterRevision,
                 isVisible: currentSection == .tasks,
+                isWindowVisible: isWindowVisible,
                 onFirstRows: beginTaskRowReveal
             )
             .macSectionVisibility(currentSection == .tasks)
@@ -210,12 +216,13 @@ struct MacOSRootView: View {
             DayHistoryView(
                 initialDate: historyDate ?? dayBoundary.day(containing: .now, calendar: calendar),
                 navigationRevision: historyNavigationRevision,
-                isVisible: currentSection == .history
+                isVisible: currentSection == .history,
+                isWindowVisible: isWindowVisible
             )
             .macSectionVisibility(currentSection == .history)
         }
         if hasVisited(.areas) {
-            AreaListView(isVisible: currentSection == .areas)
+            AreaListView(isVisible: currentSection == .areas, isWindowVisible: isWindowVisible)
                 .macSectionVisibility(currentSection == .areas)
         }
         if hasVisited(.statistics) {
@@ -223,7 +230,8 @@ struct MacOSRootView: View {
                 areas: areas,
                 cache: $statisticsCache,
                 selection: $statisticsSelection,
-                isVisible: currentSection == .statistics
+                isVisible: currentSection == .statistics,
+                isWindowVisible: isWindowVisible
             ) { date in
                 historyDate = calendar.startOfDay(for: date)
                 historyNavigationRevision &+= 1

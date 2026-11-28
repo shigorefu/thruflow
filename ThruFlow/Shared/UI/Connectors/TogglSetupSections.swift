@@ -27,17 +27,20 @@ struct TogglConnectorRow: View {
 }
 
 struct TogglActivationToggle: View {
+    @Environment(\.modelContext) private var modelContext
     @ObservedObject var store: TogglExportStore
 
     var body: some View {
         Toggle(isOn: Binding(
             get: { store.configuration?.isEnabled == true },
             set: { enabled in
-                do {
-                    try store.setEnabled(enabled)
-                    if enabled { Task { await store.loadOptions() } }
-                } catch {
-                    store.errorMessage = error.localizedDescription
+                Task {
+                    do {
+                        try await store.setEnabled(enabled)
+                        if enabled { store.requestUserSync(modelContainer: modelContext.container) }
+                    } catch {
+                        store.errorMessage = error.localizedDescription
+                    }
                 }
             }
         )) {
@@ -121,6 +124,12 @@ struct TogglSetupSections: View {
 
             if let configuration = store.configuration {
                 Section {
+                    Button {
+                        Task { await store.loadOptions(); restore() }
+                    } label: {
+                        Label(String(localized: "選択肢を再読み込み"), systemImage: "arrow.clockwise")
+                    }
+                    .disabled(store.isBusy)
                     Picker(String(localized: "ワークスペース"), selection: Binding(
                         get: { workspaceID }, set: { workspaceID = $0; mappings = [:] }
                     )) {
@@ -151,10 +160,11 @@ struct TogglSetupSections: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Button(String(localized: "設定を保存")) {
-                        do {
-                            try store.configure(workspaceID: workspaceID, areaProjects: activeMappings, enabled: configuration.isEnabled)
-                            Task { await store.synchronize(modelContext: modelContext) }
-                        } catch { store.errorMessage = error.localizedDescription }
+                        Task {
+                            do {
+                                try await store.configure(workspaceID: workspaceID, areaProjects: activeMappings, enabled: configuration.isEnabled)
+                            } catch { store.errorMessage = error.localizedDescription }
+                        }
                     }
                     .disabled(store.isBusy || workspaceID == 0 || activeMappings.isEmpty)
                     .accessibilityIdentifier("connectors.toggl.save")
@@ -210,13 +220,15 @@ struct TogglSetupSections: View {
             if store.isBusy { Section { ProgressView().accessibilityLabel(String(localized: "接続を更新しています…")) } }
         }
         .task {
+            await store.loadLocalState()
             restore()
-            if store.configuration != nil { await store.loadOptions() }
         }
         .confirmationDialog(String(localized: "接続を解除しますか？"), isPresented: $showsDisconnect) {
             Button(String(localized: "接続を解除"), role: .destructive) {
-                do { try store.disconnect(); token = "" }
-                catch { store.errorMessage = error.localizedDescription }
+                Task {
+                    do { try await store.disconnect(); token = "" }
+                    catch { store.errorMessage = error.localizedDescription }
+                }
             }
         } message: {
             Text(String(localized: "ThruFlowとTogglの記録は残ります。自動送信を停止します。"))
@@ -226,8 +238,12 @@ struct TogglSetupSections: View {
         )) {
             if let job = retryJob {
                 Button(String(localized: "再送を許可")) {
-                    do { try store.allowRetry(jobID: job.id); Task { await store.synchronize(modelContext: modelContext) } }
-                    catch { store.errorMessage = error.localizedDescription }
+                    Task {
+                        do {
+                            try await store.allowRetry(jobID: job.id)
+                            await store.synchronize(modelContext: modelContext)
+                        } catch { store.errorMessage = error.localizedDescription }
+                    }
                     retryJob = nil
                 }
             }

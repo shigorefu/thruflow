@@ -90,6 +90,7 @@ struct ThruFlowiOSApp: App {
                 .preferredColorScheme(settings.preferredColorScheme)
                 .onAppear {
                     if !isScreenshotMode {
+                        connectors.observeUserActions(modelContainer: modelContainer)
                         taskReminders.start(
                             modelContext: modelContainer.mainContext,
                             calendar: settings.effectiveCalendar
@@ -105,10 +106,6 @@ struct ThruFlowiOSApp: App {
                         isEnabled: AppModelContainerFactory.usesCloudKitForCurrentProcess,
                         containerIdentifier: AppModelContainerFactory.cloudKitContainerIdentifier
                     )
-                }
-                .task(id: scenePhase) {
-                    guard scenePhase == .active, !isScreenshotMode else { return }
-                    await connectors.runForegroundSync(modelContext: modelContainer.mainContext)
                 }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {

@@ -223,8 +223,12 @@ cannot become a generated Habit occurrence simply because its Area changes.
 
 macOS and iOS own the connectors' navigation/Form shell; shared components
 provide the same setup fields and Todo source label/link. Manual refresh and
-foreground refresh share one store operation, with a bounded automatic-sync
-cadence and no guaranteed background delivery. watchOS compiles link metadata
+committed relevant local actions feed one coalesced worker. There is no polling,
+foreground/startup sync, generic persistence trigger or navigation network load.
+Heavy scans/validation/preparation run on owned background contexts; a short final
+MainActor reread/merge/save serializes targeted imports and acknowledgements with
+local checkbox commands. Failed requests remain durable until another explicit
+action requests delivery. watchOS compiles link metadata
 and reconciliation over synchronized Tasks, but no connection UI or provider
 access. See [Connectors](CONNECTORS.md) for provider identity constraints and
 native OAuth release checks.
@@ -659,9 +663,11 @@ second task-creation service or watch-only business rules.
 `TogglExportBuilder` projects completed, device-owned Flow segments into immutable
 focused-time payloads. `TogglTrackClient` owns HTTP and DTOs separately from task
 connector clients. `TogglExportStore` owns mapping, activation boundary, the durable
-outbox, receipt recovery, and foreground scheduling; it never holds SwiftData
-models across network awaits or saves an editor's context. `TogglFileStorage`
-atomically persists the local queue. The existing connector Keychain handles the
+outbox, receipt recovery and explicit-action request coalescing; it never holds
+SwiftData models across network awaits or saves an editor's context. A background
+model actor prepares eligible payloads, and `TogglBackgroundFileStorage` lazily
+loads and atomically persists the local queue off MainActor. No startup/foreground
+loop or periodic retry is scheduled. The existing connector Keychain handles the
 Track token; `FlowRecordingDevice` provides device-only export ownership. Shared
 `TogglSetupSections` supplies form content while native macOS/iOS views retain
 navigation ownership. See `docs/CONNECTORS.md` for delivery and retry rules.

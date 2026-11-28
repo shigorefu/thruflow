@@ -17,6 +17,8 @@ struct TasksView: View {
     let initialFilter: TaskCalendarFilter
     var filterRevision = 0
     var isVisible = true
+    var isWindowVisible = true
+    private var presentationActive: Bool { isVisible && isWindowVisible }
     private let onFirstRows: () -> Bool
 
     @State private var data: MacTasksData?
@@ -52,11 +54,13 @@ struct TasksView: View {
         initialFilter: TaskCalendarFilter = .all,
         filterRevision: Int = 0,
         isVisible: Bool = true,
+        isWindowVisible: Bool = true,
         onFirstRows: @escaping () -> Bool = { true }
     ) {
         self.initialFilter = initialFilter
         self.filterRevision = filterRevision
         self.isVisible = isVisible
+        self.isWindowVisible = isWindowVisible
         self.onFirstRows = onFirstRows
         _taskFilter = State(initialValue: initialFilter)
     }
@@ -212,7 +216,7 @@ struct TasksView: View {
             Text(moveError ?? "")
         }
         .background {
-            if isVisible && startsDataSource {
+            if presentationActive && startsDataSource {
                 MacTasksDataSource(dayRevision: calendarDayRevision) { result in
                     switch result {
                     case .success(let newData):
@@ -228,14 +232,14 @@ struct TasksView: View {
                 }
             }
         }
-        .onChange(of: isVisible) { _, visible in
+        .onChange(of: presentationActive) { _, visible in
             if !visible {
                 startsDataSource = false
                 rowRevealDeadline = nil
             }
         }
-        .task(id: isVisible) {
-            guard isVisible else { return }
+        .task(id: presentationActive) {
+            guard presentationActive else { return }
             if !hasPerformedInitialMaterialization {
                 alignInitialSelectionWithCurrentAppDay()
                 selectComposerDate(selectedDate)
@@ -244,15 +248,15 @@ struct TasksView: View {
             guard !Task.isCancelled else { return }
             startsDataSource = true
         }
-        .task(id: isVisible && snapshot != nil) {
-            guard isVisible, snapshot != nil, !hasPerformedInitialMaterialization else { return }
+        .task(id: presentationActive && snapshot != nil) {
+            guard presentationActive, snapshot != nil, !hasPerformedInitialMaterialization else { return }
             await Task.yield()
             guard !Task.isCancelled else { return }
             ensureRequiredTodosForVisibleDates(reconcilesDuplicates: true)
             hasPerformedInitialMaterialization = true
         }
-        .task(id: isVisible ? requiredTodoMaterializationID : nil) {
-            guard isVisible, hasPerformedInitialMaterialization else { return }
+        .task(id: presentationActive ? requiredTodoMaterializationID : nil) {
+            guard presentationActive, hasPerformedInitialMaterialization else { return }
             do {
                 try await Task.sleep(for: .milliseconds(180))
             } catch {
@@ -275,7 +279,7 @@ struct TasksView: View {
         .onChange(of: taskFilter) { _, _ in rowRevealDeadline = nil }
         .onChange(of: isSearching) { _, _ in rowRevealDeadline = nil }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
-            if isVisible { calendarDayRevision += 1 }
+            if presentationActive { calendarDayRevision += 1 }
         }
         .onTapGesture {
 #if os(macOS)
@@ -548,7 +552,11 @@ struct TasksView: View {
 
     private func toggleTodo(_ todo: Todo) {
         guard todo.setManuallyCompleted(!todo.isCompleted) else { return }
-        _ = modelContext.saveReporting(.taskUpdate)
+        guard modelContext.saveReporting(.taskUpdate) else { return }
+        if !todo.isArchived, !todo.isDeleted,
+           todo.externalTaskLink?.completionChanges?.isEmpty == false {
+            ConnectorUserActionCenter.taskCompletionCommitted(todoIDs: [todo.id], modelContext: modelContext)
+        }
     }
 
     private func startFlow(_ todo: Todo) {

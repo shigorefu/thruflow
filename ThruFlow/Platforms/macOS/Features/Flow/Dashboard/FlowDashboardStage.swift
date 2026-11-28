@@ -44,6 +44,7 @@ struct FlowDashboardStage<Timeline: View>: View {
                     )) { tick in
                         timeline(isVisible ? tick.date : .now)
                     }
+                    .id(isVisible)
                 } else {
                     FlowDashboardLoadingView()
                 }

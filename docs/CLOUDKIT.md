@@ -27,6 +27,31 @@ it owns shipped user data. A new Debug store repopulates from Development
 CloudKit on its first signed run. Widgets continue using App Group snapshots
 and never open either SwiftData store.
 
+## Ordinary macOS Xcode Run
+
+The shared `ThruFlow` scheme runs the macOS app with the Release configuration.
+The macOS target explicitly requests the `Production` CloudKit environment in
+Release and `Development` in Debug through `CLOUDKIT_ENVIRONMENT`. This keeps
+the signed environment aligned with the existing store selection: ordinary Run
+uses `default.store`, while Debug uses `default-development.store`. The APNs
+environment setting is separate and does not select the CloudKit database.
+
+The scheme's Test action remains Debug. Demo, onboarding, screenshot, iOS and
+Watch schemes retain their existing configurations. No records are copied
+between environments, and neither persistent store is reset. Ordinary macOS
+Run uses the existing Release APNs configuration and optimized executable;
+CloudKit access still requires valid signing and an available iCloud account.
+
+Verification on 2026-11-28: the signed macOS Release build completed using
+`DerivedData/macOS-Release`. Both its generated `.xcent` and the built app's
+signed entitlements contain CloudKit environment `Production` and container
+`iCloud.com.shigorefu.thruflow`; `codesign --verify --deep --strict` passed.
+Resolved Debug build settings retain `CLOUDKIT_ENVIRONMENT = Development` and
+`DEBUG`. The existing Apple Development profile supplies the development APNs
+entitlement independently of CloudKit. The app was not launched, no live schema
+was inspected or changed, and real cross-device exchange remains unverified by
+this configuration check.
+
 ## Persistence Naming Compatibility
 
 Version 1.2.0 renames application symbols and files to `Area`, but does not
