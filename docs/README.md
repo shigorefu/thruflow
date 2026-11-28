@@ -1,8 +1,9 @@
 # Documentation
 
-Documentation describes the 1.4.1 implementation. The maintainer confirmed
-App Store publication on 2026-11-12. See [Release](RELEASE.md) for verification
-and the [Changelog](../CHANGELOG.md#141---2026-11-12) for changes.
+Documentation describes the 1.5.1 (17) working candidate. The latest confirmed
+App Store publication remains 1.4.1 on 2026-11-12. Candidate implementation,
+historical measurements and outstanding gates are distinguished in
+[Release](RELEASE.md) and [Performance](PERFORMANCE.md).
 
 The root [English](../README.md) and [Japanese](../README.ja.md) READMEs are
 public introductions. All other documentation is maintained in English.
@@ -23,7 +24,9 @@ original spelling; documentation cleanup must not rename those contracts.
 | How are notifications delivered and operated? | [Notifications](NOTIFICATIONS.md) |
 | How are external services connected? | [Connectors](CONNECTORS.md), [artwork provenance](CONNECTOR_ASSETS.md) |
 | How are translations maintained? | [Localization](LOCALISATION.md) |
-| How do I test with isolated data? | [Development and QA](TECHNICAL_PLAN.md) |
+| How do I test with isolated data? | [Testing](TESTING.md), [Development and QA](TECHNICAL_PLAN.md) |
+| How do I add an independent feature/card? | [Feature development](FEATURE_DEVELOPMENT.md) |
+| Which performance budgets and measurements apply? | [Performance](PERFORMANCE.md) |
 | How do builds reach Apple? | [Release](RELEASE.md), [TestFlight](TESTFLIGHT.md) |
 | What changed or is planned? | [Changelog](../CHANGELOG.md), [Roadmap](ROADMAP.md) |
 | Why were earlier choices made? | [Decisions](DECISIONS.md) |

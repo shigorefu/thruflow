@@ -53,7 +53,8 @@ historical. Update the owning document and decision record when behavior changes
 | Task | Read |
 | --- | --- |
 | Product behavior and release scope | [Product](docs/PRODUCT.md), [Decisions](docs/DECISIONS.md), [Roadmap](docs/ROADMAP.md) |
-| Layers, ownership, and target boundaries | [Architecture](docs/ARCHITECTURE.md) |
+| Layers, ownership, and target boundaries | [Architecture](docs/ARCHITECTURE.md), [Feature development](docs/FEATURE_DEVELOPMENT.md) |
+| Scheduling, resource use, and regression evidence | [Performance](docs/PERFORMANCE.md), [Testing](docs/TESTING.md) |
 | Timer, Task, Habit, history, and progress rules | [Domain model](docs/DOMAIN_MODEL.md), [Technical plan](docs/TECHNICAL_PLAN.md) |
 | SwiftData, migrations, or cross-device sync | [Data model](docs/DATA_MODEL.md), [CloudKit](docs/CLOUDKIT.md) |
 | Screens, navigation, and interaction | [UX flows](docs/UX_FLOWS.md), [Vocabulary](docs/VOCABULARY.md) |
@@ -72,6 +73,12 @@ Read the documents relevant to the task rather than loading all documentation.
 - `ThruFlow/Shared/Domain` owns models and business rules;
   `Shared/Application` coordinates use cases and persistence;
   `Shared/Connectors` owns provider, credential, and OAuth adapters.
+- Scope feature state, subscriptions and async work to the consumer lifetime.
+  Use relevant events or the nearest semantic deadline; justify new polling.
+  Cancel hidden presentation work, reject stale results and keep app-owned
+  timer/sync/notification correctness independent of view visibility.
+- Measure performance with paired Release runs and the same isolated fixture;
+  do not claim CPU, energy, memory or device gains from source changes alone.
 - Keep timer, progress, history, and persistence behavior outside SwiftUI views
   and independently testable. Follow the dependency rules in Architecture.
 - `ThruFlow/Platforms/{macOS,iOS,watchOS}` owns platform presentation;

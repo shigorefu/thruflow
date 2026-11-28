@@ -46,12 +46,13 @@ This structure retains normal Release optimization and the existing panel lifecy
 ## Flow synchronization and rendering cadence
 
 The active-session query filters persisted phases and statuses before loading
-models. Foreground entry resolves immediately in the owning context. The
-two-second fallback and store/import notifications share a coalesced background
-read of active-session IDs and runtime versions. When they differ from the
-applied state, or multiple sessions need reconciliation, the owning context
-re-reads before applying the existing conflict rules. Notifications can still
-trigger reconciliation after foreground polling stops.
+models. Launch/foreground entry resolves immediately in the owning context.
+Relevant committed local Flow saves, remote-store events and completed imports
+share a coalesced background read of active-session IDs and runtime versions.
+There is no repeating two-second synchronization fallback. When versions differ
+or multiple sessions require reconciliation, the owning context re-reads before
+applying the existing conflict rules. Observation remains independent of visible
+presentation while the process can run.
 
 The day timeline follows snapshot changes on Mac and iPhone/iPad. Its clock
 updates once per minute until a shown focus endpoint starts moving in overtime,
@@ -71,13 +72,13 @@ outside the per-second timeline closures; those closures consume captured contex
 Dashboard data/command/foreground revisions trigger a day-range read on a
 SwiftData model actor. It returns immutable value records, never models or a
 context. Day aggregates, palettes and timeline projection run away from the UI
-actor. The visible dashboard reuses those values every five seconds for live
-focus totals and stream growth without another database read. Only reference
+actor. The visible dashboard reuses those values at the next meaningful focused
+minute or logical-day boundary for aggregate updates without another database
+read; finer player/timeline/renderer presentation remains independently scoped. Only reference
 rebinding for native editors returns to the owning context. Cancellation and
 request identity discard obsolete results; missing references retain the prior
 snapshot until the owning query catches up. Hidden dashboards suspend this work.
-Existing persistence notifications and synchronization probes continue through
-the background reader.
+Relevant persistence notifications continue through the background reader.
 
 The store has no repeating one-second display clock. It schedules only the next
 semantic deadline: adaptive focus transition or Live Activity overtime boundary.
@@ -136,3 +137,17 @@ reconciliation path and is not claimed to be entirely off the UI actor. Provider
 mapping/decoding and durable Toggl file operations follow the same ownership
 rule. UI configuration metadata and supported native authorization stay with
 presentation. See [Connectors](CONNECTORS.md) for action, retry and Watch limits.
+
+
+## Modernization ownership and verification
+
+[Feature development](FEATURE_DEVELOPMENT.md) defines the independent-card
+pattern. [Testing](TESTING.md) defines event/deadline/cancellation regressions;
+[Performance](PERFORMANCE.md) owns comparable Release measurements, source-activity
+inventory, budgets and limits. Historical validation above applies to its named
+candidate and fixture, not every subsequent uncommitted change.
+
+Statistics uses native viewport-triggered card requests and immutable input reuse,
+with a separate export read. `AppRefreshSchedule` owns app-day/focused-minute
+boundaries. Task reminder refill and remote-notification retry are owned by their
+existing application services; they remain independent of visible features.

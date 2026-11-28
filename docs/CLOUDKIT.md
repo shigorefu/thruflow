@@ -482,3 +482,15 @@ processed builds, including Watch inside the iOS package. The maintainer reports
 that application checks are complete; no new independent physical-device sync
 or notification check is claimed for the rebuilt binary. Documentation-only
 follow-ups do not change this candidate source or justify another upload.
+
+
+## 1.5.1 modernization inspection attempt — 2026-11-28
+
+A read-only schema export for the existing Production container was attempted
+while validating the 1.5.1 modernization. `cktool` could not read its authentication
+token from Keychain (error `-50`), so no live schema was retrieved or compared.
+No persisted model/schema changes, store resets or CloudKit record mutations are
+part of the modernization. Earlier schema evidence remains historical. The live
+Production gate and actual Mac/iPhone exchange are unverified for this candidate;
+retry with available authenticated access before distribution. See
+[Release](RELEASE.md#151-modernization-validation--2026-11-28).

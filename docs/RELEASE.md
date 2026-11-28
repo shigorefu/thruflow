@@ -2,6 +2,28 @@
 
 This document is the operational checklist for ThruFlow releases. Product scope remains in [`ROADMAP.md`](ROADMAP.md), and CloudKit details remain in [`CLOUDKIT.md`](CLOUDKIT.md).
 
+## 1.5.1 modernization validation — 2026-11-28
+
+This work remains on the maintainer-selected `1.5.1` branch and retains version
+1.5.1 (17). The starting source is `26539954b69a648494926c6721d1fac62c38a330`;
+integration `41223a9` incorporates the existing 1.5.1 candidate `a24fb94` before
+further scoped scheduling/card work. The earlier candidate evidence below is
+historical; it does not verify the final modernization diff.
+
+The modernization replaces recurring application housekeeping with relevant
+persistence events and semantic deadlines, defers unrequested Statistics cards,
+and adds reproducible sampling and feature-development guidance. The owner map,
+lifecycle and retained work are recorded in [Architecture](ARCHITECTURE.md) and
+[Performance](PERFORMANCE.md). Verification results must identify the exact source
+and executable; the initial design acceptance is not release acceptance.
+
+The current machine was independently identified as Apple M4 with 16 GB memory,
+running macOS 27.2.1. A read-only Production CloudKit schema export was attempted
+but failed to read the authentication token from Keychain (`-50`). No schema
+change is requested and no records/stores were reset. Live Production readiness
+and real cross-device exchange therefore remain unverified for this work. No
+publication, merge, upload or deployment is recorded for this work.
+
 ## Local 1.5.1 (17) candidate — 2026-11-28
 
 The maintainer requested version `1.5.1`, build `17`, and a local commit of the

@@ -1890,3 +1890,36 @@ Durable UUID commands, retry/uncertain-request safeguards and persisted schema
 remain unchanged. Production idle measurements and delivery tests are separate
 verification requirements; isolated demo timing does not represent configured
 Production connectors.
+
+
+### 2026-11-28 — Scoped events, deadlines and independent projections (1.5.1)
+
+Accepted design: retain the existing platform/domain/application boundaries and
+native layouts. A feature owns its state, request identity, relevant invalidation
+and cancellation lifetime; no application-wide high-frequency event bus or new
+runtime dependency is introduced. Heavy committed-data reads and projections use
+actor-owned contexts and immutable cross-actor inputs. Unrelated saves and ticks
+must not rebuild independent cards. Feature/card caches require complete keys
+including data revision, filters, calendar and app-day policy.
+
+Replace recurring housekeeping with relevant events and the nearest semantic
+deadline where equivalent recovery is available. Reconcile launch/foreground,
+committed local changes and completed remote imports independently of visible
+Flow presentation. Preserve date-based elapsed time, overtime/adaptive boundaries,
+notification refill/retry semantics and explicit-action connector delivery. Keep
+useful visible presentation clocks, renderer cadence and native menu-bar behavior
+scoped to their consumers. Hidden presentation cancellation must never cancel
+application-owned correctness work.
+
+The reason is to eliminate work with no changed input while keeping recovery
+explicit. A generic event hub, one global observable clock, and copying validation
+into native views would expand invalidation or duplicate product rules. Splitting
+every card into a package is unnecessary for these ownership boundaries.
+
+Consequences: each migrated feature needs cancellation, stale-result, event and
+deadline regression cases; polling exceptions and actual measurements are recorded
+in [Performance](PERFORMANCE.md). The independent-card template is documented in
+[Feature development](FEATURE_DEVELOPMENT.md). Acceptance of this design is not a
+claim that every module has migrated, budgets passed, devices synchronized or a
+release was delivered; current implementation and gates are recorded in
+[Architecture](ARCHITECTURE.md) and [Release](RELEASE.md).

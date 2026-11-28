@@ -68,12 +68,19 @@ test suite names stable so existing Xcode test selectors keep working.
 
 Dependencies point inward:
 
-```text
-Platforms/macOS  ─┐
-Platforms/iOS    ─┼──> Shared/Application ──> Shared/Domain
-Platforms/watchOS ─┘              │
-                  └──────────────> Shared/UI
+```mermaid
+flowchart TD
+  Mac["macOS presentation"] --> App["Shared Application"]
+  IOS["iOS / iPadOS presentation"] --> App
+  Watch["watchOS presentation"] --> App
+  App --> Domain["Shared Domain"]
+  App --> Adapters["Capabilities and connector adapters"]
+  Mac --> UI["Shared UI components"]
+  IOS --> UI
+  Watch --> UI
+  UI --> Domain
 ```
+
 
 - `Shared/Domain/Models` owns persisted entities and stable raw values.
 - `Shared/Domain/Logic` owns product calculations and cannot import SwiftUI,
@@ -129,10 +136,11 @@ Each platform owns its composition root:
 - `ActiveFlowSyncCoordinator` resolves the canonical active `FlowSession` from
   SwiftData and reconstructs its `FlowTimerState`. It contains no timer
   calculations. Both composition roots invoke the same reconciliation path on
-  launch, foreground entry, a low-frequency active-scene cadence, and completed
-  CloudKit imports received while the process can run. Foreground polling stops
-  with the scene, while import observation remains installed so a remote stop
-  can cancel obsolete local notifications without reopening the app.
+  launch and foreground entry. Relevant committed local Flow saves, remote-store
+  events and completed CloudKit imports request a coalesced refresh while the
+  process can run. There is no two-second synchronization poll. Observation
+  remains installed independently of visible presentation so a remote stop can
+  cancel obsolete local notifications without reopening the Flow screen.
 - `AppSettings` owns typed local preferences and derives the effective
   `Calendar`, `Locale`, and `AppDayBoundary`. Platform composition roots inject
   those values into their scene environments; settings never enter SwiftData.
@@ -620,10 +628,15 @@ visibility signal to Flow and Statistics so hidden tabs suspend periodic
 refresh, projection building, habit materialization, and Metal rendering. Scene
 inactivity continues to stop rendering on every platform.
 
-While Statistics remains visible, it refreshes its bounded actor projection on
-a thirty-second cadence. This preserves live updates from local edits and
-CloudKit imports without putting persistent-model queries or heatmap work back
-on the navigation transaction.
+Visible Statistics invalidates from committed-data revisions, foreground/clock
+changes and the next configured logical-day boundary. It has no thirty-second
+refresh loop. Native card visibility requests `StatisticsCardKind` values through
+`StatisticsCardRequest`: one actor/request caches immutable report input and
+completed card values for the current filter/calendar/boundary/data revision.
+Offscreen card calculations are deferred; reaching another card reuses the input.
+Export separately reloads its range and generates CSV rows. The shared
+`AppRefreshSchedule` owns day and focused-minute deadline calculations; native
+visibility decides whether to install a presentation deadline.
 
 ## Non-Goals
 
@@ -700,7 +713,7 @@ source agreement alone is not device or synchronization verification.
 owns explicit timing conflict resolution. `TaskReminderScheduler` is an
 app-lifetime object in Mac, iOS/iPadOS and Watch roots. It reads committed models
 through a fresh context on save/import, foreground/start, clock/timezone changes,
-and a minute cadence while the process can run. The Mac Menu Bar initializes the
+and a one-shot refill after the nearest queued reminder while the process can run. The Mac Menu Bar initializes the
 same owner; hiding a window does not tear down persistence observation.
 
 `TaskReminderDelivery` serializes replacement/cancellation and only owns
@@ -721,3 +734,51 @@ coordinate local safety requests and APNs delivery. Domain notification protocol
 remain transport-independent. Mac/iOS lifecycle adapters register device tokens;
 the separate notification service extension cancels matching safety requests.
 No timer, user-record API or SwiftData store is added to either extension.
+
+
+## Feature lifetime and data flow
+
+A feature boundary is an owner inside the existing source tree, not a mandate
+for another package or global coordinator. Domain projections take immutable
+values; application actors own heavy reads/calculation; native feature state
+owns selection, presentation results and cancellable requests. See
+[Feature development](FEATURE_DEVELOPMENT.md) for a complete small-card template
+and [Performance](PERFORMANCE.md) for the observed starting activity inventory.
+
+```mermaid
+flowchart TD
+  Action["Native user action"] --> Command["Shared command and committed save"]
+  Command --> Event["Relevant invalidation"]
+  Event --> Request["Feature request / data actor"]
+  Request --> Values["Immutable input and projection"]
+  Values --> State["Current feature state"]
+  State --> View["Native visible presentation"]
+  View -->|"visibility / cancellation"| Request
+  Deadline["Nearest semantic deadline"] --> Request
+```
+
+Only matching request identity/revision may publish a completion. Cancellation
+stops unnecessary preparation and stale-result guards protect state even when an
+underlying API cannot cancel immediately. A committed save is required before
+export/connector consequences; broad persistence events do not authorize provider
+traffic. Snapshots for widgets/Live Activities remain app-owned outputs.
+
+| Component | Active lifetime | Hidden/inactive behavior | Recovery |
+| --- | --- | --- | --- |
+| Native feature state | Mounted feature; drafts may be retained | Cancel expensive presentation tasks | Reproject latest committed state on return |
+| Pure projection | One immutable input/request identity | No subscription or scheduler of its own | Rebuild only for a relevant changed input |
+| Data actor | Owned request/cache scope | No view-driven permanent loop | New request after relevant revision |
+| Active Flow state | Application owner | Timer elapsed time remains date-based | Foreground/import/save reconciliation and semantic deadlines |
+| Connector worker | Explicit relevant action through queue drain | No startup or background poll | Explicit refresh/retry; durable commands survive |
+| Widget / Live Activity | System-owned snapshot lifecycle | No private database or timer engine | App publishes a new projection; system schedules display |
+
+Native visibility gates layout/rendering and projection growth, not domain
+correctness. In particular, the Mac menu-bar countdown is an independent visible
+consumer even when the main window is minimized. iOS inactive scenes and Watch
+inactive presentation follow their own system lifecycle. Do not make remote-stop
+adoption or notification cancellation depend on the Flow screen being visible.
+
+Architecture checks can enforce recognized imports, scoped source rules and
+known regression signatures; they cannot prove arbitrary runtime cycles,
+cancellation, leaks, concurrency safety or energy use. Pair them with
+[Testing](TESTING.md), bounded client reviews and actual runtime evidence.

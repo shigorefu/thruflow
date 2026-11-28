@@ -30,6 +30,16 @@ See [release notes](releases/1.4.0.md) for user-facing changes and
 - Replace connector polling with coalesced work after explicit relevant actions.
 - Align the Mac Flow picker width and use the normal Production Mac Run scheme.
 
+- Modernize housekeeping with scoped persistence events, semantic deadlines and
+  independent visible Statistics card projections.
+- Add feature/lifecycle guidance, reproducible Release sampling and regression
+  checks; calibrate physical-device budgets before declaring performance targets met.
+
+The wider modernization request remains subject to paired performance evidence,
+full tests and native/integration gates. A documented pattern or passing source
+check does not establish that every feature migrated or every budget passed.
+See [Performance](PERFORMANCE.md) and [Testing](TESTING.md).
+
 Publication and submission are not claimed. See [Release](RELEASE.md) for actual
 verification and [Changelog](../CHANGELOG.md) for the candidate notes.
 

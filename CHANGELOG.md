@@ -15,6 +15,9 @@ publication, upload and App Review submission are not claimed.
 - Run connector delivery only after explicit relevant actions, with background
   provider processing, coalesced requests and lazy durable Toggl file access.
   Preserve newer checkbox commands and uncertain-export retry safeguards.
+- Load Statistics cards when requested and reuse report inputs; replace recurring
+  housekeeping with relevant data events and semantic deadlines. Resource gains
+  and signed-device behavior require the separate validation record.
 - Match the Mac Flow Task/Area picker to the 320-point Task editing popup width.
 - Use the normal Mac Xcode Run scheme with Release configuration and Production
   CloudKit. Explicit Debug builds retain Development CloudKit; persisted schema
