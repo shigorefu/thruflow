@@ -273,9 +273,7 @@ struct IOSStatisticsView: View {
         request: IOSStatisticsPeriodRefreshID
     ) -> some View {
         let cardID = StatisticsCardPresentationID(
-            filter: filter,
-            calendar: calendar,
-            dayBoundary: dayBoundary,
+            report: .init(filter: filter, calendar: calendar, dayBoundary: dayBoundary),
             isVisible: presentationActive
         )
         let failed = failedRequest == request

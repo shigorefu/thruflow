@@ -3,19 +3,18 @@ import SwiftData
 import SwiftUI
 
 struct IOSAreaRecords {
-    let areas: [Area]
-    let activeGroups: [AreaType: [Area]]
-    let archivedGroups: [AreaType: [Area]]
+    let revision: IOSAreasRevision
+    let activeEditorAreas: [Area]
+    let activeBoard: IOSAreaBoardSnapshot
+    let archivedBoard: IOSAreaBoardSnapshot
     let projectsByArea: [UUID: [Project]]
 
-    init(areas: [Area], projects: [Project]) {
-        self.areas = areas
-        let sortedAreas = areas.filter { !DefaultAreas.isTaskInbox($0) }.sorted { lhs, rhs in
-            if lhs.sortIndex != rhs.sortIndex { return lhs.sortIndex < rhs.sortIndex }
-            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-        }
-        activeGroups = Dictionary(grouping: sortedAreas.filter { !$0.isArchived }, by: \.type)
-        archivedGroups = Dictionary(grouping: sortedAreas.filter(\.isArchived), by: \.type)
+    init(areas: [Area], projects: [Project], revision: IOSAreasRevision) {
+        self.revision = revision
+        activeEditorAreas = areas.filter { !$0.isArchived }
+        let visible = areas.filter { !DefaultAreas.isTaskInbox($0) }
+        activeBoard = IOSAreaBoardSnapshot(areas: visible.filter { !$0.isArchived }, order: revision.order)
+        archivedBoard = IOSAreaBoardSnapshot(areas: visible.filter(\.isArchived), order: revision.order)
         let projectEntries = projects.compactMap { project in
             project.area.map { (areaID: $0.id, project: project) }
         }
@@ -26,38 +25,74 @@ struct IOSAreaRecords {
     }
 }
 
-struct IOSAreasQuery: View {
-    @Query(sort: \Area.sortIndex) private var areas: [Area]
-    @Query(sort: \Project.createdAt) private var projects: [Project]
+struct IOSAreaBoardSnapshot {
+    struct Group: Identifiable {
+        let type: AreaType
+        let areas: [Area]
 
-    let onUpdate: (Result<IOSAreaRecords, Error>) -> Void
-
-    var body: some View {
-        let revision = [
-            areas.map { RecordRevision(id: $0.id, updatedAt: $0.updatedAt) },
-            projects.map { RecordRevision(id: $0.id, updatedAt: $0.updatedAt) }
-        ]
-        let error = _areas.fetchError ?? _projects.fetchError
-        Color.clear
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-            .task(id: QueryRevision(records: revision, failed: error != nil)) {
-                guard !Task.isCancelled else { return }
-                if let error {
-                    onUpdate(.failure(error))
-                } else {
-                    onUpdate(.success(IOSAreaRecords(areas: areas, projects: projects)))
-                }
-            }
+        var id: AreaType { type }
     }
 
-    private struct RecordRevision: Hashable {
+    let groups: [Group]
+    let areasByType: [AreaType: [Area]]
+
+    init(areas: [Area], order: [AreaType]) {
+        let typeIndexes = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($0.element, $0.offset) })
+        let sorted = areas.sorted { lhs, rhs in
+            if lhs.sortIndex != rhs.sortIndex { return lhs.sortIndex < rhs.sortIndex }
+            if lhs.type != rhs.type {
+                return (typeIndexes[lhs.type] ?? order.count) < (typeIndexes[rhs.type] ?? order.count)
+            }
+            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+        }
+        let byType = Dictionary(grouping: sorted, by: \.type)
+        areasByType = byType
+        groups = order.map { Group(type: $0, areas: byType[$0] ?? []) }
+    }
+}
+
+struct IOSAreasRevision: Equatable {
+    struct RecordVersion: Equatable {
         let id: UUID
         let updatedAt: Date
     }
 
-    private struct QueryRevision: Hashable {
-        let records: [[RecordRevision]]
+    let order: [AreaType]
+    let areas: [RecordVersion]
+    let projects: [RecordVersion]
+}
+
+struct IOSAreasQuery: View {
+    @Query(sort: \Area.sortIndex) private var areas: [Area]
+    @Query(sort: \Project.createdAt) private var projects: [Project]
+
+    let order: [AreaType]
+    let cachedRecords: IOSAreaRecords?
+    let onUpdate: (Result<IOSAreaRecords, Error>) -> Void
+
+    var body: some View {
+        let revision = IOSAreasRevision(
+            order: order,
+            areas: areas.map { .init(id: $0.id, updatedAt: $0.updatedAt) },
+            projects: projects.map { .init(id: $0.id, updatedAt: $0.updatedAt) }
+        )
+        let error = _areas.fetchError ?? _projects.fetchError
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onChange(of: QueryRevision(records: revision, failed: error != nil), initial: true) { _, _ in
+                if let error {
+                    onUpdate(.failure(error))
+                } else if let cachedRecords, cachedRecords.revision == revision {
+                    onUpdate(.success(cachedRecords))
+                } else {
+                    onUpdate(.success(IOSAreaRecords(areas: areas, projects: projects, revision: revision)))
+                }
+            }
+    }
+
+    private struct QueryRevision: Equatable {
+        let records: IOSAreasRevision
         let failed: Bool
     }
 }

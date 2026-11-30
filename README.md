@@ -88,7 +88,7 @@ Technical documentation is maintained in English. Start with the [documentation 
 
 - [UX flows](docs/UX_FLOWS.md) — screens and workflows.
 - [Product overview](docs/PRODUCT.md) — features and app behavior.
-- [Architecture](docs/ARCHITECTURE.md) — project structure for developers.
+- [Architecture](docs/ARCHITECTURE.md) and [data ownership for each screen](docs/ARCHITECTURE.md#screen-data-and-card-ownership) on Mac, iPhone and iPad.
 - [Roadmap](docs/ROADMAP.md) and [changelog](CHANGELOG.md).
 - [Privacy policy](PRIVACY.md).
 

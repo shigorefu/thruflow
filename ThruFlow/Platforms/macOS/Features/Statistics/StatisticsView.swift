@@ -170,9 +170,7 @@ struct StatisticsView: View {
         let snapshot = currentSnapshot
         let cards = cache.cards(for: request) ?? StatisticsPresentationCards()
         let presentationID = StatisticsCardPresentationID(
-            filter: filter,
-            calendar: calendar,
-            dayBoundary: dayBoundary,
+            report: .init(filter: filter, calendar: calendar, dayBoundary: dayBoundary),
             isVisible: isVisible && isWindowVisible
         )
         let didFail = snapshot == nil && failedRequest == request

@@ -16,7 +16,15 @@ App Store publication is tracked separately in [Release](docs/RELEASE.md).
 - Removed Toggl Track from Mac, iPhone and iPad, including automatic focus export.
 - The Tasks screen reuses its calendar and Statistics reopens previously loaded cards on Mac and iOS.
   A relevant save, remote change or new logical day refreshes the affected presentation.
-- Mac Flow animates on Play and adopts the selected Area’s color after the first credited minute.
+- Mac, iPhone and iPad Flow share retained ribbon motion on Play and adopt earned
+  Area colours after the first credited minute. Watch keeps its existing presentation.
+- Retain iOS screen selections and drafts across adaptive navigation; suspend
+  covered/offscreen presentation while the timer continues.
+- Reuse prepared History summaries and Area/Task breakdowns, ordered Area groups,
+  section-owned Settings and per-provider connector rows without changing history
+  or import behavior. Live rest displays catch up when revisited.
+- Aligned Connectors and Settings with the other iPad sidebar items. Loaded
+  Statistics charts stay visible beneath both sheets.
 - Load Statistics cards when requested and reuse report inputs; replace recurring
   housekeeping with relevant data events and semantic deadlines. Resource gains
   and signed-device behavior require the separate validation record.

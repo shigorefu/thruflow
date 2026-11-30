@@ -49,7 +49,13 @@ strip and controls.
 | History | [Calendar, timeline and editors](../ThruFlow/Platforms/macOS/Features/History) | [Calendar, timeline and search](../ThruFlow/Platforms/iOS/Features/History) | [Calendar calculations](../ThruFlow/Shared/Domain/Logic/History/HistoryCalendarBuilder.swift), [record queries](../ThruFlow/Shared/Application/History), [record editor](../ThruFlow/Shared/UI/History) |
 | Areas and Projects | [Area board and editor](../ThruFlow/Platforms/macOS/Features/Areas) | [Area board and editor](../ThruFlow/Platforms/iOS/Features/Areas) | [Area operations](../ThruFlow/Shared/Application/Areas), [project UI](../ThruFlow/Shared/UI/Projects) |
 | Statistics | [Report, period controls and export](../ThruFlow/Platforms/macOS/Features/Statistics) | [Report cards and sheets](../ThruFlow/Platforms/iOS/Features/Statistics) | [Period and report calculations](../ThruFlow/Shared/Domain/Logic/Statistics), [projection and cache](../ThruFlow/Shared/Application/Statistics) |
-| Onboarding | [Setup sheet](../ThruFlow/Platforms/macOS/Features/Onboarding) | [Setup sheet](../ThruFlow/Platforms/iOS/Features/Onboarding) | [Tour and timer demo UI](../ThruFlow/Shared/UI/Onboarding), [onboarding state](../ThruFlow/Shared/Application/Onboarding) |
+| Settings | [Native settings window](../ThruFlow/Platforms/macOS/Features/Settings) | [Native settings Form](../ThruFlow/Platforms/iOS/Features/Settings) | [Preference sections](../ThruFlow/Shared/UI/Settings), [local preferences](../ThruFlow/Shared/Application/Settings) |
+| Connectors | [Provider navigation](../ThruFlow/Platforms/macOS/Features/Connectors) | [Provider navigation](../ThruFlow/Platforms/iOS/Features/Connectors) | [Provider cards and setup](../ThruFlow/Shared/UI/Connectors), [connector operations](../ThruFlow/Shared/Application/Connectors) |
+
+Onboarding composes [native Mac](../ThruFlow/Platforms/macOS/Features/Onboarding)
+and [iOS](../ThruFlow/Platforms/iOS/Features/Onboarding) presentations over the
+[shared journey](../ThruFlow/Shared/Application/Onboarding) and
+[tour UI](../ThruFlow/Shared/UI/Onboarding).
 
 The [Watch dashboard](../ThruFlow/Platforms/watchOS/Features/Dashboard/WatchFlowDashboardView.swift)
 composes the [Flow](../ThruFlow/Platforms/watchOS/Features/Flow),
@@ -109,6 +115,13 @@ flowchart TD
   the Flow-first tab shell; regular widths use a Mac-like split view with a
   persistent sidebar and the same native Flow, Tasks, History, Areas,
   Statistics, and Settings destinations.
+- On iOS 18 and later, one sidebar-adaptable `TabView` retains the destination
+  hierarchy across width changes. The iOS 17 fallback keeps one `TabView` with
+  per-route `NavigationStack` instances inside a stable `NavigationSplitView`
+  detail; regular widths hide the tab bar and use the sidebar. Width changes
+  change native navigation visibility rather than replacing feature state.
+  Settings, connectors and onboarding editors suspend the covered route's
+  presentation work. App-owned timer, sync and notification services continue.
 - `Platforms/watchOS` owns the four-page vertical Watch dashboard, compact
   player, Tasks, Statistics, and fullscreen Flow stream presentations.
 - iOS date navigation owns a bounded virtual window around the selected day or
@@ -270,25 +283,26 @@ native OAuth release checks.
 - Reusable UI belongs in `Shared/UI` only when behavior and layout are genuinely
   the same across owning platforms. Sharing a large desktop screen to avoid a
   platform-native presentation is not a valid abstraction.
-- macOS `FlowStreamView` selects the native retained compositor in
-  `Platforms/macOS/Features/Flow/FlowRetainedRibbonSurface.swift`. SwiftUI passes
-  semantic inputs; an AppKit host retains Core Animation gradient ribbons and
-  soft shape masks. It has no application per-frame `TimelineView`, display-link
-  callback or custom shader evaluation. Geometry/colors are prepared when size,
-  backing scale or semantic inputs change; retained animations provide curving
-  drift, rotation and breathing between updates. This is a platform presentation
-  owner over existing shared state, not another timer or persistence layer.
+- Mac and iOS `FlowStreamView` entry points select the retained compositor in
+  `Shared/UI/Flow/Stream`. `FlowRetainedRibbonSurface` supplies semantic inputs;
+  `FlowRetainedRibbonRenderer` owns Core Animation gradient ribbons and soft
+  shape masks. Thin AppKit and UIKit hosts supply native lifecycle, size, scale
+  and accessibility. There is no application per-frame `TimelineView`, display-
+  link callback or custom shader evaluation on these clients. Geometry/colors
+  are prepared when size, scale or semantic inputs change; retained animations
+  provide curving drift, rotation and breathing between updates. Timer and
+  persistence ownership stay in Shared Application.
 - The shared `FlowVisualState`, daily seed, weighted Area palette and
   `FlowBreakInteraction` continue to supply semantic inputs. Native ribbon
   geometry represents accumulated focus and deterministic daily variation. An
-  empty Mac day already shows six broad, separately curved ribbons in the
+  empty Mac or iOS day already shows six broad, separately curved ribbons in the
   default palette. The first credited minute supplies the Area colours.
   A palette change sweeps across the existing ribbons from right to left
   over 2.4 seconds. As Blocks accumulate, the seventh ribbon and the day's
   shape emerge. Further focus increases the stream's fullness through six Blocks.
-  Its dark/light presentation and rest/growth reactions are macOS-owned;
+  Its dark/light presentation and rest/growth reactions share the retained renderer;
   rendering equality with the earlier shader is not implied.
-- macOS requests 30 FPS idle and 60 FPS active through Core Animation frame-rate
+- Mac and iOS request 30 FPS idle and 60 FPS active through Core Animation frame-rate
   ranges. Low Power Mode caps the requested active rate at 30. These are
   scheduling requests, not measured display/GPU frame-rate guarantees.
   A selected, exposed Flow window continues its focus animation and updates
@@ -300,10 +314,12 @@ native OAuth release checks.
   The native ribbon view exposes one accessible image. Its localized value
   changes when the first minute is credited, when the flow grows or when a break
   begins. Accessibility updates run independently of ribbon geometry.
-- `FlowStreamSurface` and `FlowStreamShader.metal` remain the existing shared
-  surface for iOS; watchOS retains its Canvas presentation. This Mac change does
-  not migrate either client. Their implementation and validation are outside
-  the Mac renderer selection.
+- iOS requires an active scene and visible stream viewport. Its iOS 18+
+  viewport signal uses native scroll visibility; iOS 17 measures intersection
+  with the actual named dashboard scroll viewport. An empty fallback stream is
+  available before the first data projection. watchOS retains the Canvas branch
+  of `FlowStreamSurface`; its renderer is unchanged. The earlier shader remains
+  source history/compatibility code, not the Mac/iOS Flow entry point.
 - `ActiveFlowStore` publishes a transient sequenced `FlowBreakInteraction` for
   each valid rest request and confirmed rest start. It remains application/UI
   state only and never enters SwiftData, CloudKit, runtime synchronization or
@@ -315,9 +331,28 @@ native OAuth release checks.
   directly; mode changes keep the smooth
   380 ms transition, including ticks inside its bounded window. The existing
   450 ms deferred mode save/rollback is separate. Other callers retain the
-  default animation behavior; this is not an iPhone renderer migration.
+  default ring-animation behavior independently of the shared stream renderer.
 - Desktop-specific dashboard layout remains macOS-owned.
   Each other platform receives its own explicit implementation and performance budget.
+
+### Screen data and card ownership
+
+One feature/scoped data source feeds independently observed cards. Keep cached
+presentation and local selections with the window or retained workspace; mount
+query/projection children only when the consumer is visible. Bound browsing
+queries to the required date window; explicit global search and full feature
+inventories retain their documented scope. A source change establishes ownership,
+not a measured resource improvement.
+
+| Screen | Prepared presentation and invalidation |
+| --- | --- |
+| Flow | Window-owned `IOSFlowDashboardCards` / `MacFlowDashboardCards` publish separate summary, stream, timeline and statistics values. Visible queries renew at the app-day boundary; live projections reuse input until a data/command change. Statistics work follows the exposed carousel page. |
+| Tasks | Retained calendar state validates visible data and reuses an exact matching snapshot. Date/filter and composer state keep native ownership; materialization and display deadlines stop while hidden. |
+| History | `HistoryPeriodReport` prepares Task/Area breakdowns from one snapshot; native projection adapters share the selected period/search/calendar/day-boundary input. Linked entities participate in the revision. Minute deadlines apply only to rendered live-rest durations/rails; static calendar/search rows refresh on activation/input. |
+| Areas | Visible source prepares ordered active/archive groups, project children and editor Areas once per data/order revision; empty groups retain their native board positions. After the first visit, the static native list/board stays mounted while hidden; queries/reveal work stop and an identical returning revision is not reassigned. |
+| Statistics | Window-owned bounded cache reuses independent card results by complete report key. Visible cards request missing data. A ready card keeps its presentation when a sheet covers the report. Visibility gates first appearance and loading indicators. Export has its own request. |
+| Settings | Shared preference sections observe local settings; native data sections own reset confirmation/progress and platform completion. Settings never changes the persisted schema. |
+| Connectors | Each provider card follows its own connection state and the shared busy flag. Provider setup retains its draft; all authorization, mapping, import and disconnect operations remain in `ConnectorStore`. |
 
 ## Persistence
 
@@ -369,7 +404,7 @@ or updated after iOS adopts the persisted runtime.
 
 Source review on 2026-10-16 (1.4.0, app code at `7afe3442`) found the following
 duplication. The Task/Area save extraction below is implemented in 1.4.0;
-the table tracks the remaining candidates. Keep native shells separate and
+the table tracks remaining candidates and the later Settings extraction. Keep native shells separate and
 extract one behavior at a time with paired
 client scenarios. The executable entry-point map is
 [`platform_review_map.json`](../scripts/platform_review_map.json); agent review
@@ -381,7 +416,7 @@ ownership and completion rules live only in [`AGENTS.md`](../AGENTS.md).
 | 2 — Flow command dispatch | [Mac player](../ThruFlow/Platforms/macOS/Features/Flow/FlowMiniPlayerView.swift), [iOS Flow](../ThruFlow/Platforms/iOS/Features/Flow/IOSFlowView.swift) | Shared primary-action resolution and memo command; retain native sheet/popover state | Idle, focusing, paused, overtime, resting, pending result; memo submit/cancel and Task switching |
 | 2 — History commit and Task bulk actions | [Mac inspector](../ThruFlow/Platforms/macOS/Features/History/Editors/FlowHistoryInspectorView.swift), [iOS History](../ThruFlow/Platforms/iOS/Features/History/IOSHistoryView.swift); Mac `TasksView` / iOS `IOSTasksView` | Application transactions around existing `FlowHistoryEditor` and `TodoRescheduleService`, including rename/save/rollback and bulk ordering | Switched-session edit updates measured progress; failed save rolls back rename; mixed eligible/blocked Tasks move consistently |
 | 3 — Statistics workspace | [Mac](../ThruFlow/Platforms/macOS/Features/Statistics/StatisticsView.swift), [iOS](../ThruFlow/Platforms/iOS/Features/Statistics/IOSStatisticsView.swift) | Pure period selection plus Application request/cache/export lifecycle; preserve cancellation and stale-result guards | September range; exact custom range; multiple Areas; calendar/day-boundary invalidation; late requests and CSV range |
-| Small first extraction — Settings | [Mac](../ThruFlow/Platforms/macOS/Features/Settings/MacOSSettingsView.swift), [iOS](../ThruFlow/Platforms/iOS/Features/Settings/IOSSettingsView.swift) | Shared language/calendar/clock/timeline sections and language-option projection; shared reset status with platform completion callback | Both Chinese variants and notice; restart hint; day boundary; active Flow blocks reset |
+| Implemented in 1.5.1 — Settings preferences | [Mac](../ThruFlow/Platforms/macOS/Features/Settings/MacOSSettingsView.swift), [iOS](../ThruFlow/Platforms/iOS/Features/Settings/IOSSettingsView.swift) | Shared appearance/language/calendar/clock/timeline/Task preference sections in `Shared/UI/Settings`; native data sections retain reset state and completion | Both Chinese variants and notice; restart hint; day boundary; active Flow blocks reset |
 | Lower priority — emoji selection and app composition | [Mac emoji picker](../ThruFlow/Platforms/macOS/Features/Areas/Editor/EmojiPickerView.swift), picker inside iOS Area editor; both App/RootView entry points | Shared emoji catalog/search/recents policy and common settings environment; assess lifecycle extraction separately | Literal emoji search, recent order and legacy preference migration; launch/foreground behavior without duplicate sync work |
 
 ### Task and Area editing extraction (1.4.0)
@@ -588,7 +623,7 @@ order change. Drag highlights and opening the editor reuse those columns.
 The Statistics screen retains chart options across scrolling. Its distribution,
 trend and calendar controls observe their own selection and reuse the same
 period request when a display option changes.
-The Mac Settings window composes preference sections around the shared
+Mac and iOS Settings compose shared preference sections around
 `AppSettings`. The Data section owns the reset confirmation, command state and
 active-session guard. Connector navigation passes the existing store to each
 provider card. Each import label subscribes to its provider’s connection. A detail requests its Area mappings when opened.
@@ -599,12 +634,17 @@ habit planning. Habit materialization receives that bounded task set and does
 not repeat the all-history duplicate reconciliation during navigation. The
 dashboard retains its last projection while visible queries refresh it.
 
-On Mac, the window owns one `MacFlowDashboardCards` instance. The dashboard
+Each window owns one `MacFlowDashboardCards` or `IOSFlowDashboardCards` instance. The dashboard
 composes its player, timeline, stream, task columns and statistics panel. Each
 consumer observes its own values. A day update prepares session groups once.
 Task and Habit rows use a separate revision, and the statistics panel requests
 its distribution or trend when that page enters the viewport. The native player
 and timeline start their display clocks only while exposed.
+On iOS, the active-only `IOSFlowDashboardData` child owns query windows,
+record/relation revisions, materialization and projection deadlines. The native
+workspace owns sheets and commands; sheet or viewport changes do not recreate
+the data owner. Removing it cancels presentation work while card values remain
+with the window.
 
 Statistics uses `StatisticsProjectionActor` to read the selected range in its own
 SwiftData context. A visible `StatisticsCardRequest` shares that immutable input
@@ -670,18 +710,19 @@ The calendar can also rule out duplicate Habit occurrences from a complete Task
 query before loading any history for duplicate repair. The rolling Flow window
 retains its bounded-input behavior.
 
-Query results used as change feeds are sorted by `updatedAt` descending. Their
-refresh identifiers read the first timestamp instead of scanning the complete
-history on every SwiftUI body evaluation. User-visible ordering is applied by
-the relevant shared sorter or feature projection, independently of query
-ordering.
+Query adapters compare explicit record membership, model versions and linked
+entities used by their projections. A matching complete request/revision reuses
+prepared output. User-visible ordering is applied by the relevant shared sorter
+or feature projection, independently of query ordering. Revision capture does
+not imply constant-time work or a measured database/CPU reduction.
 
 Each Tasks workspace retains an index of active Tasks by day and UUID plus
 overdue and undated groups. Visible SwiftData queries validate record membership,
 versions, calendar policy and logical day on return. Matching inputs reuse the
 index. The Mac composer also reuses recent suggestions when Todo versions match.
-Hidden workspaces pause their queries. The older iPad split navigation retains
-visited Tasks and Statistics destinations to preserve editing and picker state.
+Hidden workspaces pause their queries. The iOS 17 split detail keeps the same
+tab navigation stacks across width changes, retaining feature editing, filters
+and picker state; iOS 18+ keeps its sidebar-adaptable tab hierarchy.
 
 Habit occurrence materialization is not part of a date-selection transaction.
 Tasks surfaces perform one full reconciliation after their initial frame, then
@@ -689,13 +730,14 @@ debounce lightweight materialization while the selected range is changing.
 Rapid navigation cancels superseded work, and the lightweight path saves only
 when an occurrence actually needs to be created or moved.
 
-The Flow dashboard creates its one-second `TimelineView` only while selected,
-and its retained stream animates only while selected and eligible in its host
-window.
+The Flow player and timeline schedule their display clocks only while exposed;
+the retained stream animates only while selected and eligible in its native host.
 The iOS shell retains tab roots through the system `TabView`; it passes the same
 visibility signal to Flow and Statistics so hidden tabs suspend periodic
 refresh, projection building, habit materialization, and stream rendering. Scene
-inactivity continues to stop rendering on every platform.
+inactivity stops rendering on iOS and Watch. Mac's exposed focus stream can
+continue when another control has keyboard focus; idle motion also needs the
+active scene. App-owned timer deadlines remain independent.
 
 Visible Statistics invalidates from committed-data revisions, foreground/clock
 changes and the next configured logical-day boundary. It has no thirty-second
@@ -739,8 +781,8 @@ power and interaction behavior require a separate device check.
 
 
 The Watch target reuses `ActiveFlowStore`, SwiftData models, domain builders,
-Task progress controls, and `FlowVisualState`. macOS owns its retained Core
-Animation compositor; iOS continues using the shared Metal shader. watchOS uses
+Task progress controls, and `FlowVisualState`. Mac and iOS share a retained Core
+Animation compositor with native hosts. watchOS uses
 a `Canvas` renderer because SwiftUI
 `ShaderLibrary` and `colorEffect` are unavailable there; both renderers consume
 the same palette, daily seed, growth, speed, and mode parameters. The Watch

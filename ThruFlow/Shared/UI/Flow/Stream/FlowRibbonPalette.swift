@@ -1,7 +1,13 @@
-#if os(macOS)
-import AppKit
+#if os(macOS) || os(iOS)
 import QuartzCore
 import SwiftUI
+#if os(macOS)
+import AppKit
+typealias FlowRibbonColor = NSColor
+#else
+import UIKit
+typealias FlowRibbonColor = UIColor
+#endif
 
 /// Samples the two colour pairs and the daily lane colour used by the Flow shader.
 /// The compositor retains these stops until the palette or day appearance changes.
@@ -9,11 +15,11 @@ struct FlowRibbonPalette {
     static let positions: [CGFloat] = (0...10).map { CGFloat($0) / 10 }
     // Frequencies 0.08 and 0.06 complete four and three waves in this interval.
     static let phasePeriod = 100 * Double.pi
-    private let colors: [NSColor]
+    private let colors: [FlowRibbonColor]
     private let rotation: Int
 
     init(hexes: [String], appearance: DailyFlowAppearance) {
-        colors = hexes.map { NSColor(Color(hex: $0)).usingColorSpace(.sRGB) ?? .systemBlue }
+        colors = hexes.map { Self.color(hex: $0) }
         rotation = Int(appearance.paletteRotation * Double(colors.count))
     }
 
@@ -23,7 +29,7 @@ struct FlowRibbonPalette {
         return (mix < 1 && colors[0] != colors[1]) || (mix > 0 && colors[2] != colors[3])
     }
 
-    func stops(for lane: Int, state: FlowVisualState, dark: Bool, background: NSColor, phase: Double = 0) -> [CGColor] {
+    func stops(for lane: Int, state: FlowVisualState, dark: Bool, background: FlowRibbonColor, phase: Double = 0) -> [CGColor] {
         let daily = colors[(lane + rotation) % colors.count]
         let seed = Self.laneSeed(lane)
         let laneMix = laneMix(lane, state: state)
@@ -39,7 +45,7 @@ struct FlowRibbonPalette {
         }
     }
 
-    func colorCycle(for lane: Int, state: FlowVisualState, dark: Bool, background: NSColor) -> CAKeyframeAnimation {
+    func colorCycle(for lane: Int, state: FlowVisualState, dark: Bool, background: FlowRibbonColor) -> CAKeyframeAnimation {
         let animation = CAKeyframeAnimation(keyPath: "colors")
         animation.values = (0...48).map { step in
             stops(for: lane, state: state, dark: dark, background: background,
@@ -57,8 +63,8 @@ struct FlowRibbonPalette {
 
     static func sweep(from old: [CGColor], to new: [CGColor]) -> CAKeyframeAnimation {
         let animation = CAKeyframeAnimation(keyPath: "colors")
-        let sources = old.map { NSColor(cgColor: $0) ?? .clear }
-        let targets = new.map { NSColor(cgColor: $0) ?? .clear }
+        let sources = old.map { color(cgColor: $0) }
+        let targets = new.map { color(cgColor: $0) }
         animation.values = (0...12).map { step in
             let edge = 1.15 - 1.3 * CGFloat(step) / 12
             return positions.indices.map { index in
@@ -71,8 +77,35 @@ struct FlowRibbonPalette {
         return animation
     }
 
-    private static func mix(_ from: NSColor, _ to: NSColor, _ fraction: CGFloat) -> NSColor {
+    private static func mix(_ from: FlowRibbonColor, _ to: FlowRibbonColor, _ fraction: CGFloat) -> FlowRibbonColor {
+#if os(macOS)
         from.blended(withFraction: fraction, of: to) ?? to
+#else
+        var r0: CGFloat = 0, g0: CGFloat = 0, b0: CGFloat = 0, a0: CGFloat = 0
+        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
+        from.getRed(&r0, green: &g0, blue: &b0, alpha: &a0)
+        to.getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+        return UIColor(red: r0 + (r1 - r0) * fraction,
+                       green: g0 + (g1 - g0) * fraction,
+                       blue: b0 + (b1 - b0) * fraction,
+                       alpha: a0 + (a1 - a0) * fraction)
+#endif
+    }
+
+    private static func color(hex: String) -> FlowRibbonColor {
+#if os(macOS)
+        NSColor(Color(hex: hex)).usingColorSpace(.sRGB) ?? .systemBlue
+#else
+        UIColor(Color(hex: hex))
+#endif
+    }
+
+    private static func color(cgColor: CGColor) -> FlowRibbonColor {
+#if os(macOS)
+        NSColor(cgColor: cgColor) ?? .clear
+#else
+        UIColor(cgColor: cgColor)
+#endif
     }
 
     private static func laneSeed(_ lane: Int) -> CGFloat {

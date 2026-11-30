@@ -18,7 +18,7 @@ struct HistoryCalendarView: View {
     @Binding var range: HistoryCalendarRange
 
     let sessions: [FlowSession]
-    let breaks: [FlowBreak]
+    let calendarItems: [HistoryCalendarItem]
     let hasLoaded: Bool
     let loadFailed: Bool
     let reportReveal: Int
@@ -35,24 +35,10 @@ struct HistoryCalendarView: View {
     @State private var selectedDayItemID: String?
     @State private var manualFlowDraft: HistoryFlowCreationDraft?
 
-    private let builder = HistoryCalendarBuilder()
     private let historyEditor = FlowHistoryEditor()
 
-    private var snapshot: HistoryCalendarSnapshot {
-        let interval = range.interval(
-            containing: selectedDate,
-            calendar: calendar,
-            dayBoundary: dayBoundary
-        )
-        return builder.build(
-            interval: interval,
-            sessions: sessions,
-            breaks: breaks
-        )
-    }
-
     private var filteredItems: [HistoryCalendarItem] {
-        snapshot.items.filter { visibleKinds.contains($0.kind) }
+        calendarItems.filter { visibleKinds.contains($0.kind) }
     }
 
     var body: some View {

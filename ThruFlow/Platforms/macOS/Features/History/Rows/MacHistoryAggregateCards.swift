@@ -38,7 +38,7 @@ struct MacHistoryPeriodSummary: View {
 struct MacHistoryTaskBreakdown: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
-    let snapshot: DayHistorySnapshot
+    let report: HistoryPeriodReport
     let weeklySections: [HistoryTaskDaySection]
     let visibleTypes: Set<AreaType>
     let isDay: Bool
@@ -70,13 +70,13 @@ struct MacHistoryTaskBreakdown: View {
                     }
                 }
             } else {
-                let tasks = snapshot.taskSummaries.filter { visibleTypes.contains($0.areaType) }
+                let tasks = report.taskSummaries.filter { visibleTypes.contains($0.areaType) }
                 if tasks.isEmpty {
                     MacHistoryEmptyState()
                 } else {
                     taskRows(
                         tasks,
-                        snapshot: snapshot,
+                        snapshot: report.snapshot,
                         expansionPrefix: "range",
                         allowsGroupedCheckboxToggle: isDay
                     )
@@ -129,7 +129,7 @@ struct MacHistoryTaskBreakdown: View {
 }
 
 struct MacHistoryAreaBreakdown: View {
-    let snapshot: DayHistorySnapshot
+    let report: HistoryPeriodReport
     let visibleTypes: Set<AreaType>
     @Binding var expandedIDs: Set<UUID>
     let onToggleCheckbox: (DayHistoryTaskSummary) -> Void
@@ -138,9 +138,9 @@ struct MacHistoryAreaBreakdown: View {
     let onAddTask: (UUID) -> Void
 
     var body: some View {
-        let areas = snapshot.areaSummaries.filter { visibleTypes.contains($0.areaType) }
-        let tasks = Dictionary(grouping: snapshot.taskSummaries.filter { $0.todo != nil }, by: \.areaID)
-        let flows = Dictionary(grouping: snapshot.flows.filter { $0.todoID == nil }, by: \.areaID)
+        let areas = report.areaSummaries.filter { visibleTypes.contains($0.areaType) }
+        let tasks = report.tasksByArea
+        let flows = report.areaOnlyFlows
         return LazyVStack(alignment: .leading, spacing: 12) {
             Text(String(localized: "方向別"))
                 .font(.headline)

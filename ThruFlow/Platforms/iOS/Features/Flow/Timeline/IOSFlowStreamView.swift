@@ -2,7 +2,7 @@
 import SwiftUI
 
 struct IOSFlowStreamView: View {
-    let snapshot: FlowDashboardSnapshot
+    let snapshot: IOSFlowDashboardCards.Stream
     let isActive: Bool
     let mode: FlowMode
     let breakStyle: FlowStreamBreakStyle
@@ -10,7 +10,7 @@ struct IOSFlowStreamView: View {
     let isRenderingEnabled: Bool
 
     var body: some View {
-        FlowStreamSurface(
+        FlowRetainedRibbonSurface(
             blocks: snapshot.blocks,
             flowCount: snapshot.flowCount,
             palette: snapshot.palette,
@@ -23,6 +23,7 @@ struct IOSFlowStreamView: View {
             isRenderingEnabled: isRenderingEnabled
         )
         .equatable()
+        .clipped()
     }
 }
 #endif

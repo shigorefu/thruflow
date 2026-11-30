@@ -75,7 +75,7 @@ struct ThruFlowiOSApp: App {
 
     var body: some Scene {
         WindowGroup {
-            IOSRootView()
+            IOSRootView(connectors: connectors)
                 .id(onboarding.applicationDataResetRevision)
                 .defaultAppStorage(appDefaults)
                 .onboardingJourney(store: onboarding)

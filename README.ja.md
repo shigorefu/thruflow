@@ -88,7 +88,7 @@ MacとiPhoneのフロー画面です。バージョン1.4.0のデモデータを
 
 - [画面と操作の流れ](docs/UX_FLOWS.md) — 各画面と使い方。
 - [製品概要](docs/PRODUCT.md) — 機能とアプリの動作ルール。
-- [アーキテクチャ](docs/ARCHITECTURE.md) — 開発者向けのプロジェクト構成。
+- [アーキテクチャ](docs/ARCHITECTURE.md)と、Mac・iPhone・iPadの[画面ごとのデータ管理](docs/ARCHITECTURE.md#screen-data-and-card-ownership)。
 - [ロードマップ](docs/ROADMAP.md)・[変更履歴](CHANGELOG.md)。
 - [プライバシーポリシー](PRIVACY.md)。
 

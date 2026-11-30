@@ -55,6 +55,40 @@ struct FlowRetainedRibbonTests {
         }
     }
 
+    @Test func sharedRendererStartsAtZeroBlocksInPhoneAndTabletSizes() throws {
+        for size in [CGSize(width: 360, height: 140), CGSize(width: 980, height: 240)] {
+            let root = CALayer()
+            root.bounds = CGRect(origin: .zero, size: size)
+            let renderer = FlowRetainedRibbonRenderer(root: root)
+            renderer.layout(bounds: root.bounds, scale: 2)
+            renderer.update(input(blocks: 0, active: true, flowCount: 0))
+            let motion = try #require(root.sublayers?.first)
+            let ribbons = try #require(motion.sublayers as? [CAGradientLayer])
+            #expect(motion.speed == 1)
+            #expect(ribbons.prefix(6).allSatisfy { $0.opacity == 1 })
+            #expect(ribbons[6].opacity == 0)
+            #expect(ribbons.allSatisfy { $0.animation(forKey: "current")?.preferredFrameRateRange.preferred == 60 })
+            #expect(try laneCenterSpan(Array(ribbons.prefix(6))) > size.height * 0.4)
+        }
+    }
+
+    @Test func sharedRendererAttachmentFreezeKeepsPhaseWhenRemounted() throws {
+        let root = CALayer()
+        root.bounds = CGRect(x: 0, y: 0, width: 360, height: 140)
+        let renderer = FlowRetainedRibbonRenderer(root: root)
+        renderer.layout(bounds: root.bounds, scale: 3)
+        renderer.update(input(blocks: 0, active: true, flowCount: 0))
+        let motion = try #require(root.sublayers?.first)
+        renderer.stop()
+        let frozen = motion.convertTime(CACurrentMediaTime(), from: nil)
+        #expect(motion.speed == 0)
+        #expect(motion.convertTime(CACurrentMediaTime() + 3_600, from: nil) == frozen)
+        renderer.resume()
+        let resumed = motion.convertTime(CACurrentMediaTime(), from: nil)
+        #expect(motion.speed == 1)
+        #expect(abs(resumed - frozen) < 0.05)
+    }
+
     @Test func repeatedInputKeepsExistingAnimationPhase() throws {
         let value = input()
         let (view, _, ribbons) = try fixture(value)
@@ -250,8 +284,8 @@ struct FlowRetainedRibbonTests {
 
     private func input(blocks: Double = 6.5, paused: Bool = false, color: String = "#0A84FF",
                        style: FlowStreamBreakStyle = .none, cue: FlowBreakInteraction? = nil,
-                       active: Bool = false, lowPower: Bool = false) -> FlowRetainedRibbonInput {
-        FlowRetainedRibbonInput(state: FlowVisualState(blocks: blocks, flowCount: 1, isActive: active, mode: .twentyFiveFive),
+                       active: Bool = false, lowPower: Bool = false, flowCount: Int = 1) -> FlowRetainedRibbonInput {
+        FlowRetainedRibbonInput(state: FlowVisualState(blocks: blocks, flowCount: flowCount, isActive: active, mode: .twentyFiveFive),
             seed: 42, colors: Array(repeating: color, count: 7), dark: true, active: active,
             breakStyle: style, interaction: cue, halfBlocks: Int(floor(max(0, blocks) * 2)),
             paused: paused, lowPower: lowPower)

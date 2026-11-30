@@ -40,6 +40,26 @@ that changes the result, including calendar, app-day boundary and data revision.
 Coalesce repeated relevant events and reject stale completions. A missing event
 source calls for a documented recovery policy, not a new global tick.
 
+### Existing screen patterns
+
+Use the [seven-screen ownership table](ARCHITECTURE.md#screen-data-and-card-ownership)
+before adding a source or cache. Flow's window-owned card state exposes separate
+values to independently observed subviews; `IOSFlowDashboardData` owns its
+active-only queries and scheduling separately from native sheet/viewport state.
+Areas prepares ordered groups and
+project children in its query adapter. History's `HistoryPeriodReport` prepares
+Task and Area breakdowns together; calendar projections use the same scoped
+records and an explicit reference date when unresolved rest changes with time.
+Settings sections and connector provider cards retain their own presentation
+state while using existing shared commands.
+
+Do not put a duplicate query in every card. Keep a single data source for the
+feature/scope, then derive only demanded card values. Model-backed projections
+that remain on MainActor must be computed outside `body` and cached by their
+complete input. A filter or editor presentation must not rebuild unrelated
+cards. Query lifetime and retained editor state are separate concerns: remove
+the hidden query child while retaining the workspace and draft.
+
 ## Independent card example
 
 The following is a development example, deliberately absent from production
@@ -192,5 +212,16 @@ Keep prepared output with the window when navigation can remove its view.
 Validate the complete input key before starting a read. A cached Statistics card
 satisfies its own request even if other cards have never been opened. Tasks keeps
 its query validation on the visible screen and skips rebuilding a matching calendar.
+History retains bounded records/projection caches, including exact search input
+and linked-model revision. A rendered live-rest duration/rail uses a visible
+minute deadline; static rows refresh on activation/input and aggregate-only
+reports need no clock. On iOS 17,
+retain the same split/detail/tab hierarchy across size-class changes; on iOS 18+
+retain the sidebar-adaptable tab hierarchy. Viewport helpers must support the
+minimum deployment version without turning hidden animation on as a fallback.
+Areas retains its already presented native list/board while detaching hidden
+query/reveal work. Reattaching a query with the same complete revision must not
+replace cached records. Clearing a loaded native subtree during a tab switch
+loses the reuse benefit even when its model snapshot survives.
 When evaluating this pattern, include the first click and repeated visits in a
 Release sample. Steady-state measurements answer a different question.

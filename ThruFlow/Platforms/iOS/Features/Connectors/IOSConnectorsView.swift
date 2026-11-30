@@ -4,7 +4,7 @@ import SwiftUI
 
 struct IOSConnectorsView: View {
     @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var connectors: ConnectorStore
+    let connectors: ConnectorStore
 
     var body: some View {
         NavigationStack {
@@ -15,18 +15,8 @@ struct IOSConnectorsView: View {
                 }
                 Section {
                     ForEach([ConnectorProviderID.reminders, .todoist], id: \.self) { provider in
-                        HStack(spacing: 12) {
-                            NavigationLink {
-                                IOSConnectorDetailView(provider: provider, onDone: { dismiss() })
-                            } label: {
-                                ConnectorProviderRow(
-                                    provider: provider,
-                                    connection: connectors.connection(for: provider)
-                                )
-                            }
-                            .accessibilityIdentifier("connectors.provider.\(provider.rawValue)")
-                            ConnectorActivationToggle(provider: provider)
-                                .labelsHidden()
+                        ConnectorProviderCard(provider: provider, connectors: connectors) {
+                            IOSConnectorDetailView(provider: provider, onDone: { dismiss() })
                         }
                     }
                 } footer: {

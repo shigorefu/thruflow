@@ -6,15 +6,19 @@ extension EnvironmentValues {
 }
 
 struct StatisticsCardPresentationID: Equatable {
-    let filter: StatisticsPeriodFilter
-    let calendar: Calendar
-    let dayBoundary: AppDayBoundary
+    struct Report: Equatable {
+        let filter: StatisticsPeriodFilter
+        let calendar: Calendar
+        let dayBoundary: AppDayBoundary
+    }
+
+    let report: Report
     let isVisible: Bool
 }
 
 struct StatisticsCardSlot<Value, Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var revealedID: StatisticsCardPresentationID?
+    @State private var revealedReport: StatisticsCardPresentationID.Report?
 
     let value: Value?
     let id: StatisticsCardPresentationID
@@ -27,12 +31,16 @@ struct StatisticsCardSlot<Value, Content: View>: View {
     private struct RevealRequest: Equatable {
         let id: StatisticsCardPresentationID
         let isReady: Bool
+        let skipsAnimation: Bool
     }
 
     var body: some View {
-        let request = RevealRequest(id: id, isReady: value != nil)
-        let skipsAnimation = !animatesReveal || reduceMotion || Self.usesScreenshotAnchor
-        let isRevealed = value != nil && (skipsAnimation || revealedID == id)
+        let request = RevealRequest(
+            id: id,
+            isReady: value != nil,
+            skipsAnimation: !animatesReveal || reduceMotion || Self.usesScreenshotAnchor
+        )
+        let isRevealed = request.isReady && (request.skipsAnimation || revealedReport == id.report)
 
         Group {
             if request.isReady || showsLoading {
@@ -74,7 +82,7 @@ struct StatisticsCardSlot<Value, Content: View>: View {
                 }
                 .clipped()
                 .overlay {
-                    if !isRevealed {
+                    if id.isVisible && !isRevealed {
                         FeatureLoadingIndicator()
                             .background(Color.secondary.opacity(0.055), in: RoundedRectangle(cornerRadius: 16))
                             .allowsHitTesting(false)
@@ -84,11 +92,15 @@ struct StatisticsCardSlot<Value, Content: View>: View {
             }
         }
         .task(id: request) {
-            guard id.isVisible, request.isReady else {
-                revealedID = nil
+            guard request.isReady else {
+                revealedReport = nil
                 return
             }
-            guard !skipsAnimation, revealedID != id else { return }
+            guard id.isVisible, revealedReport != id.report else { return }
+            if request.skipsAnimation {
+                revealedReport = id.report
+                return
+            }
             await Task.yield()
             guard !Task.isCancelled else { return }
             #if os(iOS)
@@ -97,7 +109,7 @@ struct StatisticsCardSlot<Value, Content: View>: View {
             let duration = 0.45
             #endif
             withAnimation(.easeInOut(duration: duration)) {
-                revealedID = id
+                revealedReport = id.report
             }
         }
     }

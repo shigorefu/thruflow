@@ -4,12 +4,12 @@ import SwiftUI
 struct MacOSSettingsView: View {
     var body: some View {
         Form {
-            MacAppearanceSettingsSection()
-            MacLanguageSettingsSection()
-            MacCalendarSettingsSection()
-            MacTimeSettingsSection()
-            MacTimelineSettingsSection()
-            MacTaskSettingsSection()
+            AppearanceSettingsSection()
+            LanguageSettingsSection()
+            CalendarSettingsSection()
+            TimeSettingsSection()
+            TimelineSettingsSection()
+            TaskSettingsSection()
             NotificationSettingsSection()
             CloudSyncSettingsSection()
             MacSettingsGuideSection()

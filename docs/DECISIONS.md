@@ -2037,3 +2037,44 @@ bursts of writes and discard results superseded during a read. A utility actor
 reads one scheduled date for Tasks and a 180-day contribution window for Dots.
 The same domain rules supply task ordering, titles and daily Flow totals.
 The extension consumes the existing App Group snapshot formats.
+
+### 2026-11-30 — iOS screen cards share scoped ownership with Mac (1.5.1)
+
+Accepted: Flow, Tasks, History, Areas, Statistics, Settings and Connectors retain
+their native platform shells and existing shared commands. A feature/scoped
+source supplies independent prepared card values; hidden presentation cancels
+queries, projections and display clocks while retaining window/workspace
+selection, drafts and caches. App-owned timer, sync, notification and explicit
+connector work keep their existing lifetimes. No persisted model, raw value,
+history or import contract changes.
+
+Mac and iOS use one retained Core Animation ribbon renderer/palette with thin
+AppKit/UIKit hosts. This extends the earlier Mac renderer decision to iPhone/iPad:
+empty-day motion begins immediately, credited focus supplies weighted Area
+colours, visibility freezes phase, and Reduce Motion/Low Power policies remain
+semantic inputs. Watch retains its Canvas implementation. The earlier dated
+Mac-only extraction and ring-policy records describe their original scope;
+this decision does not extend Mac ring interpolation policy to other callers.
+
+Areas prepares ordered active/archive groups and Project children on data/order
+changes. History prepares one report for summary and Task/Area breakdowns,
+keyed by exact period/search, calendar/day boundary and linked-model revision.
+Unresolved live rest refreshes on activation/input; minute deadlines apply only
+when the visible calendar renders a changing duration/rail. Static and aggregate
+views have no idle display deadline. An editor seeds live rest from the current
+record. Shared preference sections and per-provider connector cards keep local
+presentation state around existing application operations.
+
+On iOS 18+, one sidebar-adaptable tab hierarchy survives width changes. The iOS 17
+fallback keeps native tab navigation stacks inside one stable split-view detail;
+switching width changes controls rather than replacing feature state. Covered
+routes suspend presentation work, and onboarding inspection queries are scoped
+to the guide. The reason is to avoid duplicate sources, repeated projections and
+lost drafts while retaining native interaction and one source of product rules.
+
+See [Architecture](ARCHITECTURE.md#screen-data-and-card-ownership),
+[Feature development](FEATURE_DEVELOPMENT.md#existing-screen-patterns) and
+[Testing](TESTING.md#seven-screen-parity-acceptance). Acceptance of the design is
+not a claim of completed runtime QA, measured resource gains or release delivery.
+Actual checks and limits belong in [Release](RELEASE.md) and
+[Performance](PERFORMANCE.md).

@@ -10,6 +10,7 @@ struct IOSAreasView: View {
 
     private let isVisible: Bool
 
+    @State private var hasPresentedContent = false
     @State private var observesRecords = false
     @State private var records: IOSAreaRecords?
     @State private var loadFailed = false
@@ -32,13 +33,12 @@ struct IOSAreasView: View {
         AreaGroupOrder.decode(groupOrderRaw)
     }
 
-    private var visibleAreas: [Area] {
-        visibleAreas(for: selectedType)
+    private var board: IOSAreaBoardSnapshot? {
+        showingArchived ? records?.archivedBoard : records?.activeBoard
     }
 
-    private func visibleAreas(for type: AreaType) -> [Area] {
-        let groups = showingArchived ? records?.archivedGroups : records?.activeGroups
-        return groups?[type] ?? []
+    private var visibleAreas: [Area] {
+        board?.areasByType[selectedType] ?? []
     }
 
     private var showsGroupBoard: Bool {
@@ -47,10 +47,12 @@ struct IOSAreasView: View {
 
     var body: some View {
         Group {
-            if showsGroupBoard {
+            if !isVisible && !hasPresentedContent {
+                Color.clear
+            } else if showsGroupBoard {
                 IOSAreasBoard(
-                    groupOrder: groupOrder,
-                    records: records,
+                    board: board,
+                    projectsByArea: records?.projectsByArea ?? [:],
                     showingArchived: showingArchived,
                     loadFailed: loadFailed,
                     revealsInitialRows: revealsInitialRows,
@@ -66,12 +68,15 @@ struct IOSAreasView: View {
         }
         .background {
             if isVisible, observesRecords {
-                IOSAreasQuery { result in
+                IOSAreasQuery(order: groupOrder, cachedRecords: records) { result in
+                    guard isVisible else { return }
                     switch result {
                     case .success(let records):
-                        if self.records == nil { revealsInitialRows = true }
-                        self.records = records
-                        loadFailed = false
+                        if self.records?.revision != records.revision {
+                            if self.records == nil { revealsInitialRows = true }
+                            self.records = records
+                        }
+                        if loadFailed { loadFailed = false }
                     case .failure(let error):
                         loadFailed = true
                         PersistenceIssueCenter.shared.log(error, operation: .dataLoad)
@@ -123,7 +128,7 @@ struct IOSAreasView: View {
                 NavigationStack {
                     IOSTaskEditorView(
                         mode: todo.map(IOSTaskEditorMode.edit) ?? .create,
-                        areas: records?.areas.filter { !$0.isArchived } ?? [],
+                        areas: records?.activeEditorAreas ?? [],
                         fixedArea: todo == nil ? selectedProject.area : nil,
                         project: selectedProject
                     )
@@ -143,9 +148,11 @@ struct IOSAreasView: View {
         }
         .task(id: isVisible) {
             guard isVisible else {
+                observesRecords = false
                 revealsInitialRows = false
                 return
             }
+            hasPresentedContent = true
             await Task.yield()
             guard !Task.isCancelled else { return }
             observesRecords = true
@@ -221,8 +228,8 @@ struct IOSAreasView: View {
         var reordered = visibleAreas
         reordered.move(fromOffsets: offsets, toOffset: destination)
 
-        let ordered = groupOrder.flatMap { type -> [Area] in
-            type == selectedType ? reordered : records?.activeGroups[type] ?? []
+        let ordered = (board?.groups ?? []).flatMap { group in
+            group.type == selectedType ? reordered : group.areas
         }
         for (index, area) in ordered.enumerated() {
             area.setSortIndex(index)

@@ -1,7 +1,7 @@
-#if os(macOS)
+#if os(macOS) || os(iOS)
 import SwiftUI
 
-struct MacAppearanceSettingsSection: View {
+struct AppearanceSettingsSection: View {
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
@@ -15,7 +15,7 @@ struct MacAppearanceSettingsSection: View {
     }
 }
 
-struct MacLanguageSettingsSection: View {
+struct LanguageSettingsSection: View {
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
@@ -50,7 +50,7 @@ struct MacLanguageSettingsSection: View {
     }
 }
 
-struct MacCalendarSettingsSection: View {
+struct CalendarSettingsSection: View {
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
@@ -75,7 +75,7 @@ struct MacCalendarSettingsSection: View {
     }
 }
 
-struct MacTimeSettingsSection: View {
+struct TimeSettingsSection: View {
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
@@ -89,7 +89,7 @@ struct MacTimeSettingsSection: View {
     }
 }
 
-struct MacTimelineSettingsSection: View {
+struct TimelineSettingsSection: View {
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
@@ -105,7 +105,7 @@ struct MacTimelineSettingsSection: View {
     }
 }
 
-struct MacTaskSettingsSection: View {
+struct TaskSettingsSection: View {
     @EnvironmentObject private var settings: AppSettings
 
     var body: some View {

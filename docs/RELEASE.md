@@ -2,6 +2,61 @@
 
 This document is the operational checklist for ThruFlow releases. Product scope remains in [`ROADMAP.md`](ROADMAP.md), and CloudKit details remain in [`CLOUDKIT.md`](CLOUDKIT.md).
 
+## 1.5.1 Mac, iPhone and iPad feature architecture — 2026-12-01
+
+The seven feature entry points, their data owners and update rules are described
+in the [screen ownership table](ARCHITECTURE.md#screen-data-and-card-ownership).
+The Mac and mobile reviews covered shared timer commands, History period and
+live-rest projections, the retained ribbon renderer, Settings preferences and
+provider rows. The phone keeps its tab bar and native sheets. The tablet keeps
+its adaptable sidebar and multi-column layouts. Watch keeps its Canvas stream.
+
+The signed Mac Release passed Build and Analyze with zero errors and zero
+compiler or analyzer warnings. Its executable SHA-256 was
+`571386887a9e977d8034442166392a81b0d12636340b37240c4a913580244498`. Strict
+deep signature verification passed and the signed CloudKit environment was
+Production. The persistence schema and version 1.5.1 (17) are unchanged.
+
+The full Mac Demo suite passed all 734 tests, with zero failures and zero
+skips. Xcode recorded two runner warnings during this action: a debugger ended
+with signal 9 during app relaunch and Xcode could not collect coverage profiles
+from the app container. The project tooling passed 33 tests and the notification
+server passed 40. Architecture checks, the platform review map and the
+five-language catalog also passed.
+
+The same signed Mac executable then opened the local Production store.
+Flow, Tasks, History, Areas, Statistics, Settings and Connectors displayed their
+contents. The weekly charts remained available after closing Settings. Both
+provider detail screens opened. No test record was added during this pass.
+
+The generic iOS Release build and Analyze action also recorded zero errors
+and zero compiler or analyzer warnings. The iPhone executable SHA-256 was
+`9f5c181fd9d83c4e41de4da7d09102fc51b4bd89a3037942f36dec53f1683f72`. The
+unsigned iOS product contains the Watch app and both iOS extensions.
+
+On the iPhone 17 simulator, all five tabs and both sheets opened from their
+normal entry points. An unsaved `Qa1` task, the December Statistics period
+and the empty Archives selection survived round trips. The newly started rest
+showed 00:00, then 02:12 after visiting other tabs. Opening its editor showed
+08:00–08:02. Settings closed with its native Done button. Reminders and Todoist
+each opened the correct provider-specific connection screen. Two pre-minute
+frames and the first earned Area colour are documented alongside the
+[optimized simulator comparison](PERFORMANCE.md#iphone-flow-and-tab-switching--2026-12-01).
+
+On the 11-inch iPad Pro (M5) simulator in landscape, Flow used two columns,
+History showed six focus records across a seven-day timeline, and Areas showed
+three columns including an empty group. The selected Tasks date survived a
+round trip through Statistics. The populated weekly report showed 2 h 54 min.
+Its charts stayed visible underneath the Settings and Connectors sheets and
+the selected sidebar destination survived both dismissals. Both provider detail
+screens opened. The Settings reset confirmation was cancelled in Demo.
+
+Matching 2× iPad screenshots show that the Connectors and Settings glyphs moved
+36 pixels (18 pt) left. Their centers now match the Statistics glyph within
+half a pixel. The action rows are spaced 44 pt apart. The iPhone and iPad ran
+iOS/iPadOS 27.2. The iOS 17 navigation fallback received source and compilation
+checks only.
+
 ## 1.5.1 navigation, Flow and connector validation — 2026-12-01
 
 Version 1.5.1 (17) was exercised in Mac Demo and then on a signed Mac Release

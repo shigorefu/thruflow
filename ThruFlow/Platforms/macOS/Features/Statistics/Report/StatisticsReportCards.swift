@@ -190,9 +190,7 @@ private struct StatisticsExposedCard<Content: View>: View {
             let frame = geometry.frame(in: .named("statistics-report-viewport"))
             return frame.maxY > 0 && frame.minY < viewportHeight
         } action: { isExposed = $0 }
-        .onChange(of: presentationID.filter) { _, _ in didReveal = false }
-        .onChange(of: presentationID.calendar) { _, _ in didReveal = false }
-        .onChange(of: presentationID.dayBoundary) { _, _ in didReveal = false }
+        .onChange(of: presentationID.report) { _, _ in didReveal = false }
         .onChange(of: rendersContent, initial: true) { _, exposed in
             if !exposed && isReady { didReveal = true }
             onExposure(kinds, exposed)

@@ -100,12 +100,26 @@ not count toward this threshold.
 
 Focus does not automatically stop or start rest. Five-minute adjustments preserve
 elapsed time and at least one remaining minute. The rest ring is neutral and
-drains; the focus ring fills. On Mac, Play starts visible ribbon motion even
-before the first credited minute. A credited session below half a Block uses the
+drains; the focus ring fills. On Mac, iPhone and iPad, Play starts visible ribbon
+motion even before the first credited minute. A credited session below half a Block uses the
 small-stream VoiceOver description. A visible focus stream keeps moving when
 keyboard focus changes. Scrolling the stream out of view, hiding or minimizing
-the window, and Reduce Motion suspend its animation. The timer and persistence
-have their own lifetimes.
+the window, leaving the active iOS scene, and Reduce Motion suspend its animation.
+The timer and persistence have their own lifetimes.
+
+Mac, iPhone and iPad share the retained ribbon renderer, including the first
+credited minute's weighted Area palette and the 2.4-second right-to-left colour
+sweep. An empty stream appears before dashboard loading completes. Watch keeps
+its compact Canvas presentation. Motion and playback correctness remain
+independent; a covered player or stream does not pause focused time.
+
+The iOS dashboard retains its Task filter, statistics page and distribution mode
+per window. Its summary, stream, timeline and statistics update independently.
+Hidden routes and offscreen animated surfaces suspend presentation work. iOS 18+
+uses the native sidebar-adaptable tabs; the iOS 17 fallback keeps one set of tab
+navigation stacks inside the split-view detail across compact/regular changes.
+On iPad, Connectors and Settings align with the other sidebar items and open
+sheets over the selected screen. The selected destination stays highlighted.
 
 ## History
 
@@ -114,6 +128,14 @@ items represent actual sessions and breaks. Selecting a timeline item opens its
 detail; editing completed history recalculates progress through shared commands.
 Habit occurrences keep their individual dates and identities. A series can be
 shown as a connected rail without merging its stored records.
+
+Task and Area modes share one prepared report for the selected period or explicit
+global search. Changing display filters or opening an editor reuses that report;
+record, relationship, search or calendar-policy changes refresh it. Visible live
+rest durations/rails follow the current time; static rows catch up on activation
+or relevant input changes. Opening a live rest editor resolves its current end
+time before seeding the draft. Hidden History retains selection and presentation
+without a live display clock.
 
 ## Habit settings
 
@@ -230,12 +252,19 @@ Widgets retain their separate compact snapshots.
 Provider switches pause or resume synchronization after setup.
 After connection, mapping rows pair local Areas with provider lists/projects.
 The connector list contains Apple Reminders and Todoist on Mac, iPhone and iPad.
+Each provider row updates from its own connection state. Authorization/import
+busy state still serializes actions across providers. Opening or leaving this
+list does not start synchronization; disconnect preserves imported Tasks and
+Flow history.
 See [Connectors](CONNECTORS.md) for authentication and synchronization behavior.
 
 Settings owns appearance, language, calendar/day-boundary preferences, timeline
 presentation, support, onboarding replay and confirmed data-reset actions.
 Mac theme and language controls use dropdowns. Chinese selections show an
 AI-translation notice and support link. Changing language requires a restart.
+Preference sections share the same controls/values across clients while the
+native Settings window or sheet owns navigation. Reset confirmation and progress
+stay with the data section, including the existing active-Flow restriction.
 
 ## Motion
 

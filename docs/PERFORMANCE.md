@@ -13,6 +13,75 @@ branch. The version remains 1.5.1. Earlier 1.5.0 publication is not inferred fro
 this branch name. Baseline and candidate measurements must identify their exact
 commit and dirty diff, toolchain, hardware, OS, build flags and fixture.
 
+## iPhone Flow and tab switching — 2026-12-01
+
+The comparison uses the iPhone 17 simulator on an M4, iOS 27.2, the Japanese
+interface and the same Xcode Release optimizations for both executables. Each
+launch seeds the existing in-memory Statistics demo with three Areas, 21
+historical focus sessions and three Tasks scheduled for today. The temporary
+simulator builds enable the two fixture entry points normally compiled only
+in Debug. Device builds retain their ordinary Release configuration.
+
+The baseline was commit `8720235`. The two baseline builds produced the same
+simulator executable (`964e505db11f`). The final source was built twice
+(`d8fb476fbd37` and `cd9f4fef9a99`). Each run followed its own verified
+app PID and executable. CPU is accumulated process user and system time, with
+100% representing one CPU core. These figures exclude the compositor, GPU,
+Xcode and simulator host.
+
+| Flow, 24-second foreground interval | Baseline | Final source |
+| --- | ---: | ---: |
+| Populated screen, timer stopped, 20 seconds after visual confirmation | 8.69% | 0.0004% |
+| Timer stopped, 70-second process warm-up | 9.48% | 0.00% and 0.13% |
+| Timer running at zero Blocks, starting 14–15 seconds after Play | 16.82% and 17.42% | 5.08% and 5.35% |
+
+The 0.00% interval recorded no change in the cumulative CPU counter. All
+active samples used the orange exercise Area. Sampling an intermediate build
+20 seconds after process launch while it was still loading produced a 35.29%
+mean. Its later settled sample averaged 0.002%. Launch time and idle CPU
+require separate measurements.
+
+For navigation, each launch started on populated Flow with the timer stopped.
+One initial round visited Tasks, History, Areas, Statistics and Flow. The same
+sequence then ran twice more. Each cell gives the **first visit / median repeat
+visit**, in milliseconds of process CPU in the first **1.5 wall-clock seconds**
+after the tap. The identical observation windows end before the next tap or
+camera capture. The process can use multiple cores during that window.
+
+| Destination | Baseline 1 | Final 1 | Baseline 2 | Final 2 |
+| --- | ---: | ---: | ---: | ---: |
+| Tasks | 1,414 / 478 | 1,358 / 478 | 2,219 / 534 | 464 / 476 |
+| History | 1,506 / 468 | 1,998 / 618 | 1,262 / 511 | 1,680 / 552 |
+| Areas | 1,325 / 454 | 1,394 / 483 | 416 / 455 | 1,243 / 545 |
+| Statistics | 2,429 / 487 | 1,980 / 614 | 2,730 / 521 | 2,154 / 457 |
+| Flow | 852 / 505 | 1,134 / 678 | 780 / 554 | 1,087 / 536 |
+| Five-tab round | 7,526 / 2,393 | 7,865 / 2,871 | 7,406 / 2,574 | 6,629 / 2,566 |
+
+Across the two runs, the repeat round used 2.39–2.57 CPU seconds on the
+baseline and 2.57–2.87 on the final source. The first final run used more CPU
+than its baseline on repeat visits. The second final run was within 0.01 CPU
+seconds of its baseline across all five tabs. History and Areas used more CPU
+on repeat visits in both comparisons. These runs did not establish a general
+navigation speedup. Time to first frame, physical-device speed and battery use
+were outside the measurements.
+
+On the final build, 1,333 of 1,600 ribbon sample cells changed between the
+two early frames. The comparison used mean absolute RGB change above 2/255
+on a 40 × 40 interior grid. The orange-cell count went from zero before the
+first earned minute to 1,027 at 68 seconds of focus, with the dashboard
+still showing zero Blocks. Simulator camera captures, Mach process counters
+and tab timestamps are retained locally under `DerivedData/MobileParity`.
+
+## Mac Production verification — 2026-12-01
+
+The signed Release executable `571386887a9e` ran on the same M4 and the local
+Production store. After visiting all seven sections, the foreground Flow screen
+showed the stopped timer. Following a 15-second warm-up, the next 20 seconds
+averaged 0.059% process CPU and 138.1 MiB RSS. The highest one-second CPU
+sample was 0.94%. This sample covers steady state on the final Mac executable.
+The earlier paired sidebar and playback measurements below identify their own
+builds and conditions.
+
 ## Mac Flow playback — 2026-11-30
 
 In the Mac demo, the timer counted from 12:00 to 11:55 while every sampled

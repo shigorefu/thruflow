@@ -36,6 +36,11 @@ cancellation and ordering assertions are deterministic.
   filter/calendar/day-boundary cache identity and independent report sections.
 - `ThruFlowTests/Flow/FlowTests.swift` covers shared timer behavior;
   `FlowModePersistenceTests.swift` covers ordered deferred mode persistence.
+- `ThruFlowTests/Flow/FlowRetainedRibbonTests.swift` covers retained motion and
+  lifecycle inputs; `FlowPaletteTransitionTests.swift` covers palette sequencing.
+- `ThruFlowTests/History/HistoryPeriodReportTests.swift` covers shared report
+  preparation and related-model invalidation. Calendar/live-rest clock cases
+  belong with the History projection regressions.
 - `ThruFlowTests/Tasks/TaskReminderDeliveryTests.swift` and
   `NotificationDeliveryRuntimeTests.swift` cover notification ownership/transport.
 - `ThruFlowTests/Connectors/ConnectorStoreTests.swift` covers injected connector
@@ -85,6 +90,36 @@ Use one temporary QA application and one test runner at a time. Stop only task-
 owned processes. Do not start competing Xcode builds from reviewers. Report
 actual test counts/results and failures; source agreement and successful builds
 cannot stand in for native touch/keyboard, battery or sync verification.
+
+### Seven-screen parity acceptance
+
+Use the same isolated fixture on Mac and iPhone/iPad. Preserve platform-native
+navigation, commands and accessibility identifiers; record intentional native
+differences and unavailable scenarios. The table describes required checks,
+not results already obtained for the current diff.
+
+| Screen | Scenarios |
+| --- | --- |
+| Flow | Empty fallback and immediate zero-Block motion; first credited minute's Area colours; palette/Task switch; pause/resume, rest memo and overtime; viewport, scene/window and Reduce Motion suspension; return without a phase jump; timer continues under sheets and while hidden. |
+| Tasks | Warm calendar return, retained selected date/filter/composer draft, hidden local/import change and app-day rollover; no hidden query/materialization/display deadline; common completion/reschedule commands. |
+| History | Same Task/Area totals from one report; segment/Habit identity; linked Area/Project/Task edits; global search; live-rest catch-up on revisit and current editor draft seed; minute updates only for rendered live rails/durations; no static/aggregate idle deadline; hidden cancellation and stale-result rejection. |
+| Areas | Empty/active/archive groups, reordered groups/Areas, completed-last Projects, retained native list/board/scroll state after a warm return, matching-revision reuse, retained selection/editor and compact/regular board transition; no hidden data source or reveal work. |
+| Statistics | Exercise partial results, the four-entry cache, viewport demand, filter/calendar/day-boundary changes, cancelled requests and export. On iPad, open Settings and Connectors over a populated report and verify the same charts remain visible beneath each sheet and after dismissal. |
+| Settings | Shared preferences, Chinese variants/restart notice, calendar/day boundary, active Flow blocks reset, reset failure/success completion and onboarding replay; local state remains section-owned. |
+| Connectors | Independent provider rows, serialized busy state, mapping draft, toggle/import/disconnect commands and confirmation; dismissal during work; imported Tasks/history preserved; no navigation-triggered network request. |
+
+On iOS 17, check initial compact detail, sidebar selection, tab-bar visibility,
+native Back/sidebar affordances and repeated compact/regular transitions with an
+open draft. On iOS 18+, exercise the sidebar-adaptable tab hierarchy. Compare the
+icon and label positions of Connectors and Settings with the destination rows
+in the expanded iPad sidebar. Open and dismiss each sheet and confirm that the
+selected destination is retained. Test scene activation, backgrounding and
+coverage by Settings, Connectors and the onboarding editor. Watch
+Canvas and snapshot/Live Activity consumers need regression review when shared
+APIs change; an embedded Watch build alone is not a device check.
+
+Record final client verdicts and actual Release/test/device evidence separately
+from this checklist in [Release](RELEASE.md) and [Performance](PERFORMANCE.md).
 
 ## CI scope and limits
 

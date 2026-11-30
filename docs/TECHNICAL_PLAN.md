@@ -57,8 +57,8 @@ presentation while the process can run.
 
 The day timeline follows snapshot changes on Mac and iPhone/iPad. Its clock
 updates once per minute until a shown focus endpoint starts moving in overtime,
-then once per second. The Flow shader and the player display have independent
-clocks. The player's one-second presentation updates are scoped to the dial and
+then once per second. The retained Flow renderer and player display have independent
+lifetimes. The player's one-second presentation updates are scoped to the dial and
 live Task progress. Controls observe the focus deadline and player state, and
 Task selection follows the configured app-day boundary. The clock for checking
 timer phase transitions remains separate from rendering.
@@ -97,20 +97,28 @@ countdown refreshes on timer commands and schedules seconds only while its text
 changes with time; a fixed paused or awaiting state has no repeating label task.
 
 
-### macOS retained stream presentation
+### Mac and iOS retained stream presentation
 
-The Mac Flow stream uses `FlowRetainedRibbonSurface`: semantic state, size and
-backing-scale changes prepare retained gradients/masks, while Core Animation
+Mac and iOS Flow use the shared `FlowRetainedRibbonSurface` and
+`FlowRetainedRibbonRenderer`: semantic state, size and native scale changes
+prepare retained gradients/masks, while Core Animation
 advances curving drift/rotation/breathing without an application frame callback.
 Requested cadence is 30 idle / 60 active, capped at 30 in Low Power Mode. Native
 visibility freezes local layer time and preserves phase on return; Reduce Motion
 keeps the surface static. Timer/player updates remain independently owned.
 
-This is a Mac presentation change only. Its exact-build native test and CPU
-records, including short/excluded fixture intervals and signing limits, are in
-[Performance](PERFORMANCE.md). Earlier shader/diagnostic and QA
-measurements below do not verify the new compositor. Actual FPS, GPU energy and
-remaining active costs require their own evidence.
+Thin AppKit/UIKit hosts adapt native lifecycle and accessibility. iOS gates
+animation by selected route, active scene and viewport; iOS 17 uses measured
+scroll-viewport intersection, while iOS 18+ uses native scroll visibility.
+The empty fallback moves before data loads and credited focus supplies the Area
+palette. Watch retains its Canvas renderer. These presentation changes add no
+timer or persistence schema.
+
+Earlier Mac exact-build native tests and CPU records, including short/excluded
+fixture intervals and signing limits, are in [Performance](PERFORMANCE.md).
+Those historical measurements do not verify this later cross-client extraction.
+Actual FPS, GPU energy, active costs and physical iPhone/iPad behavior require
+their own evidence.
 
 ### Historical visibility/projection validation — 2026-11-28
 
@@ -167,3 +175,17 @@ with a separate export read. Each window keeps partial reports and full snapshot
 A warm return can satisfy all visible card requests from this cache. `AppRefreshSchedule` owns app-day/focused-minute
 boundaries. Task reminder refill and remote-notification retry are owned by their
 existing application services; they remain independent of visible features.
+
+The seven screen composition boundaries are listed in
+[Architecture](ARCHITECTURE.md#screen-data-and-card-ownership). Flow retains card
+selection and prepared slices per window. Areas prepares active/archive boards
+and project children on data/order changes. History uses one period report for
+summary/breakdowns and visible-only calendar projection. Shared Settings
+preference sections and per-provider connector cards keep native shells and
+existing commands. The iOS 17 split/tab hierarchy stays mounted across width
+changes; the iOS 18+ shell retains its sidebar-adaptable tabs. Onboarding queries
+exist only while the guide needs workspace inspection/editor presentation.
+
+Follow the [lifecycle scenarios](TESTING.md#seven-screen-parity-acceptance) for
+the final diff. A source review, parse or build does not establish those runtime
+outcomes or a performance gain; dated records above remain historical.

@@ -1,5 +1,4 @@
 #if os(macOS)
-import Combine
 import SwiftData
 import SwiftUI
 
@@ -16,7 +15,9 @@ struct MacOSConnectorsView: View {
                 }
                 Section {
                     ForEach([ConnectorProviderID.reminders, .todoist], id: \.self) { provider in
-                        MacConnectorProviderCard(provider: provider, connectors: connectors)
+                        ConnectorProviderCard(provider: provider, connectors: connectors) {
+                            MacOSConnectorDetailView(provider: provider)
+                        }
                     }
                 } footer: {
                     Text(String(localized: "サービスごとに接続を設定できます。"))
@@ -33,45 +34,6 @@ struct MacOSConnectorsView: View {
             }
         }
         .frame(minWidth: 560, idealWidth: 620, minHeight: 480, idealHeight: 650)
-    }
-}
-
-private struct MacConnectorProviderCard: View {
-    let provider: ConnectorProviderID
-    let connectors: ConnectorStore
-
-    var body: some View {
-        HStack(spacing: 12) {
-            NavigationLink {
-                MacOSConnectorDetailView(provider: provider)
-            } label: {
-                MacImportConnectorLabel(provider: provider, connectors: connectors)
-            }
-            .accessibilityIdentifier("connectors.provider.\(provider.rawValue)")
-
-            ConnectorActivationToggle(provider: provider)
-                .labelsHidden()
-        }
-    }
-}
-
-private struct MacImportConnectorLabel: View {
-    let provider: ConnectorProviderID
-    let connectors: ConnectorStore
-    @State private var connection: ConnectorConnection?
-
-    init(provider: ConnectorProviderID, connectors: ConnectorStore) {
-        self.provider = provider
-        self.connectors = connectors
-        _connection = State(initialValue: connectors.connection(for: provider))
-    }
-
-    var body: some View {
-        ConnectorProviderRow(provider: provider, connection: connection)
-            .onReceive(connectors.$connections
-                .map { $0.first { $0.provider == provider } }
-                .removeDuplicates()
-            ) { connection = $0 }
     }
 }
 

@@ -23,8 +23,8 @@ struct IOSFlowRecentRecordsQuery: View {
 
     let onUpdate: (IOSFlowRecentRecords) -> Void
 
-    init(onUpdate: @escaping (IOSFlowRecentRecords) -> Void) {
-        let cutoff = Calendar.current.date(byAdding: .day, value: -16, to: .now) ?? .distantPast
+    init(date: Date, calendar: Calendar, onUpdate: @escaping (IOSFlowRecentRecords) -> Void) {
+        let cutoff = calendar.date(byAdding: .day, value: -16, to: date) ?? .distantPast
         _sessions = Query(
             filter: #Predicate<FlowSession> { $0.startedAt >= cutoff },
             sort: \FlowSession.updatedAt,
