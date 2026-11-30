@@ -46,13 +46,12 @@ Area -> Task -> Flow session -> focused time -> progress -> statistics
 
 ## Connectors
 
-Available on Mac, iPhone, and iPad:
+Version 1.5.1 supports two task importers on Mac, iPhone and iPad.
 
 - **Apple Reminders** — import unfinished tasks from selected lists.
 - **Todoist** — import unfinished tasks from selected projects.
-- **Toggl Track** — send completed focus time to mapped Toggl projects from the device that recorded it.
 
-For Reminders and Todoist, completing and reopening checkbox tasks syncs both ways. Todoist and Toggl credentials are stored in the device's Keychain.
+For Reminders and Todoist, completing and reopening checkbox tasks syncs both ways. Todoist credentials are stored in the device’s Keychain.
 
 See the [connector guide](docs/CONNECTORS.md) for setup and limitations.
 

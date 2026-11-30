@@ -18,14 +18,6 @@ struct FlowStreamView: View {
     let breakInteraction: FlowBreakInteraction?
     let isRenderingEnabled: Bool
 
-    @Environment(\.controlActiveState) private var controlActiveState
-    @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var windowIsActive: Bool {
-        controlActiveState == .key && scenePhase == .active
-    }
-
     var body: some View {
         FlowRetainedRibbonSurface(
             blocks: blocks,
@@ -37,11 +29,9 @@ struct FlowStreamView: View {
             mode: mode,
             breakStyle: breakStyle,
             breakInteraction: breakInteraction,
-            isRenderingEnabled: isRenderingEnabled && windowIsActive
+            isRenderingEnabled: isRenderingEnabled
         )
         .equatable()
-        .blur(radius: windowIsActive ? 0 : 8)
         .clipped()
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: windowIsActive)
     }
 }

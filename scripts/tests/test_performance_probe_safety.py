@@ -16,7 +16,7 @@ class ProbeLaunchSafetyTests(unittest.TestCase):
                                '--machine', 'fixture', '--seconds', '1', '--warmup', '0',
                                '--output', str(output)], capture_output=True, text=True, timeout=10)
 
-    def test_stale_manifest_cannot_launch_and_safe_launch_requires_keychain_bypass(self):
+    def test_stale_manifest_cannot_launch_and_safe_launch_requires_isolated_mode(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             executable = root / 'probe'
@@ -29,7 +29,7 @@ class ProbeLaunchSafetyTests(unittest.TestCase):
             manifest_path.write_text(json.dumps(manifest))
             self.assertNotEqual(self.invoke(executable, root / 'run.json').returncode, 0)
             self.assertFalse(executable.with_suffix('.args').exists())
-            manifest['keychain_bypass_required'] = True
+            manifest['uitesting_required'] = True
             manifest_path.write_text(json.dumps(manifest))
             # This fake child deliberately supplies no READY marker or metrics.
             result = self.invoke(executable, root / 'run.json')

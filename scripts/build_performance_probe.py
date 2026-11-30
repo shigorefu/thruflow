@@ -54,7 +54,7 @@ def main():
         args.output.unlink(missing_ok=True)
         raise RuntimeError('Source changed during probe compilation; binary discarded')
     manifest = dict(kind='supplemental-headless-flow-probe', optimization='-O -whole-module-optimization',
-                    keychain_bypass_required=True,
+                    uitesting_required=True,
                     target='arm64-apple-macos14.0', source_sha256=hashes,
                     probe_sha256=hashlib.sha256(Path(__file__).with_name('performance_flow_probe.swift').read_bytes()).hexdigest(),
                     swift_version=subprocess.check_output(['xcrun', 'swiftc', '--version'], text=True).strip(),

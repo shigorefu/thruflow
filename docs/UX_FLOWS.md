@@ -100,8 +100,12 @@ not count toward this threshold.
 
 Focus does not automatically stop or start rest. Five-minute adjustments preserve
 elapsed time and at least one remaining minute. The rest ring is neutral and
-drains; the focus ring fills. Stream motion pauses when inactive and respects
-Reduce Motion; rendering never controls timer or persistence state.
+drains; the focus ring fills. On Mac, Play starts visible ribbon motion even
+before the first credited minute. A credited session below half a Block uses the
+small-stream VoiceOver description. A visible focus stream keeps moving when
+keyboard focus changes. Scrolling the stream out of view, hiding or minimizing
+the window, and Reduce Motion suspend its animation. The timer and persistence
+have their own lifetimes.
 
 ## History
 
@@ -217,13 +221,15 @@ are skipped, connecting the neighboring points. Days with other scheduled
 obligations still appear, and Focus mode continues to show actual time.
 
 Mac has a persistent calendar column; mobile uses native sheets and a vertical
-report. Widgets retain their separate compact snapshots.
+report. Reopening the same report restores its loaded cards. Scrolling to a new card requests its data.
+Returning to Tasks preserves the selected date and any valid calendar projection.
+Widgets retain their separate compact snapshots.
 
 ## Connectors and Settings
 
 Provider switches pause or resume synchronization after setup.
 After connection, mapping rows pair local Areas with provider lists/projects.
-Toggl explains Keychain access in setup and shows failures in red below its name.
+The connector list contains Apple Reminders and Todoist on Mac, iPhone and iPad.
 See [Connectors](CONNECTORS.md) for authentication and synchronization behavior.
 
 Settings owns appearance, language, calendar/day-boundary preferences, timeline

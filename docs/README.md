@@ -1,6 +1,6 @@
 # Documentation
 
-Documentation describes the 1.5.1 (17) working candidate. The latest confirmed
+Documentation describes the 1.5.1 (17) working candidate, including navigation caching on Mac and iOS and the retirement of Toggl Track. The latest confirmed
 App Store publication remains 1.4.1 on 2026-11-12. Candidate implementation,
 historical measurements and outstanding gates are distinguished in
 [Release](RELEASE.md) and [Performance](PERFORMANCE.md).

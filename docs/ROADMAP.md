@@ -29,6 +29,8 @@ See [release notes](releases/1.4.0.md) for user-facing changes and
 - Prepare Flow dashboard projections away from the UI actor.
 - Replace connector polling with coalesced work after explicit relevant actions.
 - Align the Mac Flow picker width and use the normal Production Mac Run scheme.
+- Reuse prepared Tasks calendars and Statistics cards when returning to an unchanged tab on Mac and iOS.
+- Offer Apple Reminders and Todoist as the two supported task importers. Toggl export was retired.
 
 - Modernize housekeeping with scoped persistence events, semantic deadlines and
   independent visible Statistics card projections.
@@ -53,7 +55,6 @@ verification and [Changelog](../CHANGELOG.md) for the candidate notes.
 - Webhooks and remote Live Activity delivery.
 - Writing external Task titles or dates back to providers.
 - Local recurrence generation for external Tasks.
-- Toggl history import and propagation of later history edits/deletions.
 - Additional providers and connector management on Watch.
 - Any new pricing or optional paid services.
 

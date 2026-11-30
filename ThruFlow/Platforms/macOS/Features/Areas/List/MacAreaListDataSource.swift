@@ -1,21 +1,50 @@
 #if os(macOS)
 import SwiftData
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct MacAreaListData {
     let areas: [Area]
     let projectsByArea: [UUID?: [Project]]
+    let activeBoard: MacAreaBoardSnapshot
+    let archivedBoard: MacAreaBoardSnapshot
+
+    init(areas: [Area], projects: [Project], order: [AreaType]) {
+        self.areas = areas
+        projectsByArea = Dictionary(grouping: projects, by: { $0.area?.id })
+        let visible = areas.filter { !DefaultAreas.isTaskInbox($0) }
+        activeBoard = MacAreaBoardSnapshot(areas: visible.filter { !$0.isArchived }, order: order)
+        archivedBoard = MacAreaBoardSnapshot(areas: visible.filter(\.isArchived), order: order)
+    }
+}
+
+struct MacAreaBoardSnapshot {
+    let areas: [Area]
+    let groups: [AreaGroup]
+
+    init(areas: [Area], order: [AreaType]) {
+        self.areas = areas.sorted { lhs, rhs in
+            if lhs.sortIndex != rhs.sortIndex { return lhs.sortIndex < rhs.sortIndex }
+            if lhs.type != rhs.type {
+                return (order.firstIndex(of: lhs.type) ?? order.count)
+                    < (order.firstIndex(of: rhs.type) ?? order.count)
+            }
+            return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
+        }
+        let byType = Dictionary(grouping: self.areas, by: \.type)
+        groups = order.map { AreaGroup(type: $0, areas: byType[$0] ?? []) }
+    }
 }
 
 struct MacAreaListDataSource: View {
     @Query(sort: \Area.sortIndex) private var areas: [Area]
     @Query(sort: \Project.createdAt) private var projects: [Project]
 
+    let order: [AreaType]
     let onUpdate: (Result<MacAreaListData, Error>) -> Void
 
     var body: some View {
         let revision = Revision(
+            order: order,
             areas: areas.map { RecordVersion(id: $0.id, updatedAt: $0.updatedAt) },
             projects: projects.map { RecordVersion(id: $0.id, updatedAt: $0.updatedAt) },
             failed: loadError != nil
@@ -27,7 +56,8 @@ struct MacAreaListDataSource: View {
                 } else {
                     onUpdate(.success(MacAreaListData(
                         areas: areas,
-                        projectsByArea: Dictionary(grouping: projects, by: { $0.area?.id })
+                        projects: projects,
+                        order: order
                     )))
                 }
             }
@@ -41,6 +71,7 @@ struct MacAreaListDataSource: View {
     }
 
     private struct Revision: Equatable {
+        let order: [AreaType]
         let areas: [RecordVersion]
         let projects: [RecordVersion]
         let failed: Bool

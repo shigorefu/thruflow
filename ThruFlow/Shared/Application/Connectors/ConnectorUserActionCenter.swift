@@ -7,7 +7,6 @@ import SwiftData
 enum ConnectorUserActionCenter {
     enum Action: Sendable {
         case taskCompletion([UUID])
-        case flowHistory([UUID])
     }
     struct Request {
         let action: Action
@@ -18,11 +17,6 @@ enum ConnectorUserActionCenter {
     static func taskCompletionCommitted(todoIDs: [UUID], modelContext: ModelContext) {
         guard !todoIDs.isEmpty else { return }
         post(.taskCompletion(todoIDs), modelContext: modelContext)
-    }
-
-    static func flowHistoryCommitted(sessionIDs: [UUID], modelContext: ModelContext) {
-        guard !sessionIDs.isEmpty else { return }
-        post(.flowHistory(sessionIDs), modelContext: modelContext)
     }
 
     private static func post(_ action: Action, modelContext: ModelContext) {

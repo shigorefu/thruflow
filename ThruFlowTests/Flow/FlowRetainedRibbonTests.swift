@@ -1,11 +1,60 @@
 #if os(macOS)
 import AppKit
 import QuartzCore
+import SwiftUI
 import Testing
 @testable import ThruFlow
 
 @Suite(.serialized) @MainActor
 struct FlowRetainedRibbonTests {
+    @Test func accessibilityReflectsCreditedFocusBeforeTheFirstHalfBlock() {
+        let empty = FlowRetainedRibbonSurface.accessibilityValue(progress: 0, flowCount: 0, breakStyle: .none)
+        let credited = FlowRetainedRibbonSurface.accessibilityValue(progress: 0, flowCount: 1, breakStyle: .none)
+        let rest = FlowRetainedRibbonSurface.accessibilityValue(progress: 0, flowCount: 1, breakStyle: .regular)
+        #expect(empty == String(localized: "まだFlowはありません"))
+        #expect(credited == String(localized: "小さなフロー"))
+        #expect(rest == String(localized: "休憩"))
+    }
+
+    @Test func mountedStreamUpdatesItsSpokenValueAtZeroBlocks() async throws {
+        func stream(flowCount: Int, style: FlowStreamBreakStyle) -> FlowStreamView {
+            FlowStreamView(blocks: 0, flowCount: flowCount, palette: [], paletteWeights: [],
+                           dailySeed: 1, isActive: true, mode: .sprint, breakStyle: style,
+                           breakInteraction: nil, isRenderingEnabled: false)
+        }
+        func nativeRibbon(in view: NSView) -> FlowRetainedRibbonView? {
+            if let ribbon = view as? FlowRetainedRibbonView { return ribbon }
+            return view.subviews.lazy.compactMap { nativeRibbon(in: $0) }.first
+        }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 160),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: stream(flowCount: 0, style: .none))
+        window.contentView = host
+        window.orderFront(nil)
+        defer { window.close() }
+        let cases: [(Int, FlowStreamBreakStyle, String)] = [
+            (0, .none, String(localized: "まだFlowはありません")),
+            (1, .none, String(localized: "小さなフロー")),
+            (1, .regular, String(localized: "休憩")),
+            (1, .long, String(localized: "長休憩"))
+        ]
+        for (count, style, expected) in cases {
+            host.rootView = stream(flowCount: count, style: style)
+            host.layoutSubtreeIfNeeded()
+            for _ in 0..<20 where nativeRibbon(in: host)?.accessibilityValueDescription() != expected {
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            let ribbon = try #require(nativeRibbon(in: host))
+            #expect(ribbon.isAccessibilityElement())
+            #expect(ribbon.accessibilityRole() == .image)
+            #expect(ribbon.accessibilityIdentifier() == "flow.stream")
+            #expect(ribbon.accessibilityLabel() == String(localized: "今日のFlow"))
+            #expect(ribbon.accessibilityValue() as? String == expected)
+            #expect(ribbon.accessibilityValueDescription() == expected)
+        }
+    }
+
     @Test func repeatedInputKeepsExistingAnimationPhase() throws {
         let value = input()
         let (view, _, ribbons) = try fixture(value)
@@ -95,7 +144,7 @@ struct FlowRetainedRibbonTests {
 
     @Test func pausingClearsFiniteTransitionsAndRetainsContinuousLoops() throws {
         let (view, motion, ribbons) = try fixture(input())
-        view.update(input(color: "#30D5C8"))
+        view.update(input(blocks: 3.5, color: "#30D5C8"))
         #expect(ribbons[0].animation(forKey: "palette") != nil)
         #expect(try firstStroke(ribbons[0]).animation(forKey: "geometry") != nil)
         view.update(input(paused: true, color: "#30D5C8"))
@@ -109,6 +158,62 @@ struct FlowRetainedRibbonTests {
                 #expect(stroke.animation(forKey: "thickness") == nil)
             }
         }
+    }
+
+    @Test func mixedColorsShiftAlongExistingRibbonsAndASingleColorStaysStable() throws {
+        let (view, motion, ribbons) = try fixture(emptyDayInput())
+        let colors = try #require(ribbons[0].animation(forKey: "colorCycle") as? CAKeyframeAnimation)
+        let frames = try #require(colors.values as? [[CGColor]])
+        try #require(frames.count > 4)
+        #expect(frames[0] == frames[frames.count - 1])
+        #expect(frames[0][5] != frames[4][5])
+        #expect(colors.repeatCount.isInfinite)
+        #expect(motion.speed == 0)
+        #expect(ribbons[0].mask?.shouldRasterize == true)
+        view.update(input(blocks: 0, color: "#E58C43", active: true))
+        #expect(ribbons.allSatisfy { $0.animation(forKey: "colorCycle") == nil })
+        #expect(ribbons.allSatisfy { $0.shouldRasterize })
+    }
+
+    @Test func firstCreditedAreaRecolorsVisibleLanesAtZeroBlocks() throws {
+        let (view, _, ribbons) = try fixture(emptyDayInput())
+        view.update(input(blocks: 0, paused: true, color: "#FF1800"))
+        let reds = try ribbons.prefix(6).map { ribbon in
+            let stop = try #require((ribbon.colors as? [CGColor])?.first)
+            return try #require(NSColor(cgColor: stop)?.usingColorSpace(.sRGB))
+        }
+        #expect(reds.allSatisfy { $0.redComponent > $0.greenComponent + 0.5 })
+        view.update(input(blocks: 0, paused: true, color: "#00D030"))
+        for ribbon in ribbons.prefix(6) {
+            let stop = try #require((ribbon.colors as? [CGColor])?.first)
+            let color = try #require(NSColor(cgColor: stop)?.usingColorSpace(.sRGB))
+            #expect(color.greenComponent > color.redComponent + 0.5)
+            #expect(ribbon.animation(forKey: "palette") == nil)
+        }
+    }
+
+    @Test func paletteEntersFromRightWithoutChangingGeometryOrRestartingMotion() throws {
+        let (view, _, ribbons) = try fixture(input(blocks: 0, color: "#FF1800", active: true))
+        let ribbon = ribbons[0]
+        let loop = try #require(ribbon.animation(forKey: "current"))
+        view.update(input(blocks: 0, color: "#00D030", active: true))
+        let transition = try #require(ribbon.animation(forKey: "palette") as? CAKeyframeAnimation)
+        let frames = try #require(transition.values as? [[CGColor]])
+        let middle = frames[frames.count / 2]
+        let leftStop = try #require(middle.first)
+        let rightStop = try #require(middle.last)
+        let left = try #require(NSColor(cgColor: leftStop)?.usingColorSpace(.sRGB))
+        let right = try #require(NSColor(cgColor: rightStop)?.usingColorSpace(.sRGB))
+        #expect(left.redComponent > left.greenComponent + 0.5)
+        #expect(right.greenComponent > right.redComponent + 0.5)
+        #expect(abs(transition.duration / Double(ribbon.speed) - FlowPaletteTransition.duration) < 0.001)
+        #expect(try firstStroke(ribbon).animation(forKey: "geometry") == nil)
+        #expect(ribbon.animation(forKey: "current")?.beginTime == loop.beginTime)
+        view.update(input(blocks: 0, color: "#00D030", active: false))
+        let continuingSweep = try #require(ribbon.animation(forKey: "palette"))
+        #expect(ribbon.speed == 1)
+        #expect(continuingSweep.beginTime == transition.beginTime)
+        #expect(continuingSweep.duration == FlowPaletteTransition.duration)
     }
 
     @Test func confirmedBreakPulseClearsWhenRestEnds() throws {
@@ -133,12 +238,14 @@ struct FlowRetainedRibbonTests {
         view.update(input(active: true))
         let active = try #require(ribbons[0].animation(forKey: "current"))
         #expect(active.preferredFrameRateRange.preferred == 60)
-        #expect(active.beginTime == initial.beginTime)
-        #expect(active.timeOffset == initial.timeOffset)
+        let elapsedBeforeChange = (active.beginTime - initial.beginTime) * Double(initial.speed) + initial.timeOffset
+        #expect(abs(active.timeOffset - elapsedBeforeChange.truncatingRemainder(dividingBy: initial.duration)) < 0.001)
+        #expect(active.speed > initial.speed)
         view.update(input(active: true, lowPower: true))
         let limited = try #require(ribbons[0].animation(forKey: "current"))
         #expect(limited.preferredFrameRateRange.preferred == 30)
-        #expect(limited.beginTime == initial.beginTime)
+        #expect(limited.beginTime == active.beginTime)
+        #expect(limited.timeOffset == active.timeOffset)
     }
 
     private func input(blocks: Double = 6.5, paused: Bool = false, color: String = "#0A84FF",

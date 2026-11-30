@@ -17,7 +17,7 @@ struct StatisticsView: View {
     @Environment(\.modelContext) private var modelContext
 
     let areas: [Area]
-    @Binding private var cache: StatisticsPresentationCache
+    private let cache: StatisticsPresentationCache
     @Binding private var filter: StatisticsPeriodFilter
     let onSelectHistoryDate: (Date) -> Void
     private let isVisible: Bool
@@ -29,17 +29,13 @@ struct StatisticsView: View {
     @State private var customEndDraft = Date.now
     @State private var isCustomRangePresented = false
     @State private var isSearchPresented = false
-    @State private var distributionDimension: StatisticsDistributionDimension = .task
-    @State private var trendMode: StatisticsQualityMode = .flow
-    @State private var dotsMode: StatisticsMode = .flow
+    @State private var chartOptions = MacStatisticsChartOptions()
     @State private var searchDeadline: ContinuousClock.Instant?
-    @State private var failedRequest: StatisticsPeriodRefreshID?
-    @State private var partialReport: StatisticsPartialPresentation?
-    @State private var persistenceRevision = 0
+    @State private var failedRequest: StatisticsReportKey?
     @State private var wallClockRevision = Date.now
     @State private var requestedCards: Set<StatisticsCardKind> = [.summary]
     @State private var cardRequest: StatisticsCardRequest?
-    @State private var cardRequestID: StatisticsPeriodRefreshID?
+    @State private var cardRequestID: StatisticsReportKey?
     @State private var isExportPresented = false
     @State private var exportContent: StatisticsCSVContent = .all
     @State private var exportStartDate = Date.now
@@ -52,7 +48,7 @@ struct StatisticsView: View {
 
     init(
         areas: [Area],
-        cache: Binding<StatisticsPresentationCache>,
+        cache: StatisticsPresentationCache,
         selection: Binding<StatisticsPeriodFilter>,
         isVisible: Bool = true,
         isWindowVisible: Bool = true,
@@ -61,7 +57,7 @@ struct StatisticsView: View {
         self.areas = areas
         self.isVisible = isVisible
         self.isWindowVisible = isWindowVisible
-        _cache = cache
+        self.cache = cache
         _filter = selection
         self.onSelectHistoryDate = onSelectHistoryDate
     }
@@ -87,19 +83,8 @@ struct StatisticsView: View {
         StatisticsExportConfiguration(content: exportContent, filter: exportFilter)
     }
 
-    private var retainedCards: StatisticsPresentationCards? {
-        guard let partialReport, partialReport.request.filter == filter,
-              partialReport.request.calendar == calendar,
-              partialReport.request.dayBoundaryHour == dayBoundary.hour else { return nil }
-        return partialReport.cards
-    }
-
-    private static let projectionEntities: Set<String> = [
-        "FlowSession", "FlowSegment", "FlowBreak", "Todo", "Direction", "Project"
-    ]
-
     private var currentSnapshot: StatisticsPeriodSnapshot? {
-        cache.snapshot(for: filter, calendar: calendar, dayBoundary: dayBoundary)
+        cache.snapshot(for: refreshID)
     }
 
     private var periodBounds: StatisticsPeriodBounds {
@@ -132,7 +117,7 @@ struct StatisticsView: View {
     }
 
     private var today: Date {
-        dayBoundary.day(containing: wallClockRevision, calendar: calendar)
+        dayBoundary.day(containing: .now, calendar: calendar)
     }
 
     var body: some View {
@@ -147,23 +132,12 @@ struct StatisticsView: View {
                     statisticsToolbar
                 }
             }
-            .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).receive(on: RunLoop.main)) { notification in
-                guard presentationActive, PersistenceChangeScope.affects(notification, entities: Self.projectionEntities) else { return }
-                persistenceRevision &+= 1
-            }
-            .onReceive(NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange).receive(on: RunLoop.main)) { _ in
-                guard presentationActive else { return }
-                persistenceRevision &+= 1
-            }
             .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)
                 .merge(with: NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange))) { _ in
                 wallClockRevision = .now
-                persistenceRevision &+= 1
             }
             .onChange(of: presentationActive) { _, active in
-                guard active else { return }
-                wallClockRevision = .now
-                persistenceRevision &+= 1
+                if active { wallClockRevision = .now }
             }
             .task(id: StatisticsDayScheduleID(calendar: calendar, boundary: dayBoundary.hour, revision: wallClockRevision, active: presentationActive)) {
                 guard presentationActive else { return }
@@ -172,7 +146,6 @@ struct StatisticsView: View {
                     try await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow)))
                     guard !Task.isCancelled else { return }
                     wallClockRevision = .now
-                    persistenceRevision &+= 1
                 } catch { }
             }
             .task(id: presentationActive ? StatisticsCardsRefreshID(data: request, cards: requestedCards) : nil) {
@@ -193,11 +166,9 @@ struct StatisticsView: View {
             }
     }
 
-    private func workspace(request: StatisticsPeriodRefreshID) -> some View {
+    private func workspace(request: StatisticsReportKey) -> some View {
         let snapshot = currentSnapshot
-        let cards = retainedCards
-            ?? snapshot.map { StatisticsPresentationCards(snapshot: $0) }
-            ?? StatisticsPresentationCards()
+        let cards = cache.cards(for: request) ?? StatisticsPresentationCards()
         let presentationID = StatisticsCardPresentationID(
             filter: filter,
             calendar: calendar,
@@ -238,9 +209,7 @@ struct StatisticsView: View {
                                 usesCustomRange: usesCustomRange,
                                 usesCompactCustomGrid: usesCustomRange && displayedDayCount > 7,
                                 marksOutsideMonth: filter.period == .month && !usesCustomRange,
-                                distributionDimension: $distributionDimension,
-                                trendMode: $trendMode,
-                                dotsMode: $dotsMode,
+                                chartOptions: chartOptions,
                                 onSelectHistoryDate: onSelectHistoryDate,
                                 onRequestCards: { kinds, exposed in
                                     if exposed { requestedCards.formUnion(kinds) }
@@ -526,19 +495,18 @@ struct StatisticsView: View {
         return "\(prefix)-\(formatter.string(from: projection.bounds.currentStart)).csv"
     }
 
-    private var refreshID: StatisticsPeriodRefreshID {
-        StatisticsPeriodRefreshID(
+    private var refreshID: StatisticsReportKey {
+        StatisticsReportKey(
             filter: filter,
-            areaCount: areas.count,
-            latestAreaUpdate: areas.map(\.updatedAt).max(),
-            persistenceRevision: persistenceRevision,
             calendar: calendar,
-            dayBoundaryHour: dayBoundary.hour
+            dayBoundary: dayBoundary,
+            logicalDay: today,
+            persistenceRevision: cache.persistenceRevision
         )
     }
 
     @MainActor
-    private func refreshStatisticsWhileVisible(_ request: StatisticsPeriodRefreshID) async {
+    private func refreshStatisticsWhileVisible(_ request: StatisticsReportKey) async {
         if let searchDeadline, searchDeadline > ContinuousClock.now {
             do {
                 try await Task.sleep(until: searchDeadline, clock: .continuous)
@@ -546,45 +514,36 @@ struct StatisticsView: View {
                 return
             }
         }
-        guard !Task.isCancelled, request == refreshID else { return }
-
-        guard !requestedCards.isEmpty else { return }
-        await refreshStatisticsCache(request)
+        guard presentationActive, !Task.isCancelled, request == refreshID else { return }
+        let missingCards = cache.missing(requestedCards, for: request)
+        guard !missingCards.isEmpty else { return }
+        await refreshStatisticsCache(request, missingCards: missingCards)
     }
 
     @MainActor
-    private func refreshStatisticsCache(_ request: StatisticsPeriodRefreshID) async {
-        let requestedBoundary = AppDayBoundary(hour: request.dayBoundaryHour)
+    private func refreshStatisticsCache(
+        _ request: StatisticsReportKey,
+        missingCards: Set<StatisticsCardKind>
+    ) async {
         do {
             if cardRequestID != request || cardRequest == nil {
                 await cardRequest?.cancel()
-                guard !Task.isCancelled, request == refreshID else { return }
+                guard presentationActive, !Task.isCancelled, request == refreshID else { return }
                 cardRequest = StatisticsCardRequest(
                     modelContainer: modelContext.container, filter: request.filter,
-                    calendar: request.calendar, dayBoundary: requestedBoundary
+                    calendar: request.calendar, dayBoundary: dayBoundary,
+                    preparedCards: cache.cards(for: request) ?? StatisticsPresentationCards()
                 )
                 cardRequestID = request
             }
             guard let cardRequest else { return }
-            let updates = cardRequest.updates(requestedCards: requestedCards)
-            for try await update in updates {
-                guard !Task.isCancelled, request == refreshID else { return }
-                switch update {
-                case .report(let projection):
-                    cache.store(projection, calendar: request.calendar, dayBoundary: requestedBoundary)
-                    partialReport = nil
-                    failedRequest = nil
-                default:
-                    var cards = partialReport?.request == request
-                        ? partialReport?.cards ?? StatisticsPresentationCards()
-                        : retainedCards ?? currentSnapshot.map { StatisticsPresentationCards(snapshot: $0) } ?? StatisticsPresentationCards()
-                    cards.apply(update)
-                    partialReport = StatisticsPartialPresentation(request: request, cards: cards)
-                    failedRequest = nil
-                }
+            for try await update in cardRequest.updates(requestedCards: missingCards) {
+                guard presentationActive, !Task.isCancelled, request == refreshID else { return }
+                cache.apply(update, for: request)
+                failedRequest = nil
             }
         } catch {
-            guard !Task.isCancelled, !(error is CancellationError), request == refreshID else { return }
+            guard presentationActive, !Task.isCancelled, !(error is CancellationError), request == refreshID else { return }
             failedRequest = request
             PersistenceIssueCenter.shared.log(error, operation: .dataLoad)
         }
@@ -758,22 +717,8 @@ private struct StatisticsDayScheduleID: Equatable {
 }
 
 private struct StatisticsCardsRefreshID: Equatable {
-    let data: StatisticsPeriodRefreshID
+    let data: StatisticsReportKey
     let cards: Set<StatisticsCardKind>
-}
-
-private struct StatisticsPartialPresentation {
-    let request: StatisticsPeriodRefreshID
-    let cards: StatisticsPresentationCards
-}
-
-private struct StatisticsPeriodRefreshID: Hashable {
-    let filter: StatisticsPeriodFilter
-    let areaCount: Int
-    let latestAreaUpdate: Date?
-    let persistenceRevision: Int
-    let calendar: Calendar
-    let dayBoundaryHour: Int
 }
 
 #Preview {
@@ -788,7 +733,7 @@ private struct StatisticsPreviewHost: View {
         NavigationStack {
             StatisticsView(
                 areas: [],
-                cache: $cache,
+                cache: cache,
                 selection: $selection
             )
         }

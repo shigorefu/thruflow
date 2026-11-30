@@ -18,8 +18,9 @@ struct FlowRetainedRibbonSurface: View, Equatable {
     let isRenderingEnabled: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.locale) private var locale
     @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    @State private var paletteTransition = FlowPaletteTransition()
 
     init(blocks: Double, flowCount: Int, palette: [String], paletteWeights: [Double], dailySeed: UInt64,
          isActive: Bool, mode: FlowMode, breakStyle: FlowStreamBreakStyle,
@@ -40,33 +41,55 @@ struct FlowRetainedRibbonSurface: View, Equatable {
 
     var body: some View {
         let state = FlowVisualState(blocks: blocks, flowCount: flowCount, isActive: isActive, mode: mode)
+        let paused = reduceMotion || !isRenderingEnabled || ProcessInfo.processInfo.arguments.contains("--uitesting")
+        let request = PaletteRequest(
+            colors: FlowStreamPaletteLayout.ribbonColorHexes(
+                palette: palette, weights: paletteWeights, ribbonCount: FlowVisualState.ribbonCount
+            ),
+            animated: !paused
+        )
         FlowRetainedRibbonHost(input: FlowRetainedRibbonInput(
             state: state, seed: dailySeed,
-            colors: FlowStreamPaletteLayout.ribbonColorHexes(palette: palette, weights: paletteWeights, ribbonCount: 7),
+            colors: !paused && !paletteTransition.target.isEmpty ? paletteTransition.target : request.colors,
             dark: colorScheme == .dark, active: isActive, breakStyle: breakStyle,
             interaction: breakInteraction, halfBlocks: Int(floor(max(0, blocks) * 2)),
-            paused: reduceMotion || scenePhase != .active || !isRenderingEnabled || ProcessInfo.processInfo.arguments.contains("--uitesting"),
+            paused: paused,
             lowPower: lowPower
-        ))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(localized: "今日のFlow"))
-        .accessibilityValue(accessibilityValue(state))
+        ), label: String(localized: "今日のFlow", locale: locale),
+           value: Self.accessibilityValue(progress: state.progress, flowCount: flowCount,
+                                         breakStyle: breakStyle, locale: locale))
+        .task(id: request) {
+            paletteTransition.receive(request.colors, at: .now, animated: request.animated)
+            while let start = paletteTransition.startedAt {
+                let remaining = FlowPaletteTransition.duration - Date.now.timeIntervalSince(start)
+                do { try await Task.sleep(for: .seconds(max(0, remaining))) }
+                catch { return }
+                guard !Task.isCancelled else { return }
+                paletteTransition.advance(at: .now)
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
             lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         }
     }
 
-    private func accessibilityValue(_ state: FlowVisualState) -> String {
+    private struct PaletteRequest: Equatable {
+        let colors: [String]
+        let animated: Bool
+    }
+
+    static func accessibilityValue(progress: Double, flowCount: Int, breakStyle: FlowStreamBreakStyle,
+                                   locale: Locale = .current) -> String {
         switch breakStyle {
-        case .regular: return String(localized: "休憩")
-        case .long: return String(localized: "長休憩")
+        case .regular: return String(localized: "休憩", locale: locale)
+        case .long: return String(localized: "長休憩", locale: locale)
         case .none: break
         }
-        switch state.progress {
-        case ..<0.01: return String(localized: "まだFlowはありません")
-        case ..<0.34: return String(localized: "小さなフロー")
-        case ..<0.84: return String(localized: "育っているフロー")
-        default: return String(localized: "満ちているフロー")
+        switch progress {
+        case ..<0.01 where flowCount == 0: return String(localized: "まだFlowはありません", locale: locale)
+        case ..<0.34: return String(localized: "小さなフロー", locale: locale)
+        case ..<0.84: return String(localized: "育っているフロー", locale: locale)
+        default: return String(localized: "満ちているフロー", locale: locale)
         }
     }
 }
@@ -83,21 +106,37 @@ struct FlowRetainedRibbonInput: Equatable {
     let paused: Bool
     let lowPower: Bool
     var rate: Float { active && !lowPower ? 60 : 30 }
+    var driftSpeed: Float {
+        switch breakStyle {
+        case .long: 0.30
+        case .regular: 0.44
+        case .none: active ? Float(state.speed) : Float(0.28 + state.progress * 0.22)
+        }
+    }
 }
 
 private struct FlowRetainedRibbonHost: NSViewRepresentable {
     let input: FlowRetainedRibbonInput
+    let label: String
+    let value: String
+
     func makeNSView(context: Context) -> FlowRetainedRibbonView {
         let view = FlowRetainedRibbonView()
-        view.update(input)
+        updateNSView(view, context: context)
         return view
     }
-    func updateNSView(_ view: FlowRetainedRibbonView, context: Context) { view.update(input) }
+
+    func updateNSView(_ view: FlowRetainedRibbonView, context: Context) {
+        view.updateAccessibility(label: label, value: value)
+        view.update(input)
+    }
+
     static func dismantleNSView(_ view: FlowRetainedRibbonView, coordinator: ()) { view.stop() }
 }
 
 final class FlowRetainedRibbonView: NSView {
     private let motion = CALayer()
+    private let colorClock = FlowAnimationClock()
     private var ribbons: [CAGradientLayer] = []
     private var masks: [[CAShapeLayer]] = []
     private var input: FlowRetainedRibbonInput?
@@ -111,16 +150,19 @@ final class FlowRetainedRibbonView: NSView {
         wantsLayer = true
         layer?.masksToBounds = true
         layer?.addSublayer(motion)
-        setAccessibilityElement(false)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityIdentifier("flow.stream")
         for _ in 0..<7 {
             let ribbon = CAGradientLayer()
             let mask = CALayer()
             let strokes = Self.softMaskStrokes()
             strokes.forEach { mask.addSublayer($0) }
+            mask.shouldRasterize = true
             ribbon.mask = mask
             ribbon.startPoint = CGPoint(x: 0, y: 0.5)
             ribbon.endPoint = CGPoint(x: 1, y: 0.5)
-            ribbon.locations = [0, 0.18, 0.5, 0.82, 1]
+            ribbon.locations = FlowRibbonPalette.positions.map { NSNumber(value: Double($0)) }
             ribbon.shouldRasterize = true
             motion.addSublayer(ribbon)
             ribbons.append(ribbon)
@@ -128,6 +170,17 @@ final class FlowRetainedRibbonView: NSView {
         }
     }
     required init?(coder: NSCoder) { nil }
+
+    func updateAccessibility(label: String, value: String) {
+        if accessibilityLabel() != label { setAccessibilityLabel(label) }
+        guard accessibilityValueDescription() != value else { return }
+        let hadValue = accessibilityValue() != nil
+        setAccessibilityValue(value)
+        setAccessibilityValueDescription(value)
+        if hadValue && window != nil {
+            NSAccessibility.post(element: self, notification: .valueChanged)
+        }
+    }
 
     override func layout() {
         super.layout()
@@ -152,19 +205,22 @@ final class FlowRetainedRibbonView: NSView {
     func update(_ next: FlowRetainedRibbonInput) {
         let previous = input
         guard previous != next else { return }
+        let time = motion.convertTime(CACurrentMediaTime(), from: nil)
+        _ = colorClock.phase(at: time, speed: previous?.state.speed ?? next.state.speed, isPaused: false)
         input = next
-        let geometryChanged = previous?.seed != next.seed || previous?.state != next.state || previous?.colors != next.colors || previous?.dark != next.dark || previous?.breakStyle != next.breakStyle
-        if geometryChanged { renderGeometry(animated: previous != nil && !next.paused) }
+        let reshapes = previous?.seed != next.seed || previous?.state != next.state || previous?.breakStyle != next.breakStyle
         if previous?.rate != next.rate { installMotionIfNeeded(refreshRate: true) }
         else { installMotionIfNeeded(refreshRate: false) }
-        let visible = window?.isVisible != false && window?.isMiniaturized != true && (window?.occlusionState.contains(.visible) ?? true)
-        let pause = next.paused || !visible
+        // The dashboard observes the host window and viewport continuously.
+        let pause = next.paused
         let now = CACurrentMediaTime()
         setSpeed(pause ? 0 : 1, on: motion, at: now)
         frozen = pause
         if pause { removeFiniteTransitions() }
-        let desired: Float = next.breakStyle == .long ? 0.30 : next.breakStyle == .regular ? 0.44 : next.active ? Float(0.95 + next.state.progress * 0.8) : Float(0.28 + next.state.progress * 0.22)
-        for ribbon in ribbons { setSpeed(desired, on: ribbon, at: now) }
+        if reshapes || previous?.colors != next.colors || previous?.dark != next.dark {
+            renderGeometry(animated: previous != nil && !pause, reshapes: reshapes,
+                           sweepsPalette: previous?.colors != next.colors)
+        }
         if let previous, next.halfBlocks > previous.halfBlocks { impulseAt = .now }
         syncTransient(now: .now)
     }
@@ -194,10 +250,13 @@ final class FlowRetainedRibbonView: NSView {
         }
     }
 
-    private func renderGeometry(animated: Bool) {
+    private func renderGeometry(animated: Bool, reshapes: Bool = true, sweepsPalette: Bool = false) {
         guard let input, bounds.width > 0, bounds.height > 0 else { return }
         let size = bounds.size
         let appearance = DailyFlowAppearance(seed: input.seed)
+        let palette = FlowRibbonPalette(hexes: input.colors, appearance: appearance)
+        let time = motion.convertTime(CACurrentMediaTime(), from: nil)
+        let phase = colorClock.phase(at: time, speed: input.state.speed, isPaused: false)
         let reveal = input.state.identityReveal
         let background = input.dark ? NSColor(red: 0.030 - 0.004 * reveal, green: 0.043 - 0.005 * reveal, blue: 0.078 - 0.008 * reveal, alpha: 1) : NSColor(red: 0.91 + 0.015 * reveal, green: 0.93 + 0.01 * reveal, blue: 0.96 + 0.005 * reveal, alpha: 1)
         CATransaction.begin()
@@ -215,12 +274,53 @@ final class FlowRetainedRibbonView: NSView {
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         for index in 0..<7 {
             let ribbon = ribbons[index]
-            let strokes = masks[index]
             let box = CGRect(x: -size.width * 0.20, y: -size.height * 0.28, width: size.width * 1.40, height: size.height * 1.56)
+            let colors = palette.stops(for: index, state: input.state, dark: input.dark, background: background)
+            let changed = (ribbon.colors as? [CGColor]) != colors
+            let ongoing = ribbon.animation(forKey: "palette") as? CAKeyframeAnimation
+            let previousColors = (ribbon.presentation()?.colors ?? ribbon.colors) as? [CGColor]
+            let cycle = ribbon.animation(forKey: "colorCycle") as? CAKeyframeAnimation
+            let visibleLane = index < 6 || input.state.identityReveal > 0
+            let varies = visibleLane && palette.variesWithPhase(in: index, state: input.state)
+            // A single-colour lane can cache the entire ribbon. For changing
+            // gradients only the soft mask is cached and reused by the compositor.
+            ribbon.shouldRasterize = !varies
+            let speed = Float(input.state.speed)
+            let now = ribbon.convertTime(CACurrentMediaTime(), from: nil)
+            let speedChanged = cycle.map { $0.speed != speed } ?? false
+            if varies, changed || cycle == nil || speedChanged {
+                let previousCycle = changed ? nil : (cycle?.copy() as? CAKeyframeAnimation)
+                let animation = previousCycle ?? palette.colorCycle(for: index, state: input.state, dark: input.dark, background: background)
+                animation.speed = speed
+                animation.beginTime = now
+                animation.timeOffset = phase.truncatingRemainder(dividingBy: animation.duration)
+                ribbon.add(animation, forKey: "colorCycle")
+            } else if !varies, cycle != nil {
+                ribbon.removeAnimation(forKey: "colorCycle")
+            }
+            if changed || (varies && speedChanged && ongoing != nil) {
+                ribbon.colors = colors
+                let startColors = sweepsPalette ? previousColors : ongoing?.values?.first as? [CGColor]
+                if animated, let startColors, startColors.count == colors.count {
+                    let remaining = sweepsPalette ? FlowPaletteTransition.duration
+                        : max(0, FlowPaletteTransition.duration - (now - (ongoing?.beginTime ?? now)))
+                    let target = varies ? palette.stops(for: index, state: input.state, dark: input.dark,
+                                                        background: background, phase: phase + remaining * input.state.speed) : colors
+                    let transition = FlowRibbonPalette.sweep(from: startColors, to: target)
+                    transition.beginTime = sweepsPalette ? now : ongoing?.beginTime ?? now
+                    transition.preferredFrameRateRange = CAFrameRateRange(minimum: input.rate, maximum: input.rate, preferred: input.rate)
+                    ribbon.add(transition, forKey: "palette")
+                } else {
+                    ribbon.removeAnimation(forKey: "palette")
+                }
+            }
+            guard reshapes else { continue }
+            let strokes = masks[index]
             ribbon.frame = box
             ribbon.rasterizationScale = scale
             ribbon.contentsScale = scale
             ribbon.mask?.frame = ribbon.bounds
+            ribbon.mask?.rasterizationScale = scale
             let path = ribbonPath(index: index, canvas: size, box: box, state: input.state, appearance: appearance)
             let depth = index % 3
             let legacyScale = [1.30, 0.92, 0.58][depth]
@@ -250,26 +350,6 @@ final class FlowRetainedRibbonView: NSView {
                     thickness.preferredFrameRateRange = transition.preferredFrameRateRange
                     stroke.add(thickness, forKey: "thickness")
                 }
-            }
-            let classic = ["#5266C7", "#28B9CF", "#8E69D0", "#3F8CCF"]
-            let source = NSColor(Color(hex: input.colors[index])).usingColorSpace(.sRGB) ?? .systemBlue
-            let strength = (input.dark ? [0.48, 0.62, 0.72] : [0.24, 0.33, 0.42])[depth]
-                * (1 + input.state.progress * 0.10)
-            let previousColors = ribbon.presentation()?.colors ?? ribbon.colors
-            ribbon.colors = [0.45, 0.82, 1.0, 0.85, 0.45].enumerated().map { stop, alpha in
-                let neutral = NSColor(Color(hex: classic[(index + stop) % classic.count]))
-                let mixed = neutral.blended(withFraction: reveal, of: source) ?? source
-                let lit = mixed.blended(withFraction: input.dark ? 0.08 : 0.06,
-                                       of: input.dark ? .white : background) ?? mixed
-                return lit.withAlphaComponent(strength * alpha).cgColor
-            }
-            if animated, let previousColors {
-                let transition = CABasicAnimation(keyPath: "colors")
-                transition.fromValue = previousColors; transition.toValue = ribbon.colors
-                transition.duration = 0.8
-                transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                transition.preferredFrameRateRange = CAFrameRateRange(minimum: input.rate, maximum: input.rate, preferred: input.rate)
-                ribbon.add(transition, forKey: "palette")
             }
         }
         CATransaction.commit()
@@ -339,30 +419,38 @@ final class FlowRetainedRibbonView: NSView {
     private func installMotionIfNeeded(refreshRate: Bool) {
         guard let input else { return }
         for (index, ribbon) in ribbons.enumerated() {
-            guard refreshRate || ribbon.animation(forKey: "current") == nil else { continue }
             let previous = ribbon.animation(forKey: "current")
-            let x = CAKeyframeAnimation(keyPath: "transform.translation.x")
-            x.values = [0, bounds.width * 0.025, 0, -bounds.width * 0.025, 0]
-            let y = CAKeyframeAnimation(keyPath: "transform.translation.y")
-            let amplitude = max(2, bounds.height * (0.022 + Double(index) * 0.004))
-            y.values = [0, amplitude, 0, -amplitude, 0]
-            let rotation = CAKeyframeAnimation(keyPath: "transform.rotation.z")
-            rotation.values = [0, 0.018, 0, -0.018, 0]
-            let breathing = CAKeyframeAnimation(keyPath: "transform.scale.y")
-            breathing.values = [1, 1.075, 1, 0.94, 1]
-            let group = CAAnimationGroup()
-            group.animations = [x, y, rotation, breathing]
-            group.duration = 10 + Double(index) * 1.35
-            for animation in [x, y, rotation, breathing] {
-                animation.duration = group.duration
-                animation.calculationMode = .cubic
+            guard refreshRate || previous?.speed != input.driftSpeed else { continue }
+            // Animate one transform. Each lane follows a slightly different closed
+            // orbit within its overscan; no path drawing is needed between frames.
+            let drift = bounds.width * (0.080 + CGFloat(index % 3) * 0.012)
+            let lift = bounds.height * (0.050 + CGFloat(index % 3) * 0.012)
+            let animation = CAKeyframeAnimation(keyPath: "transform")
+            animation.values = (0...12).map { step in
+                let phase = 2 * CGFloat.pi * CGFloat(step % 12) / 12
+                let x = sin(phase) * drift
+                let y = sin(phase + CGFloat(index) * 0.71) * lift
+                var transform = CATransform3DMakeTranslation(x, y, 0)
+                transform = CATransform3DRotate(transform, sin(phase) * 0.024, 0, 0, 1)
+                transform = CATransform3DScale(transform, 1, 1 + cos(phase) * 0.055, 1)
+                return NSValue(caTransform3D: transform)
             }
-            group.repeatCount = .infinity
-            group.beginTime = previous?.beginTime ?? ribbon.convertTime(CACurrentMediaTime(), from: nil)
-            group.timeOffset = previous?.timeOffset ?? Double(index) * 1.7
-            group.preferredFrameRateRange = CAFrameRateRange(minimum: input.rate, maximum: input.rate, preferred: input.rate)
-            // Replacing only the cadence preserves the ribbon's local phase.
-            ribbon.add(group, forKey: "current")
+            animation.calculationMode = .linear
+            animation.duration = 6.0 + Double(index) * 0.65
+            animation.repeatCount = .infinity
+            animation.speed = input.driftSpeed
+            let now = ribbon.convertTime(CACurrentMediaTime(), from: nil)
+            if let previous, previous.speed != animation.speed {
+                // Only drift changes speed. A colour sweep stays on the window clock.
+                let elapsed = (now - previous.beginTime) * Double(previous.speed) + previous.timeOffset
+                animation.beginTime = now
+                animation.timeOffset = elapsed.truncatingRemainder(dividingBy: animation.duration)
+            } else {
+                animation.beginTime = previous?.beginTime ?? now
+                animation.timeOffset = previous?.timeOffset ?? Double(index) * 0.9
+            }
+            animation.preferredFrameRateRange = CAFrameRateRange(minimum: input.rate, maximum: input.rate, preferred: input.rate)
+            ribbon.add(animation, forKey: "current")
         }
     }
 

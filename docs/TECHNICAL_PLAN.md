@@ -21,7 +21,8 @@ separate signed-device checks. A successful unsigned build does not verify them.
 Run `ThruFlow Demo` or `ThruFlow iOS Demo` for disposable in-memory sample data.
 The Debug-only `--demo-data` argument disables CloudKit and never seeds normal
 stores. Do not rely on fixed fixture counts; the fixture builders are the source
-of truth. For localized App Store assets, use the dedicated screenshot schemes
+of truth. The Mac demo also uses a fresh preference domain and keeps its timer
+and widget updates inside the demonstration. For localized App Store assets, use the dedicated screenshot schemes
 and instructions in [Release](RELEASE.md#localized-app-store-screenshots).
 
 Onboarding preview schemes use an isolated in-memory container. User-confirmed
@@ -149,8 +150,7 @@ synchronous MainActor reread/merge/save so local checkbox commits cannot interle
 and lose a newer UUID command. The full metadata scan and insertion-index
 preparation remain background work; duplicate repair retains its existing history
 reconciliation path and is not claimed to be entirely off the UI actor. Provider
-mapping/decoding and durable Toggl file operations follow the same ownership
-rule. UI configuration metadata and supported native authorization stay with
+mapping and decoding use the same background ownership. UI configuration metadata and supported native authorization stay with
 presentation. See [Connectors](CONNECTORS.md) for action, retry and Watch limits.
 
 
@@ -163,6 +163,7 @@ inventory, budgets and limits. Historical validation above applies to its named
 candidate and fixture, not every subsequent uncommitted change.
 
 Statistics uses native viewport-triggered card requests and immutable input reuse,
-with a separate export read. `AppRefreshSchedule` owns app-day/focused-minute
+with a separate export read. Each window keeps partial reports and full snapshots for up to four selections.
+A warm return can satisfy all visible card requests from this cache. `AppRefreshSchedule` owns app-day/focused-minute
 boundaries. Task reminder refill and remote-notification retry are owned by their
 existing application services; they remain independent of visible features.

@@ -1,3 +1,5 @@
+import Combine
+import Observation
 import SwiftData
 import SwiftUI
 
@@ -10,13 +12,10 @@ struct IOSTasksView: View {
     var isVisible = true
 
     @State private var observesRecords = false
-    @State private var records: IOSTaskCalendarRecords?
+    @Bindable var presentation: IOSTasksPresentationState
     @State private var loadFailed = false
     @State private var revealsInitialRows = false
     @State private var hasMountedComposer = false
-    @State private var selectedDate = Calendar.current.startOfDay(for: .now)
-    @State private var range = TaskCalendarRange.oneDay
-    @State private var filter = TaskCalendarFilter.all
     @State private var editorMode: IOSTaskEditorMode?
     @State private var backlogMode: IOSBacklogMode?
     @State private var pendingBacklogMode: IOSBacklogMode?
@@ -26,17 +25,29 @@ struct IOSTasksView: View {
     @State private var showsComposer = false
     @State private var composerID = UUID()
     @State private var backlogMoveError: String?
-    @State private var hasPerformedInitialMaterialization = false
-    @State private var calendarDayRevision = 0
+    @State private var wallClockRevision = Date.now
+
+    private var logicalDay: Date { dayBoundary.day(containing: wallClockRevision, calendar: calendar) }
+
+    private var logicalDayRequest: IOSTasksLogicalDayRequest {
+        IOSTasksLogicalDayRequest(isVisible: isVisible, calendar: calendar,
+                                 dayBoundaryHour: dayBoundary.hour, wallClockRevision: wallClockRevision)
+    }
 
     private var calendarBuilder: TaskCalendarBuilder { TaskCalendarBuilder(calendar: calendar) }
     private var rescheduleService: TaskRescheduleService {
         TaskRescheduleService(calendar: calendar, dayBoundary: dayBoundary)
     }
     private var searchBuilder: DatabaseSearchBuilder { DatabaseSearchBuilder(calendar: calendar) }
-    private var todos: [Todo] { records?.todos ?? [] }
-    private var areas: [Area] { records?.areas ?? [] }
-    private var projects: [Project] { records?.projects ?? [] }
+    private var todos: [Todo] { presentation.records?.todos ?? [] }
+    private var areas: [Area] { presentation.records?.areas ?? [] }
+    private var projects: [Project] { presentation.records?.projects ?? [] }
+    private var hasCurrentRecords: Bool {
+        guard let revision = presentation.records?.revision else { return false }
+        return revision.persistenceRevision == presentation.persistenceRevision
+            && revision.calendar == calendar && revision.dayBoundaryHour == dayBoundary.hour
+            && revision.logicalDay == logicalDay
+    }
 
     private var usesPersistentComposer: Bool { horizontalSizeClass == .regular }
 
@@ -50,7 +61,7 @@ struct IOSTasksView: View {
         searchBuilder.taskSections(
             query: searchText,
             todos: todos,
-            filter: filter
+            filter: presentation.filter
         )
     }
 
@@ -59,7 +70,7 @@ struct IOSTasksView: View {
     }
 
     private var visibleDates: [Date] {
-        calendarBuilder.dates(for: range, anchoredAt: selectedDate)
+        calendarBuilder.dates(for: presentation.range, anchoredAt: presentation.selectedDate)
     }
 
     private var taskSearchQuery: DatabaseSearchQuery {
@@ -67,7 +78,7 @@ struct IOSTasksView: View {
     }
 
     var body: some View {
-        content(snapshot: records?.snapshot)
+        content(snapshot: presentation.records?.snapshot)
     }
 
     private func content(snapshot: TaskCalendarSnapshot?) -> some View {
@@ -85,7 +96,7 @@ struct IOSTasksView: View {
                     )
                 } else {
                     taskContent(snapshot: snapshot)
-                        .productContentFade(on: range)
+                        .productContentFade(on: presentation.range)
                         .iosPeriodSwipeNavigation(pageID: selectedPeriodPageID) { offset in
                             navigatePeriod(by: offset)
                         }
@@ -102,12 +113,16 @@ struct IOSTasksView: View {
         }
         .background {
             if isVisible, observesRecords {
-                IOSTaskCalendarQuery(calendarDayRevision: calendarDayRevision) { result in
+                IOSTaskCalendarQuery(now: wallClockRevision,
+                                     persistenceRevision: presentation.persistenceRevision,
+                                     cachedRecords: presentation.records) { result in
                     switch result {
                     case .success(let records):
-                        if self.records == nil { revealsInitialRows = true }
-                        self.records = records
-                        loadFailed = false
+                        if presentation.records == nil { revealsInitialRows = true }
+                        if presentation.records?.revision != records.revision {
+                            presentation.records = records
+                        }
+                        if loadFailed { loadFailed = false }
                     case .failure(let error):
                         loadFailed = true
                         PersistenceIssueCenter.shared.log(error, operation: .dataLoad)
@@ -208,20 +223,25 @@ struct IOSTasksView: View {
                 revealsInitialRows = false
                 return
             }
-            if !observesRecords {
+            if !presentation.didAlignInitialSelection {
                 alignInitialSelectionWithCurrentAppDay()
+                presentation.didAlignInitialSelection = true
             }
+            wallClockRevision = .now
             await Task.yield()
             guard !Task.isCancelled else { return }
             observesRecords = true
         }
-        .task(id: requiredTodoMaterializationID) {
-            guard isVisible, records != nil else { return }
-            if !hasPerformedInitialMaterialization {
+        .task(id: isVisible ? requiredTodoMaterializationID : nil) {
+            let request = requiredTodoMaterializationID
+            guard isVisible, hasCurrentRecords, request != presentation.lastMaterializationID else { return }
+            if !presentation.hasPerformedInitialMaterialization {
                 await Task.yield()
                 guard !Task.isCancelled else { return }
-                ensureRequiredTodos(reconcilesDuplicates: true)
-                hasPerformedInitialMaterialization = true
+                if ensureRequiredTodos(reconcilesDuplicates: true) {
+                    presentation.hasPerformedInitialMaterialization = true
+                    presentation.lastMaterializationID = request
+                }
                 return
             }
             do {
@@ -230,21 +250,35 @@ struct IOSTasksView: View {
                 return
             }
             guard !Task.isCancelled else { return }
-            ensureRequiredTodos(reconcilesDuplicates: false)
+            if ensureRequiredTodos(reconcilesDuplicates: false) {
+                presentation.lastMaterializationID = request
+            }
         }
         .onChange(of: isComposerVisible, initial: true) { _, isPresented in
             if isPresented { hasMountedComposer = true }
         }
         .onChange(of: selectedPeriodPageID) { _, _ in revealsInitialRows = false }
-        .onChange(of: range) { _, _ in revealsInitialRows = false }
-        .onChange(of: filter) { _, _ in revealsInitialRows = false }
+        .onChange(of: presentation.range) { _, _ in revealsInitialRows = false }
+        .onChange(of: presentation.filter) { _, _ in revealsInitialRows = false }
         .onChange(of: isSearching) { _, _ in revealsInitialRows = false }
         .onChange(of: horizontalSizeClass) { _, _ in
             // Folding restores + without discarding the mounted draft.
             showsComposer = false
         }
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
-            calendarDayRevision += 1
+        .task(id: logicalDayRequest) {
+            guard isVisible else { return }
+            while !Task.isCancelled {
+                let deadline = AppRefreshSchedule.nextLogicalDay(after: .now, calendar: calendar, dayBoundary: dayBoundary)
+                do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) }
+                catch { return }
+                guard isVisible, !Task.isCancelled else { return }
+                wallClockRevision = .now
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)
+            .merge(with: NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange))) { _ in
+                guard isVisible else { return }
+                wallClockRevision = .now
         }
     }
 
@@ -254,7 +288,7 @@ struct IOSTasksView: View {
             suggestionTodos: todos,
             autofocusOnAppear: !usesPersistentComposer,
             isPresented: isComposerVisible,
-            allowsSubmission: records != nil,
+            allowsSubmission: presentation.records != nil,
             onClose: composerCloseAction
         )
     }
@@ -295,23 +329,23 @@ struct IOSTasksView: View {
 
     private func navigatePeriod(by offset: Int) {
         let date = calendarBuilder.advancedDate(
-            from: selectedDate,
-            range: range,
+            from: presentation.selectedDate,
+            range: presentation.range,
             area: offset
         )
-        selectedDate = calendar.startOfDay(for: date)
+        presentation.selectedDate = calendar.startOfDay(for: date)
     }
 
     private var selectedPeriodPageID: Date {
-        switch range {
+        switch presentation.range {
         case .oneDay:
-            calendar.startOfDay(for: selectedDate)
+            calendar.startOfDay(for: presentation.selectedDate)
         case .sevenDays:
-            calendar.dateInterval(of: .weekOfYear, for: selectedDate)?.start
-                ?? calendar.startOfDay(for: selectedDate)
+            calendar.dateInterval(of: .weekOfYear, for: presentation.selectedDate)?.start
+                ?? calendar.startOfDay(for: presentation.selectedDate)
         case .month:
-            calendar.dateInterval(of: .month, for: selectedDate)?.start
-                ?? calendar.startOfDay(for: selectedDate)
+            calendar.dateInterval(of: .month, for: presentation.selectedDate)?.start
+                ?? calendar.startOfDay(for: presentation.selectedDate)
         }
     }
 
@@ -377,25 +411,25 @@ struct IOSTasksView: View {
         VStack(spacing: 10) {
             HStack(spacing: 10) {
                 Menu {
-                    Picker(String(localized: "フィルター"), selection: $filter) {
+                    Picker(String(localized: "フィルター"), selection: $presentation.filter) {
                         ForEach(TaskCalendarFilter.allCases) { value in
                             Text(value.displayName).tag(value)
                         }
                     }
                 } label: {
                     Image(
-                        systemName: filter == .all
+                        systemName: presentation.filter == .all
                             ? "line.3.horizontal.decrease"
                             : "line.3.horizontal.decrease.circle.fill"
                     )
                     .frame(width: 30, height: 30)
                 }
                 .accessibilityLabel(String(localized: "フィルター"))
-                .accessibilityValue(filter.displayName)
+                .accessibilityValue(presentation.filter.displayName)
 
                 Spacer(minLength: 0)
 
-                Picker(String(localized: "表示範囲"), selection: $range) {
+                Picker(String(localized: "表示範囲"), selection: $presentation.range) {
                     ForEach(TaskCalendarRange.allCases) { value in
                         Text(value.displayName).tag(value)
                     }
@@ -406,23 +440,23 @@ struct IOSTasksView: View {
                 Spacer(minLength: 0)
 
                 Button(String(localized: "今日")) {
-                    selectedDate = dayBoundary.day(containing: .now, calendar: calendar)
+                    presentation.selectedDate = dayBoundary.day(containing: .now, calendar: calendar)
                 }
                 .buttonStyle(.borderedProminent)
             }
 
-            if range == .oneDay {
+            if presentation.range == .oneDay {
                 IOSWeekDateStrip(
-                    selectedDate: $selectedDate,
+                    selectedDate: $presentation.selectedDate,
                     snapshot: snapshot,
-                    filter: filter,
+                    filter: presentation.filter,
                     searchQuery: taskSearchQuery
                 )
-            } else if range == .sevenDays {
+            } else if presentation.range == .sevenDays {
                 IOSWeekCardStrip(
-                    selectedDate: $selectedDate,
+                    selectedDate: $presentation.selectedDate,
                     snapshot: snapshot,
-                    filter: filter,
+                    filter: presentation.filter,
                     searchQuery: taskSearchQuery
                 )
             }
@@ -433,28 +467,28 @@ struct IOSTasksView: View {
 
     @ViewBuilder
     private func taskContent(snapshot: TaskCalendarSnapshot) -> some View {
-        switch range {
+        switch presentation.range {
         case .oneDay:
             groupedList(
-                for: selectedDate,
-                todos: todos(on: selectedDate, in: snapshot),
+                for: presentation.selectedDate,
+                todos: todos(on: presentation.selectedDate, in: snapshot),
                 snapshot: snapshot
             )
         case .sevenDays:
-            weekList(anchorDate: selectedDate, snapshot: snapshot)
+            weekList(anchorDate: presentation.selectedDate, snapshot: snapshot)
         case .month:
             ScrollView {
                 VStack(spacing: 14) {
                     IOSTaskMonthCalendar(
-                        selectedDate: $selectedDate,
+                        selectedDate: $presentation.selectedDate,
                         snapshot: snapshot,
-                        filter: filter,
+                        filter: presentation.filter,
                         searchQuery: taskSearchQuery
                     )
 
                     IOSTaskDaySection(
-                        date: selectedDate,
-                        todos: todos(on: selectedDate, in: snapshot),
+                        date: presentation.selectedDate,
+                        todos: todos(on: presentation.selectedDate, in: snapshot),
                         revealsInitialRows: revealsInitialRows,
                         onEditTodo: { editorMode = .edit($0) }
                     )
@@ -526,7 +560,7 @@ struct IOSTasksView: View {
 
     private func todos(on date: Date, in snapshot: TaskCalendarSnapshot) -> [Todo] {
         snapshot.todos(on: date)
-            .filter(filter.includes)
+            .filter(presentation.filter.includes)
             .filter(matchesSearch)
             .sorted(by: taskSort)
     }
@@ -536,12 +570,12 @@ struct IOSTasksView: View {
         in snapshot: TaskCalendarSnapshot
     ) -> [Todo] {
         let today = dayBoundary.day(containing: .now, calendar: calendar)
-        guard range == .oneDay,
+        guard presentation.range == .oneDay,
               calendar.isDate(date, inSameDayAs: today) else {
             return []
         }
         return snapshot.backlog.overdue
-            .filter(filter.includes)
+            .filter(presentation.filter.includes)
             .filter(matchesSearch)
             .sorted(by: taskSort)
     }
@@ -577,8 +611,9 @@ struct IOSTasksView: View {
     private var requiredTodoMaterializationID: IOSRequiredTodoMaterializationID {
         IOSRequiredTodoMaterializationID(
             isVisible: isVisible,
-            hasRecords: records != nil,
-            rangeRawValue: range.rawValue,
+            hasRecords: hasCurrentRecords,
+            recordsRevision: presentation.records?.revision,
+            rangeRawValue: presentation.range.rawValue,
             visibleDates: visibleDates.map { calendar.startOfDay(for: $0) },
             habitRevisions: activeAreas
                 .filter { $0.type == .habit }
@@ -595,7 +630,9 @@ struct IOSTasksView: View {
                     areaUpdatedAt: $0.area?.updatedAt, areaArchivedAt: $0.area?.archivedAt
                 )
             }.sorted { $0.id.uuidString < $1.id.uuidString },
-            calendarDayRevision: calendarDayRevision
+            calendar: calendar,
+            dayBoundaryHour: dayBoundary.hour,
+            logicalDay: logicalDay
         )
     }
 
@@ -604,10 +641,11 @@ struct IOSTasksView: View {
         return snapshot.backlog.overdue.count + snapshot.backlog.unscheduled.count
     }
 
+    @discardableResult
     private func ensureRequiredTodos(
         now: Date = .now,
         reconcilesDuplicates: Bool
-    ) {
+    ) -> Bool {
         if DefaultAreas.existingTaskInbox(in: areas) == nil {
             modelContext.insert(DefaultAreas.makeTaskInbox())
         }
@@ -615,7 +653,7 @@ struct IOSTasksView: View {
         let today = dayBoundary.day(containing: now, calendar: calendar)
         let dates = visibleDates
             .filter { $0 >= today }
-            .filter { range != .month || calendarBuilder.isDate($0, inMonthContaining: selectedDate) }
+            .filter { presentation.range != .month || calendarBuilder.isDate($0, inMonthContaining: presentation.selectedDate) }
             .sorted()
 
         do {
@@ -628,18 +666,22 @@ struct IOSTasksView: View {
                 modelContext: modelContext,
                 now: now,
                 knownTodos: todos,
+                knownTodosAreComplete: true,
                 reconcilesDuplicates: reconcilesDuplicates
             )
+            if modelContext.hasChanges { try modelContext.save() }
+            return true
         } catch {
             modelContext.rollback()
             PersistenceIssueCenter.shared.report(error, operation: .habitMaterialization)
+            return false
         }
     }
 
     private func alignInitialSelectionWithCurrentAppDay(now: Date = .now) {
         let calendarToday = calendar.startOfDay(for: now)
-        guard calendar.isDate(selectedDate, inSameDayAs: calendarToday) else { return }
-        selectedDate = dayBoundary.day(containing: now, calendar: calendar)
+        guard calendar.isDate(presentation.selectedDate, inSameDayAs: calendarToday) else { return }
+        presentation.selectedDate = dayBoundary.day(containing: now, calendar: calendar)
     }
 
     private func taskSort(_ lhs: Todo, _ rhs: Todo) -> Bool {
@@ -657,26 +699,50 @@ struct IOSTasksView: View {
     }
 }
 
-private struct IOSRequiredTodoMaterializationID: Hashable {
+fileprivate struct IOSRequiredTodoMaterializationID: Hashable {
     let isVisible: Bool
     let hasRecords: Bool
+    let recordsRevision: IOSTaskCalendarRevision?
     let rangeRawValue: String
     let visibleDates: [Date]
     let habitRevisions: [IOSHabitMaterializationRevision]
     let projectRevisions: [IOSProjectMaterializationRevision]
-    let calendarDayRevision: Int
+    let calendar: Calendar
+    let dayBoundaryHour: Int
+    let logicalDay: Date
 }
 
-private struct IOSHabitMaterializationRevision: Hashable {
+fileprivate struct IOSHabitMaterializationRevision: Hashable {
     let id: UUID
     let updatedAt: Date
     let isArchived: Bool
 }
 
-private struct IOSProjectMaterializationRevision: Hashable {
+fileprivate struct IOSProjectMaterializationRevision: Hashable {
     let id: UUID
     let updatedAt: Date
     let completedAt: Date?
     let areaUpdatedAt: Date?
     let areaArchivedAt: Date?
+}
+
+@MainActor @Observable
+final class IOSTasksPresentationState {
+    var records: IOSTaskCalendarRecords?
+    var persistenceRevision = 0
+    var selectedDate = Calendar.current.startOfDay(for: .now)
+    var range = TaskCalendarRange.oneDay
+    var filter = TaskCalendarFilter.all
+    var hasPerformedInitialMaterialization = false
+    var didAlignInitialSelection = false
+    fileprivate var lastMaterializationID: IOSRequiredTodoMaterializationID?
+
+    init() {}
+}
+
+private struct IOSTasksLogicalDayRequest: Hashable {
+    let isVisible: Bool
+    let calendar: Calendar
+    let dayBoundaryHour: Int
+    let wallClockRevision: Date
 }

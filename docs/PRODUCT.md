@@ -65,8 +65,7 @@ for calculations and date boundaries.
   a local safety notification. See [Notifications](NOTIFICATIONS.md) for delivery
   limits, privacy and operational verification.
 - Connectors import Reminders/Todoist Tasks and synchronize checkbox
-  completion both ways. Toggl exports eligible completed focus time from its
-  recording device. See [Connectors](CONNECTORS.md) for exact limitations.
+  completion both ways. See [Connectors](CONNECTORS.md) for exact limitations.
 - The interface supports Japanese, English, Russian, Simplified Chinese and
   Traditional Chinese. This does not change user-authored data or stored identifiers.
 

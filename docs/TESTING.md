@@ -39,7 +39,8 @@ cancellation and ordering assertions are deterministic.
 - `ThruFlowTests/Tasks/TaskReminderDeliveryTests.swift` and
   `NotificationDeliveryRuntimeTests.swift` cover notification ownership/transport.
 - `ThruFlowTests/Connectors/ConnectorStoreTests.swift` covers injected connector
-  behavior; provider/device integration remains a separate check.
+  behavior. `ConnectorKeychainTests` exercises reads, migration and removal
+  with synthetic credentials. Real provider authorization uses a separate signed check.
 - `scripts/platform_review.py` maps changed source paths to counterpart entry
   points and suggested tests. Its report is a review starting point, not a
   proof of parity or an executable behavioral test.
@@ -54,6 +55,25 @@ For a new or changed feature, verify mount → load → visible updates → hide
 cancel → remount. A late result from a cancelled or replaced request must not
 publish into the current state. Repeated mounting must not duplicate subscriptions
 or queries. Unrelated saves/events must not invalidate an independent projection.
+
+For Tasks and Statistics, test a warm revisit, a local or imported change while hidden,
+a logical-day rollover and a partially loaded report. Check that revisiting identical
+inputs skips rebuilding, that missing cards load, and that cancelled requests cannot publish.
+Exercise the native sidebar, phone tabs and tablet layout with Demo data.
+`FlowProgressReconcilerTests` covers segmented and legacy records, excluded
+sessions and segments, separate Task and Area ownership and repeated reconciliation.
+`TodoTests` checks that imported duplicate Habit occurrences retain their history.
+`OrphanTodoReconcilerTests` exercises conflicting Area evidence, a later history
+import and duplicate Habit occurrences exposed by reattachment.
+`ProductWidgetSnapshotTests` covers a custom logical day in a non-UTC time
+zone, recent segments of older sessions, unsegmented legacy sessions, scoped
+and unknown change notifications, and cancelled or superseded reads.
+The Mac Flow UI suite samples ribbon pixels across successive frames and before
+and after the first credited minute. It also checks the visible stream's
+accessibility value. On a multi-display Mac, the test locates the stream from
+its accessibility frame and crops the capture from the display containing it.
+Only ribbon pixels contribute to the motion and colour assertions. A hosted
+view test covers the accessibility value in both break modes.
 
 For Flow and deadlines, cover focus/break transitions, pause/resume, overtime,
 foreground after sleep, wall-clock/time-zone change and restored persisted state.

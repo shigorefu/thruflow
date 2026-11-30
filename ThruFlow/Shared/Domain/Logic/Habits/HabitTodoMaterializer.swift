@@ -18,6 +18,7 @@ struct HabitTodoMaterializer {
         modelContext: ModelContext,
         now: Date = .now,
         knownTodos: [Todo]? = nil,
+        knownTodosAreComplete: Bool = false,
         reconcilesDuplicates: Bool = true
     ) throws -> Bool {
         var todos: [Todo]
@@ -28,9 +29,12 @@ struct HabitTodoMaterializer {
         }
         var changed = false
 
-        // Live view updates use the lightweight path, but imported duplicates
-        // still require reconciliation even when no full refresh was requested.
-        if reconcilesDuplicates || HabitTodoReconciler(calendar: calendar).hasDuplicateOccurrences(in: todos) {
+        // A complete collection can prove that duplicate repair has no work.
+        // Supplied windows remain conservative; lightweight updates still repair
+        // imported collisions even when no full reconciliation was requested.
+        let hasCompleteTodos = knownTodos == nil || knownTodosAreComplete
+        let needsConservativeReconciliation = reconcilesDuplicates && !hasCompleteTodos
+        if needsConservativeReconciliation || HabitTodoReconciler(calendar: calendar).hasDuplicateOccurrences(in: todos) {
             let sessions = try modelContext.fetch(FetchDescriptor<FlowSession>())
             let segments = try modelContext.fetch(FetchDescriptor<FlowSegment>())
             let reconciliation = HabitTodoReconciler(calendar: calendar).reconcile(

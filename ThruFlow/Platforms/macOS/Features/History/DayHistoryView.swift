@@ -291,29 +291,6 @@ struct DayHistoryView: View {
         }
     }
 
-    private var summary: some View {
-        LazyVGrid(columns: [
-            GridItem(.flexible(), spacing: 10),
-            GridItem(.flexible(), spacing: 10)
-        ], spacing: 10) {
-            HistorySummaryTile(
-                title: String(localized: "集中"),
-                value: durationText(snapshot.totalFocusSeconds),
-                systemImage: "timer"
-            )
-            HistorySummaryTile(
-                title: String(localized: "ブロック"),
-                value: BlockUnit.displayText(forFocusedSeconds: snapshot.totalFocusSeconds),
-                systemImage: "square.stack.3d.up"
-            )
-            HistorySummaryTile(
-                title: String(localized: "集中回数"),
-                value: "\(snapshot.flowCount)",
-                systemImage: "waveform.path.ecg"
-            )
-        }
-    }
-
     @ViewBuilder
     private var modeContent: some View {
         if isSearching {
@@ -337,15 +314,17 @@ struct DayHistoryView: View {
                     sidebarTitle: dateTitle,
                     sidebarHeader: AnyView(historyToolbar),
                     sidebarSummary: selectedRange == .day && currentData != nil
-                        ? AnyView(daySidebarSummary)
+                        ? AnyView(daySidebarSummary(snapshot))
                         : nil,
                     onAddRecord: presentHistoryRecord
                 )
                 .productContentFade(on: selectedRange)
             case .tasks:
-                aggregateWorkspace { tasksContent }
+                let report = snapshot
+                aggregateWorkspace(report) { tasksContent(report) }
             case .areas:
-                aggregateWorkspace { areasContent }
+                let report = snapshot
+                aggregateWorkspace(report) { areasContent(report) }
             }
         }
     }
@@ -366,10 +345,11 @@ struct DayHistoryView: View {
     private var globalSearchContent: some View {
         switch selectedMode {
         case .calendar:
-            if globalCalendarSearchItems.isEmpty {
+            let results = globalCalendarSearchItems
+            if results.isEmpty {
                 ContentUnavailableView.search(text: searchText)
             } else {
-                List(globalCalendarSearchItems) { item in
+                List(results) { item in
                     Button {
                         openGlobalHistoryItem(item)
                     } label: {
@@ -382,19 +362,21 @@ struct DayHistoryView: View {
                 .scrollContentBackground(.hidden)
             }
         case .tasks:
+            let report = snapshot
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    summary
-                    tasksContent
+                    MacHistoryPeriodSummary(snapshot: report)
+                    tasksContent(report)
                 }
                 .frame(maxWidth: 920, alignment: .leading)
                 .padding(16)
             }
         case .areas:
+            let report = snapshot
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    summary
-                    areasContent
+                    MacHistoryPeriodSummary(snapshot: report)
+                    areasContent(report)
                 }
                 .frame(maxWidth: 920, alignment: .leading)
                 .padding(16)
@@ -402,7 +384,7 @@ struct DayHistoryView: View {
         }
     }
 
-    private func aggregateWorkspace<Content: View>(@ViewBuilder content: @escaping () -> Content) -> some View {
+    private func aggregateWorkspace<Content: View>(_ report: DayHistorySnapshot, @ViewBuilder content: @escaping () -> Content) -> some View {
         GeometryReader { geometry in
             if geometry.size.width >= 900 {
                 HStack(spacing: 0) {
@@ -411,7 +393,7 @@ struct DayHistoryView: View {
 
                     Divider()
 
-                    aggregateInspector
+                    aggregateInspector(report)
                         .frame(
                             width: MacCalendarSidebarLayout.width(
                                 for: dateTitle,
@@ -426,7 +408,7 @@ struct DayHistoryView: View {
                         historyToolbar
                         aggregatePeriodPicker
                         if currentData != nil {
-                            summary
+                            MacHistoryPeriodSummary(snapshot: report)
                             content()
                                 .productContentFade(on: reportReveal)
                         } else {
@@ -452,7 +434,7 @@ struct DayHistoryView: View {
         }
     }
 
-    private var aggregateInspector: some View {
+    private func aggregateInspector(_ report: DayHistorySnapshot) -> some View {
         VStack(spacing: 0) {
             historyToolbar
 
@@ -467,7 +449,7 @@ struct DayHistoryView: View {
                 if currentData != nil {
                     Text(periodSummaryTitle)
                         .font(.headline)
-                    summary
+                    MacHistoryPeriodSummary(snapshot: report)
                 }
             }
             .padding(16)
@@ -477,83 +459,38 @@ struct DayHistoryView: View {
         .background(Color.secondary.opacity(0.035))
     }
 
-    private var daySidebarSummary: some View {
+    private func daySidebarSummary(_ report: DayHistorySnapshot) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(String(localized: "この日の記録"))
                 .font(.headline)
-            summary
+            MacHistoryPeriodSummary(snapshot: report)
         }
     }
 
-    private var tasksContent: some View {
-        LazyVStack(alignment: .leading, spacing: 12) {
-            Text(String(localized: "タスク別"))
-                .font(.headline)
-
-            if !isSearching, selectedRange == .week, !weeklyTaskSections.isEmpty {
-                ForEach(weeklyTaskSections) { section in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(taskSectionTitle(section.date))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(calendar.isDateInToday(section.date) ? Color.accentColor : Color.secondary)
-                            .padding(.top, 6)
-
-                        taskRows(
-                            filteredTasks(in: section.snapshot),
-                            snapshot: section.snapshot,
-                            expansionPrefix: section.id,
-                            allowsGroupedCheckboxToggle: true
-                        )
-                    }
-                }
-            } else if filteredTaskSummaries.isEmpty {
-                emptyState
-            } else {
-                taskRows(
-                    filteredTaskSummaries,
-                    snapshot: snapshot,
-                    expansionPrefix: "range",
-                    allowsGroupedCheckboxToggle: selectedRange == .day
-                )
-            }
-        }
-    }
-
-    private var areasContent: some View {
-        LazyVStack(alignment: .leading, spacing: 12) {
-            Text(String(localized: "方向別"))
-                .font(.headline)
-
-            if filteredAreaSummaries.isEmpty {
-                emptyState
-            } else {
-                ForEach(filteredAreaSummaries) { area in
-                    HistoryExpandableAreaRow(
-                        area: area,
-                        tasks: tasks(for: area),
-                        isExpanded: expandedAreaIDs.contains(area.id),
-                        onToggleExpansion: { toggleAreaExpansion(area.id) },
-                        onToggleCheckbox: toggleCheckbox,
-                        onEditTask: { todo in editingTodo = todo },
-                        areaOnlyFlows: snapshot.flows.filter {
-                            $0.areaID == area.areaID && $0.todoID == nil
-                        },
-                        onEditFlow: { flow in inspectedFlow = flow },
-                        onAddTask: { taskArea = self.area(withID: area.areaID) }
-                    )
-                }
-            }
-        }
-    }
-
-    private var emptyState: some View {
-        ContentUnavailableView(
-            String(localized: "記録なし"),
-            systemImage: "clock.arrow.circlepath",
-            description: Text(String(localized: "この期間には集中記録もタスクもありません。"))
+    private func tasksContent(_ report: DayHistorySnapshot) -> some View {
+        MacHistoryTaskBreakdown(
+            snapshot: report,
+            weeklySections: weeklyTaskSections,
+            visibleTypes: visibleTaskTypes,
+            isDay: selectedRange == .day,
+            expandedIDs: $expandedTaskIDs,
+            onToggleCheckbox: toggleCheckbox,
+            onEdit: { editingTodo = $0 },
+            onEditFlow: { inspectedFlow = $0 },
+            onAddFlow: { presentManualFlow(for: $0) }
         )
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 40)
+    }
+
+    private func areasContent(_ report: DayHistorySnapshot) -> some View {
+        MacHistoryAreaBreakdown(
+            snapshot: report,
+            visibleTypes: visibleAreaTypes,
+            expandedIDs: $expandedAreaIDs,
+            onToggleCheckbox: toggleCheckbox,
+            onEdit: { editingTodo = $0 },
+            onEditFlow: { inspectedFlow = $0 },
+            onAddTask: { taskArea = area(withID: $0) }
+        )
     }
 
     private var dateTitle: String {
@@ -588,12 +525,6 @@ struct DayHistoryView: View {
         formatter.locale = locale
         formatter.setLocalizedDateFormatFromTemplate("Md")
         return formatter
-    }
-
-    private func durationText(_ seconds: Int) -> String {
-        let minutes = max(0, seconds) / 60
-        if minutes < 60 { return String(localized: "\(minutes)分") }
-        return String(localized: "\(minutes / 60)時間\(minutes % 60)分")
     }
 
     @ViewBuilder
@@ -643,21 +574,10 @@ struct DayHistoryView: View {
                 sessions: sessions,
                 todos: todos
             )
-            guard !filteredTasks(in: daySnapshot).isEmpty else { return nil }
-            return HistoryTaskDaySection(date: date, snapshot: daySnapshot)
+            let tasks = daySnapshot.taskSummaries.filter { visibleTaskTypes.contains($0.areaType) }
+            guard !tasks.isEmpty else { return nil }
+            return HistoryTaskDaySection(date: date, snapshot: daySnapshot, tasks: tasks)
         }
-    }
-
-    private var filteredTaskSummaries: [DayHistoryTaskSummary] {
-        filteredTasks(in: snapshot)
-    }
-
-    private var filteredAreaSummaries: [DayHistoryAreaSummary] {
-        snapshot.areaSummaries.filter { visibleAreaTypes.contains($0.areaType) }
-    }
-
-    private func filteredTasks(in snapshot: DayHistorySnapshot) -> [DayHistoryTaskSummary] {
-        snapshot.taskSummaries.filter { visibleTaskTypes.contains($0.areaType) }
     }
 
     private func moveHistoryPeriod(by value: Int) {
@@ -673,59 +593,6 @@ struct DayHistoryView: View {
         selectedRange = .day
         selectedMode = .calendar
         searchText = ""
-    }
-
-    @ViewBuilder
-    private func taskRows(
-        _ tasks: [DayHistoryTaskSummary],
-        snapshot: DayHistorySnapshot,
-        expansionPrefix: String,
-        allowsGroupedCheckboxToggle: Bool
-    ) -> some View {
-        ForEach(tasks) { task in
-            let expansionID = "\(expansionPrefix)-\(task.id)"
-            HistoryExpandableTaskRow(
-                task: task,
-                flows: flows(for: task, in: snapshot),
-                isExpanded: expandedTaskIDs.contains(expansionID),
-                onToggleExpansion: { toggleTaskExpansion(expansionID) },
-                onToggleCheckbox: task.todos.count == 1 || allowsGroupedCheckboxToggle
-                    ? { toggleCheckbox(task) }
-                    : nil,
-                onEdit: { todo in editingTodo = todo },
-                onEditFlow: { flow in inspectedFlow = flow },
-                onAddFlow: { todo in presentManualFlow(for: todo) }
-            )
-        }
-    }
-
-    private func flows(for task: DayHistoryTaskSummary, in snapshot: DayHistorySnapshot) -> [DayHistoryFlow] {
-        return snapshot.flows.filter { flow in
-            if let todoID = flow.todoID, !task.linkedTodoIDs.isEmpty {
-                return task.linkedTodoIDs.contains(todoID)
-            }
-            return flow.todoID == nil && flow.areaID == task.areaID
-        }
-    }
-
-    private func tasks(for area: DayHistoryAreaSummary) -> [DayHistoryTaskSummary] {
-        snapshot.taskSummaries.filter { $0.areaID == area.areaID && $0.todo != nil }
-    }
-
-    private func toggleTaskExpansion(_ id: String) {
-        withAnimation(.snappy(duration: 0.2)) {
-            if expandedTaskIDs.remove(id) == nil { expandedTaskIDs.insert(id) }
-        }
-    }
-
-    private func toggleAreaExpansion(_ id: UUID) {
-        withAnimation(.snappy(duration: 0.2)) {
-            if expandedAreaIDs.remove(id) == nil { expandedAreaIDs.insert(id) }
-        }
-    }
-
-    private func taskSectionTitle(_ date: Date) -> String {
-        date.formatted(.dateTime.locale(locale).month().day().weekday(.wide))
     }
 
     private func toggleCheckbox(_ task: DayHistoryTaskSummary) {
@@ -778,13 +645,6 @@ private struct HistoryManualFlowRequest: Identifiable {
     let id = UUID()
     let todo: Todo
     let startedAt: Date
-}
-
-private struct HistoryTaskDaySection: Identifiable {
-    let date: Date
-    let snapshot: DayHistorySnapshot
-
-    var id: String { date.ISO8601Format() }
 }
 
 #Preview {

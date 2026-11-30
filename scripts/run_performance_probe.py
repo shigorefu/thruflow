@@ -30,7 +30,7 @@ def main():
     # A build manifest is required to prevent accidental launch of the GUI app.
     manifest_path = Path(str(args.executable) + '.build.json')
     manifest = json.loads(manifest_path.read_text())
-    if manifest.get('kind') != 'supplemental-headless-flow-probe' or not manifest.get('keychain_bypass_required'):
+    if manifest.get('kind') != 'supplemental-headless-flow-probe' or not manifest.get('uitesting_required'):
         parser.error('Executable is not a built supplemental probe')
     import hashlib
     if hashlib.sha256(args.executable.read_bytes()).hexdigest() != manifest['executable_sha256']:

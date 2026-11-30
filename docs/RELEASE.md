@@ -2,6 +2,47 @@
 
 This document is the operational checklist for ThruFlow releases. Product scope remains in [`ROADMAP.md`](ROADMAP.md), and CloudKit details remain in [`CLOUDKIT.md`](CLOUDKIT.md).
 
+## 1.5.1 navigation, Flow and connector validation — 2026-12-01
+
+Version 1.5.1 (17) was exercised in Mac Demo and then on a signed Mac Release
+with the local Production store. The sidebar checks cover Flow, Tasks, History,
+Areas, Statistics, Settings and Connectors. A Tasks draft and the Statistics
+period survived a trip to another screen. The saved three-minute focus session
+was still present. Release process measurements and the first-minute Flow color
+check are recorded in [Performance](PERFORMANCE.md#mac-sidebar-switching--2026-12-01).
+
+Both Xcode Release builds and both Analyze actions completed with zero errors
+and zero compiler or analyzer warnings. The macOS executable passed strict deep signature verification
+and carries the Production CloudKit entitlement. Its SHA-256 is
+`140fb1b0618c1a89d596d1d75c6cfd34d86a5b902e6426d9ee30d7ed9a451914`. The
+unsigned generic iOS build includes the Watch app and its extensions.
+
+The full Mac Demo test action passed 725 tests with zero failures or skips.
+Xcode recorded two test-runner warnings. A debugger session ended with signal
+9 during app relaunch and Xcode could not collect coverage profiles from the
+private app container. The architecture checks and platform review map passed,
+along with 33 project tooling tests and 40 notification-server tests.
+
+| Mobile Demo destination | Checks performed in Xcode 27.2 |
+| --- | --- |
+| iPhone 17 simulator, portrait | Opened all five tabs and Settings. Entered a draft with the keyboard and returned to it on the selected day after visiting Statistics. Checked the monthly report. On the final build, the Connectors sheet showed exactly Apple Reminders and Todoist, and each detail screen displayed its connection button. |
+| 11-inch iPad Pro (M5) simulator, landscape | Checked the sidebar, two-column Flow and wide Statistics cards. The selected Tasks date survived a round trip. Opened the Connectors sheet and checked its two provider choices. |
+
+Mac, iPhone and iPad expose Apple Reminders and Todoist. New focus sessions have
+no export to Toggl. Legacy time entries and the optional recording-device field
+are preserved. The final Mac and iOS application binaries, five localization
+tables per platform and compiled asset catalogs were checked for the retired
+connector. Both catalogs contain only Reminders and Todoist provider artwork.
+The verification also covered navigation and injected connector tests.
+The macOS and iOS reviews agreed on card ownership, calendar invalidation and
+shared widget publication. The Mac retains its keyboard suggestion panel,
+the phone its tabs, and the iPad its sidebar. All five supported languages
+were checked for affected connector copy. The final catalog contained 721 keys
+with all supported translations and no stale entries.
+
+Live provider authorization, physical-device sync, placement of a signed
+widget on a user's device and App Store distribution were outside this check.
+
 ## 1.5.1 modernization validation — 2026-11-28
 
 This work remains on the maintainer-selected `1.5.1` branch and retains version
@@ -104,7 +145,7 @@ Development CloudKit. No persisted schema or data-reset operation is introduced.
 See the current [Changelog](../CHANGELOG.md) and
 [technical validation](TECHNICAL_PLAN.md).
 
-The unchanged implementation baseline passed 634 macOS unit tests in 63 suites
+The November 28 implementation baseline passed 634 macOS unit tests in 63 suites
 before the metadata bump. The final signed universal macOS Release build passed,
 including strict deep code-signature verification. The main app, Live Activity/
 widget extension and notification extension all report `1.5.1` / `17`; the main
@@ -113,10 +154,10 @@ build also passed;
 the main app, embedded Watch app and both extensions all report `1.5.1` / `17`.
 Both client source reviews and the five-locale localization review agreed.
 
-The normal Production app's open-Flow idle measurement was approximately 24.0%
+The November 28 Production baseline's open-Flow idle measurement was approximately 24.0%
 of one CPU core before and 24.6% after, each over 15 seconds. These observations
-do not establish a material CPU improvement. Native Mac local Connectors/Toggl
-screens were checked without importing or sending real provider data; native iOS
+do not establish a material CPU improvement. The then-current Mac connector screens, including the former Toggl integration,
+were checked without importing or sending real provider data; native iOS
 connector behavior remains unverified for this candidate. No upload, live-provider
 delivery or cross-device exchange is established. The live Production CloudKit
 schema was not reinspected for this local candidate; prior dated schema evidence

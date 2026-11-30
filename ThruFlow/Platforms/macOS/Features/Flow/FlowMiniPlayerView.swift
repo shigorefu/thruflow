@@ -151,8 +151,8 @@ struct FlowMiniPlayerView: View {
             areaID: activeFlowStore.selectedAreaID,
             todoCount: todos.count,
             areaCount: areas.count,
-            selectedTodoUpdate: selectedTodo?.updatedAt,
-            selectedAreaUpdate: selectedArea?.updatedAt,
+            selectedTodoUpdate: todos.first { $0.id == activeFlowStore.selectedTodoID }?.updatedAt,
+            selectedAreaUpdate: areas.first { $0.id == activeFlowStore.selectedAreaID }?.updatedAt,
             persistenceRevision: contextPersistenceRevision
         )
     }

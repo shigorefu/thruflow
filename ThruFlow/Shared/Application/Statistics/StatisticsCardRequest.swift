@@ -13,17 +13,18 @@ actor StatisticsCardRequest {
     private let calendar: Calendar
     private let dayBoundary: AppDayBoundary
     private var inputTask: Task<StatisticsPeriodBuilder.ReportInput, Error>?
-    private var values: [StatisticsCardKind: StatisticsPresentationUpdate] = [:]
-    private var cards = StatisticsPresentationCards()
+    private var cards: StatisticsPresentationCards
     private var report: StatisticsPeriodSnapshot?
     private var isCancelled = false
 
     init(modelContainer: ModelContainer, filter: StatisticsPeriodFilter,
-         calendar: Calendar, dayBoundary: AppDayBoundary) {
+         calendar: Calendar, dayBoundary: AppDayBoundary,
+         preparedCards: StatisticsPresentationCards = .init()) {
         self.modelContainer = modelContainer
         self.filter = filter
         self.calendar = calendar
         self.dayBoundary = dayBoundary
+        self.cards = preparedCards
     }
 
     nonisolated func updates(requestedCards: Set<StatisticsCardKind>) -> AsyncThrowingStream<StatisticsPresentationUpdate, Error> {
@@ -50,7 +51,7 @@ actor StatisticsCardRequest {
         for kind in StatisticsCardKind.allCases where requested.contains(kind) {
             try Task.checkCancellation()
             let value: StatisticsPresentationUpdate
-            if let cached = values[kind] {
+            if let cached = cards[kind] {
                 value = cached
             } else {
                 switch kind {
@@ -62,7 +63,6 @@ actor StatisticsCardRequest {
                 case .habits: value = .habits(builder.habits(for: input))
                 case .days: value = .days(builder.days(for: input))
                 }
-                values[kind] = value
                 cards.apply(value)
             }
             continuation.yield(value)

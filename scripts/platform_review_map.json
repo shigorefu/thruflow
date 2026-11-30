@@ -29,6 +29,8 @@
       "tests": [
         "ThruFlowTests/Flow/FlowTests.swift",
         "ThruFlowTests/Flow/FlowDashboardTests.swift",
+        "ThruFlowTests/Flow/FlowRetainedRibbonTests.swift",
+        "ThruFlowTests/Flow/FlowProgressReconcilerTests.swift",
         "ThruFlowTests/Flow/FlowContextPickerProjectionTests.swift"
       ]
     },
@@ -38,7 +40,8 @@
       "triggers": [
         "ThruFlow/Platforms/macOS/Features/Tasks",
         "ThruFlow/Platforms/iOS/Features/Tasks",
-        "ThruFlow/Platforms/watchOS/Features/Tasks"
+        "ThruFlow/Platforms/watchOS/Features/Tasks",
+        "ThruFlow/Shared/Domain/Logic/Persistence/OrphanTodoReconciler.swift"
       ],
       "review": [
         "ThruFlow/Platforms/macOS/Features/Tasks",
@@ -53,7 +56,9 @@
       ],
       "tests": [
         "ThruFlowTests/Tasks/TodoTests.swift",
+        "ThruFlowTests/Persistence/OrphanTodoReconcilerTests.swift",
         "ThruFlowTests/Tasks/TaskCalendarTests.swift",
+        "ThruFlowTests/Tasks/MacTasksPresentationTests.swift",
         "ThruFlowTests/Tasks/TaskComposerSuggestionTests.swift",
         "ThruFlowTests/Tasks/EditorServiceTests.swift",
         "ThruFlowTests/Tasks/TaskTimingTests.swift",
@@ -141,12 +146,12 @@
         "ThruFlow/Platforms/iOS/Features/Connectors",
         "ThruFlow/Shared/UI/Connectors",
         "ThruFlow/Shared/Application/Connectors/ConnectorStore.swift",
-        "ThruFlow/Shared/Application/Connectors/TogglExportStore.swift"
+        "ThruFlow/Shared/Connectors/Authentication/ConnectorCredentials.swift"
       ],
       "tests": [
         "ThruFlowTests/Connectors/ConnectorStoreTests.swift",
-        "ThruFlowTests/Connectors/ConnectorTaskImporterTests.swift",
-        "ThruFlowTests/Connectors/TogglExportTests.swift"
+        "ThruFlowTests/Connectors/ConnectorKeychainTests.swift",
+        "ThruFlowTests/Connectors/ConnectorTaskImporterTests.swift"
       ]
     },
     {
@@ -172,6 +177,8 @@
         "ThruFlowTests/Statistics/StatisticsTests.swift",
         "ThruFlowTests/Statistics/StatisticsPeriodTests.swift",
         "ThruFlowTests/Statistics/StatisticsGroupedTrendTests.swift",
+        "ThruFlowTests/Statistics/StatisticsCardRequestTests.swift",
+        "ThruFlowTests/Statistics/StatisticsPresentationCacheTests.swift",
         "ThruFlowTests/Statistics/HabitCompletionTests.swift",
         "ThruFlowTests/Statistics/StatisticsTrendSmoothingTests.swift"
       ]
@@ -183,12 +190,18 @@
         "ThruFlow/Platforms/macOS/App",
         "ThruFlow/Platforms/iOS/App",
         "ThruFlow/Platforms/watchOS",
+        "ThruFlow/Shared/UI/Widgets",
+        "ThruFlow/Shared/Application/Widgets",
+        "ThruFlow/Shared/Domain/Logic/Widgets",
         "ThruFlowLiveActivity"
       ],
       "review": [
         "ThruFlow/Platforms/macOS/App",
         "ThruFlow/Platforms/iOS/App",
         "ThruFlow/Platforms/watchOS",
+        "ThruFlow/Shared/UI/Widgets",
+        "ThruFlow/Shared/Application/Widgets",
+        "ThruFlow/Shared/Domain/Logic/Widgets",
         "ThruFlowLiveActivity",
         "ThruFlow.xcodeproj/project.pbxproj"
       ],

@@ -1,3 +1,4 @@
+import CoreData
 import Foundation
 import SwiftData
 import Testing
@@ -15,21 +16,37 @@ struct StatisticsPresentationCacheTests {
         let builder = StatisticsPeriodBuilder(calendar: calendar, dayBoundary: boundary)
         let week = builder.build(flowRecords: [], achievementRecords: [], filter: weekly)
         let month = builder.build(flowRecords: [], achievementRecords: [], filter: monthly)
-        var cache = StatisticsPresentationCache()
-        cache.store(week, calendar: calendar, dayBoundary: boundary)
-        cache.store(month, calendar: calendar, dayBoundary: boundary)
+        let cache = StatisticsPresentationCache()
+        func key(_ filter: StatisticsPeriodFilter, _ cal: Calendar, _ policy: AppDayBoundary,
+                 day: Date? = nil) -> StatisticsReportKey {
+            StatisticsReportKey(filter: filter, calendar: cal, dayBoundary: policy,
+                                logicalDay: day ?? anchor, persistenceRevision: cache.persistenceRevision)
+        }
+        let weekKey = key(weekly, calendar, boundary)
+        cache.apply(.report(week), for: weekKey)
+        cache.apply(.report(month), for: key(monthly, calendar, boundary))
 
-        #expect(cache.snapshot(for: weekly, calendar: calendar, dayBoundary: boundary)?.filter == weekly)
-        #expect(cache.snapshot(for: monthly, calendar: calendar, dayBoundary: boundary)?.filter == monthly)
-        #expect(cache.snapshot(for: weekly, calendar: calendar, dayBoundary: .midnight) == nil)
+        #expect(cache.snapshot(for: weekKey)?.filter == weekly)
+        #expect(cache.snapshot(for: key(monthly, calendar, boundary))?.filter == monthly)
+        #expect(cache.snapshot(for: key(weekly, calendar, .midnight)) == nil)
+        #expect(cache.missing([.summary, .days], for: weekKey).isEmpty)
+        #expect(cache.snapshot(for: key(weekly, calendar, boundary, day: anchor.addingTimeInterval(86400))) == nil)
 
         var newCalendar = calendar
         newCalendar.firstWeekday = calendar.firstWeekday == 1 ? 2 : 1
-        #expect(cache.snapshot(for: weekly, calendar: newCalendar, dayBoundary: boundary) == nil)
+        #expect(cache.snapshot(for: key(weekly, newCalendar, boundary)) == nil)
 
         var filteredWeek = weekly
         filteredWeek.query = "report"
-        #expect(cache.snapshot(for: filteredWeek, calendar: calendar, dayBoundary: boundary) == nil)
+        #expect(cache.snapshot(for: key(filteredWeek, calendar, boundary)) == nil)
+
+        cache.recordChange(Notification(name: .NSPersistentStoreRemoteChange))
+        let updatedKey = key(weekly, calendar, boundary)
+        cache.apply(.report(week), for: weekKey)
+        #expect(cache.cards(for: updatedKey) == nil)
+        #expect(cache.missing([.summary, .days], for: updatedKey) == [.summary, .days])
+        cache.apply(.dailyFocus([]), for: updatedKey)
+        #expect(cache.missing([.summary, .dailyFocus], for: updatedKey) == [.summary])
     }
 
     @Test func presentationPublishesEachCardBeforeTheMatchingCompleteReport() async throws {

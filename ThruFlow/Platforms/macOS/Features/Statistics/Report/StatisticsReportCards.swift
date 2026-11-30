@@ -1,6 +1,19 @@
 #if os(macOS)
 import SwiftUI
 
+/// Survives offscreen chart eviction. Only the control reading a given option observes its changes.
+@MainActor @Observable
+final class MacStatisticsChartOptions {
+    var distributionDimension: StatisticsDistributionDimension = .task {
+        didSet {
+            if oldValue != distributionDimension { distributionItemID = nil }
+        }
+    }
+    var distributionItemID: String?
+    var trendMode: StatisticsQualityMode = .flow
+    var dotsMode: StatisticsMode = .flow
+}
+
 struct StatisticsReportCards: View {
     let cards: StatisticsPresentationCards
     let presentationID: StatisticsCardPresentationID
@@ -13,12 +26,9 @@ struct StatisticsReportCards: View {
     let usesCustomRange: Bool
     let usesCompactCustomGrid: Bool
     let marksOutsideMonth: Bool
-    @Binding var distributionDimension: StatisticsDistributionDimension
-    @Binding var trendMode: StatisticsQualityMode
-    @Binding var dotsMode: StatisticsMode
+    @Bindable var chartOptions: MacStatisticsChartOptions
     let onSelectHistoryDate: (Date) -> Void
     let onRequestCards: (Set<StatisticsCardKind>, Bool) -> Void
-    @State private var distributionSelectedItemID: String?
 
     private var isCompact: Bool { reportWidth >= 610 }
     private var spacing: CGFloat { isCompact ? 10 : 16 }
@@ -60,7 +70,6 @@ struct StatisticsReportCards: View {
                 .id("screenshot-statistics-dots")
             exposedCard([.habits, .estimateAccuracy], isReady: cards.habits != nil && cards.estimateAccuracy != nil, placeholderHeight: isCompact ? 280 : 400) { bottomMetricsCard(animatesReveal: $0) }
         }
-        .onChange(of: distributionDimension) { _, _ in distributionSelectedItemID = nil }
     }
 
     private func exposedCard<Content: View>(
@@ -89,7 +98,7 @@ struct StatisticsReportCards: View {
             value: cards.distribution, id: presentationID, placeholderHeight: isCompact ? 170 : 270,
             showsLoading: showsLoading, fillsRow: pairsAnalysisCards, animatesReveal: animatesReveal
         ) { distribution in
-            StatisticsDistributionOptions(selection: $distributionDimension) { selection, options in
+            StatisticsDistributionOptions(selection: $chartOptions.distributionDimension) { selection, options in
                 StatisticsDistributionCard(
                     dimension: selection,
                     options: options,
@@ -97,7 +106,7 @@ struct StatisticsReportCards: View {
                     totalFocusSeconds: distribution.totalFocusSeconds,
                     availableWidth: distributionWidth,
                     compact: isCompact,
-                    selectedItemID: $distributionSelectedItemID
+                    selectedItemID: $chartOptions.distributionItemID
                 )
             }
         }
@@ -109,7 +118,7 @@ struct StatisticsReportCards: View {
             showsLoading: showsLoading, fillsRow: true, animatesReveal: animatesReveal
         ) { trend in
             StatisticsTrendCard(
-                mode: $trendMode, trend: trend, today: today, availableWidth: reportWidth,
+                mode: $chartOptions.trendMode, trend: trend, today: today, availableWidth: reportWidth,
                 compact: isCompact, expandsPlot: true
             )
         }
@@ -121,7 +130,7 @@ struct StatisticsReportCards: View {
             showsLoading: showsLoading, fillsRow: pairsBottomCards, animatesReveal: animatesReveal
         ) { days in
             StatisticsDotsCard(
-                mode: $dotsMode,
+                mode: $chartOptions.dotsMode,
                 period: presentationPeriod,
                 compact: isCompact,
                 availableWidth: calendarWidth,

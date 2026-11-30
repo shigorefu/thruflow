@@ -16,28 +16,16 @@ struct FlowDashboardData: View {
     @Query(sort: \Project.createdAt) private var projects: [Project]
     @State private var dayRevision = 0
     @State private var persistenceRevision = 0
-    @Binding private var snapshot: FlowDashboardSnapshot?
-    @Binding private var todoGroups: FlowDashboardTodoGroups?
-    @Binding private var trend: FlowDashboardTrend?
-
+    @State private var taskRevision = 0
     let areas: [Area]
-    let showsTrend: Bool
+    let cards: MacFlowDashboardCards
 
-    init(
-        areas: [Area],
-        showsTrend: Bool,
-        snapshot: Binding<FlowDashboardSnapshot?>,
-        todoGroups: Binding<FlowDashboardTodoGroups?>,
-        trend: Binding<FlowDashboardTrend?>
-    ) {
+    init(areas: [Area], cards: MacFlowDashboardCards) {
         let cutoff = Calendar.current.date(byAdding: .day, value: -16, to: .now) ?? .distantPast
         let todoUpperBound = Calendar.current.date(byAdding: .day, value: 2, to: .now) ?? .distantFuture
         let missingScheduledDate = Date.distantPast
         self.areas = areas
-        self.showsTrend = showsTrend
-        _snapshot = snapshot
-        _todoGroups = todoGroups
-        _trend = trend
+        self.cards = cards
         _todos = Query(
             filter: #Predicate<Todo> { todo in
                 (todo.scheduledDate ?? missingScheduledDate) >= cutoff &&
@@ -76,6 +64,9 @@ struct FlowDashboardData: View {
                     "FlowSession", "FlowSegment", "FlowBreak", "Todo", "Direction", "Project"
                 ]) else { return }
                 persistenceRevision &+= 1
+                if PersistenceChangeScope.affects(notification, entities: ["Todo", "Direction", "Project"]) {
+                    taskRevision &+= 1
+                }
             }
             .task(id: FlowDashboardDayScheduleID(calendar: calendar, boundary: dayBoundary.hour, revision: dayRevision)) {
                 do {
@@ -93,13 +84,13 @@ struct FlowDashboardData: View {
             }
             .task(id: todoGroupsRefreshID) {
                 guard !Task.isCancelled else { return }
-                todoGroups = FlowDashboardTodoGroupBuilder(
+                cards.todoGroups = FlowDashboardTodoGroupBuilder(
                     calendar: calendar,
                     dayBoundary: dayBoundary
                 ).build(from: todos)
             }
             .task(id: trendRefreshID) {
-                guard showsTrend, !Task.isCancelled else { return }
+                guard cards.requestsTrend, !Task.isCancelled else { return }
                 refreshTrend(now: .now)
             }
     }
@@ -129,7 +120,7 @@ struct FlowDashboardData: View {
             calendar: calendar,
             dayBoundaryHour: dayBoundary.hour,
             dayRevision: dayRevision,
-            persistenceRevision: persistenceRevision
+            persistenceRevision: taskRevision
         )
     }
 
@@ -148,7 +139,7 @@ struct FlowDashboardData: View {
     }
 
     private var trendRefreshID: FlowDashboardTrendRefreshID? {
-        guard showsTrend else { return nil }
+        guard cards.requestsTrend else { return nil }
         return FlowDashboardTrendRefreshID(snapshot: snapshotRefreshID, todos: todoGroupsRefreshID)
     }
 
@@ -202,12 +193,12 @@ struct FlowDashboardData: View {
         )
         guard !Task.isCancelled, request == snapshotRefreshID,
               let value = projection.materialize(sessions: sessions, breaks: flowBreaks) else { return }
-        snapshot = value
+        cards.apply(value)
     }
 
     private func refreshTrend(now: Date) {
         let builder = DashboardStatisticsBuilder(calendar: calendar, dayBoundary: dayBoundary)
-        trend = FlowDashboardTrend(
+        cards.trend = FlowDashboardTrend(
             days: builder.days(count: 7, endingOn: now, sessions: sessions, breaks: flowBreaks),
             comparison: builder.comparison(on: now, sessions: sessions, breaks: flowBreaks, todos: todos)
         )

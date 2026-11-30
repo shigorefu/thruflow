@@ -6,7 +6,7 @@
 
 import Foundation
 
-struct TodayTodoFilter {
+nonisolated struct TodayTodoFilter {
     var calendar: Calendar = .current
     var dayBoundary: AppDayBoundary = .midnight
 

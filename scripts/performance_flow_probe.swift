@@ -25,8 +25,6 @@ struct PerformanceFlowProbe {
               let seconds = Double(args[2]), seconds > 0, seconds <= 180 else {
             fatalError("Usage: probe idle-sync|active-sync|active-hidden SECONDS (0...180) --uitesting")
         }
-        // Existing production-code bypass returns before any Keychain access.
-        precondition(FlowRecordingDevice.id == "isolated-preview")
         let schema = Schema([Area.self, Project.self, Todo.self, FlowSession.self, FlowSegment.self, FlowBreak.self])
         let container = try ModelContainer(for: schema, configurations: [ModelConfiguration(
             schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)])
@@ -72,7 +70,6 @@ struct PerformanceFlowProbe {
                                     "store_publications": publications,
                                     "active_session_count": try context.fetchCount(FetchDescriptor<FlowSession>()),
                                     "preflight_timer_and_actor_verified": preflightTimerRan && preflightActorRan,
-                                    "recording_device_isolation": "existing --uitesting Keychain bypass",
                                     "isolation": "in-memory SwiftData; unique defaults; no-op notification/widget services",
                                     "limitations": "No SwiftUI, shader, native scene, widgets or CloudKit; supplemental only"]
         print(String(data: try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]), encoding: .utf8)!)

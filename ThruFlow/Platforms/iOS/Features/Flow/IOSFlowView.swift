@@ -335,8 +335,6 @@ struct IOSFlowView: View {
             isVisible: presentationActive,
             selectedTodoID: activeFlowStore.selectedTodoID,
             selectedAreaID: activeFlowStore.selectedAreaID,
-            selectedTodoUpdate: selectedTodo?.updatedAt,
-            selectedTodoAreaID: selectedTodo?.area?.id,
             todos: todoRevisions,
             areas: areaRevisions
         )
@@ -366,11 +364,11 @@ struct IOSFlowView: View {
     }
 
     private var areaRevisions: [IOSFlowRecordRevision] {
-        areas.map { IOSFlowRecordRevision(id: $0.id, updatedAt: $0.updatedAt) }
+        areas.map { IOSFlowRecordRevision(id: $0.id, updatedAt: $0.updatedAt, areaID: nil) }
     }
 
     private var todoRevisions: [IOSFlowRecordRevision] {
-        todos.map { IOSFlowRecordRevision(id: $0.id, updatedAt: $0.updatedAt) }
+        todos.map { IOSFlowRecordRevision(id: $0.id, updatedAt: $0.updatedAt, areaID: $0.area?.id) }
     }
 
     private var dashboardSnapshotRefreshID: IOSFlowDashboardRefreshID {
@@ -695,8 +693,6 @@ private struct IOSFlowSelectedContextRevision: Hashable {
     let isVisible: Bool
     let selectedTodoID: UUID?
     let selectedAreaID: UUID?
-    let selectedTodoUpdate: Date?
-    let selectedTodoAreaID: UUID?
     let todos: [IOSFlowRecordRevision]
     let areas: [IOSFlowRecordRevision]
 }
@@ -742,6 +738,7 @@ private struct IOSFlowProjectRevision: Hashable {
 private struct IOSFlowRecordRevision: Hashable {
     let id: UUID
     let updatedAt: Date
+    let areaID: UUID?
 }
 
 private struct IOSFlowLogicalDayRequest: Hashable {

@@ -282,19 +282,24 @@ native OAuth release checks.
   `FlowBreakInteraction` continue to supply semantic inputs. Native ribbon
   geometry represents accumulated focus and deterministic daily variation. An
   empty Mac day already shows six broad, separately curved ribbons in the
-  neutral palette. As the first Block accumulates, the seventh ribbon, the
-  day's shape and Area colors emerge. Further focus increases the stream's
-  fullness through six Blocks.
+  default palette. The first credited minute supplies the Area colours.
+  A palette change sweeps across the existing ribbons from right to left
+  over 2.4 seconds. As Blocks accumulate, the seventh ribbon and the day's
+  shape emerge. Further focus increases the stream's fullness through six Blocks.
   Its dark/light presentation and rest/growth reactions are macOS-owned;
   rendering equality with the earlier shader is not implied.
 - macOS requests 30 FPS idle and 60 FPS active through Core Animation frame-rate
   ranges. Low Power Mode caps the requested active rate at 30. These are
   scheduling requests, not measured display/GPU frame-rate guarantees.
-  Rendering eligibility retains selected/loaded feature, active scene and key
-  host-window requirements. Hidden, minimized, occluded or detached presentation
-  freezes its retained local animation time; restoring visibility resumes that
-  phase. Reduce Motion keeps a static image and suppresses transient motion.
+  A selected, exposed Flow window continues its focus animation and updates
+  its day data when keyboard focus moves. The idle animation also requires
+  an active scene. Scrolling the stream offscreen, covering or minimizing the
+  window, and hiding the app freeze the retained animation clock. Restoring
+  visibility resumes its phase. Reduce Motion keeps a static image.
   No per-frame application callback is required to detect these changes.
+  The native ribbon view exposes one accessible image. Its localized value
+  changes when the first minute is credited, when the flow grows or when a break
+  begins. Accessibility updates run independently of ribbon geometry.
 - `FlowStreamSurface` and `FlowStreamShader.metal` remain the existing shared
   surface for iOS; watchOS retains its Canvas presentation. This Mac change does
   not migrate either client. Their implementation and validation are outside
@@ -428,11 +433,8 @@ rescheduling validation, Habit materialization, and calendar snapshots are also
 shared. Extract the duplicated UI-to-command wiring rather than creating a
 second calculation or persistence layer.
 
-Connector setup is mostly a positive example: `ConnectorSetupSections`,
-`TogglSetupSections`, mapping rows and Keychain explanation are shared. Provider
-list/dispatch remains a small future extraction; native list/form navigation
-should remain separate. AppKit windows/Menu Bar/keyboard handling and iOS
-keyboard-safe sheets/gestures must retain platform ownership.
+Mac and iOS use shared importer setup sections and mapping rows for Reminders and Todoist.
+Their native connector list, authorization presentation and navigation follow each platform.
 
 ## Test Boundaries
 
@@ -503,11 +505,18 @@ Home Screen and macOS desktop widgets are read-only projections delivered throug
   days, and Large `9 × 10` for 90 days. Every family fills its content area
   without calendar-alignment placeholders.
 
-`ProductWidgetSnapshotSyncView` observes SwiftData in each iOS/macOS application
-process, builds Task and Dots snapshots through shared domain logic, stores
-them in the App Group, and reloads only the affected widget kinds. The Widget
-Extension decodes snapshots; it never opens SwiftData, CloudKit, or a second
-business-rule engine. Widget taps deep-link to Flow, Tasks, or Statistics. The
+`ProductWidgetSnapshotSyncView` listens for committed changes in the Mac and
+iOS hosts. A Task or Project change refreshes the Tasks widget. A Flow session
+or segment change refreshes Dots. Area changes and unclassified remote imports
+refresh both. Each widget coalesces requests independently. Activation, clock
+changes and the configured day boundary also refresh the snapshots.
+`ProductWidgetProjectionActor` reads the scheduled day for Tasks and 180 logical
+days for Dots on a utility task. It includes recent segments of older sessions
+and credits a legacy session without segments on its start day. A current
+request publishes its immutable snapshot to the App Group and reloads its own
+widget kind. Demo and screenshot schemes keep their fixtures out of the App Group.
+The Widget Extension decodes these snapshots. Widget taps deep-link to Flow,
+Tasks or Statistics. The
 App Group capability must be provisioned for the iOS app, macOS app, and the
 shared Widget Extension. ActivityKit rendering remains conditionally compiled
 for iOS; macOS embeds only the three regular WidgetKit configurations.
@@ -566,21 +575,62 @@ Related sessions keep their context on rest and series records. An explicit
 global search can query the entire history. Area and Project data is grouped
 when the visible Area board receives it.
 
+On Mac, the inline Task composer owns its draft and validation. The calendar
+passes its selected date and provides recent suggestions from the existing Task
+query. The first focused request sorts the captured modification dates. The
+composer reuses that order until the Todo revision changes. It mounts the native
+suggestion panel when there are suggestions or a visible quick-input legend.
+The day and week sidebar mounts its calendar cells when the first snapshot is ready.
+In History, the period summary and the Task or Area breakdown share one report. Area rows consume
+pre-grouped tasks and sessions. Weekly Task sections reuse each day's filtered
+rows. The Area board prepares active and archived columns when records or column
+order change. Drag highlights and opening the editor reuse those columns.
+The Statistics screen retains chart options across scrolling. Its distribution,
+trend and calendar controls observe their own selection and reuse the same
+period request when a display option changes.
+The Mac Settings window composes preference sections around the shared
+`AppSettings`. The Data section owns the reset confirmation, command state and
+active-session guard. Connector navigation passes the existing store to each
+provider card. Each import label subscribes to its provider’s connection. A detail requests its Area mappings when opened.
+
 The Flow dashboard owns bounded rolling queries for the recent 16-day session,
 break, and scheduled-task window needed by its daily presentation and weekly
 habit planning. Habit materialization receives that bounded task set and does
 not repeat the all-history duplicate reconciliation during navigation. The
 dashboard retains its last projection while visible queries refresh it.
 
-Statistics uses `StatisticsProjectionActor`, a dedicated SwiftData
-`@ModelActor` whose presentation context is created away from the main actor.
-It fetches the selected range once and passes immutable input to concurrent
-calculations for the overview, daily focus, trend, distribution, estimate
-accuracy, Habit completion, and Dots. Each card receives its result as soon as it is ready. A complete snapshot
-also contains CSV rows and is eligible for the app root's four-entry cache.
-Entries match the filter, calendar, and day boundary. Reopening Statistics can
-reuse the matching snapshot while it refreshes. Typed searches keep a debounce
-and canceled requests cannot replace the visible report.
+On Mac, the window owns one `MacFlowDashboardCards` instance. The dashboard
+composes its player, timeline, stream, task columns and statistics panel. Each
+consumer observes its own values. A day update prepares session groups once.
+Task and Habit rows use a separate revision, and the statistics panel requests
+its distribution or trend when that page enters the viewport. The native player
+and timeline start their display clocks only while exposed.
+
+Statistics uses `StatisticsProjectionActor` to read the selected range in its own
+SwiftData context. A visible `StatisticsCardRequest` shares that immutable input
+across requested cards. Each window retains up to four partial or complete
+presentations. The report key includes filter, calendar, logical day, day boundary
+and committed data revision. Reopening the same report can reuse every loaded
+card without fetching the report again. When additional cards enter the viewport,
+the screen requests missing kinds and passes already prepared cards to the actor.
+A hidden screen cancels ongoing reads. A lightweight save/import observer records
+changes so an older result cannot overwrite a newer revision. CSV export reads
+the selected export range separately.
+
+### Statistics card data flow
+
+```mermaid
+flowchart TD
+  Screen["Mac or iOS Statistics screen"] -->|"compose"| Overview["Overview card"]
+  Screen -->|"compose"| Trend["Trend card"]
+  Screen -->|"check requested cards"| Cache["Window report cache"]
+  Screen -->|"request missing cards"| Request["StatisticsCardRequest"]
+  Data["SwiftData"] -->|"selected records"| Actor["StatisticsProjectionActor"]
+  Actor -->|"immutable inputs"| Request
+  Request -->|"completed cards"| Cache
+  Cache --> Overview
+  Cache --> Trend
+```
 
 The macOS and iOS card workspaces request the selected Week/Month/Year or exact custom
 date range together with its immediately preceding equal-length comparison
@@ -613,8 +663,12 @@ of its bounded 180-day source and family-specific output ranges.
 The launch-wide Flow progress repair follows the same rule. The composition
 root waits until the first presentation has settled, then
 `FlowProgressReconciliationActor` performs the full-store reconciliation in its
-own SwiftData model context and saves only when values changed. It is not part
-of feature view creation or a navigation transaction.
+own SwiftData model context. It traverses eligible sessions and segments once
+to total the requested Tasks and Areas independently. Repeated reconciliation
+leaves timestamps and the context untouched when the totals match.
+The calendar can also rule out duplicate Habit occurrences from a complete Task
+query before loading any history for duplicate repair. The rolling Flow window
+retains its bounded-input behavior.
 
 Query results used as change feeds are sorted by `updatedAt` descending. Their
 refresh identifiers read the first timestamp instead of scanning the complete
@@ -622,13 +676,12 @@ history on every SwiftUI body evaluation. User-visible ordering is applied by
 the relevant shared sorter or feature projection, independently of query
 ordering.
 
-Tasks calendar rendering follows the same projection rule without introducing
-a second source of truth. `TaskCalendarSnapshot` creates one immutable,
-render-scoped index from the current SwiftData `@Query` result: active Tasks by
-day and UUID, plus the overdue/undated backlog. Day, week, month, and the macOS
-mini-calendar reuse that index instead of independently scanning every Task for
-every visible cell. The snapshot is discarded with the render and never owns
-persistence or cross-navigation state.
+Each Tasks workspace retains an index of active Tasks by day and UUID plus
+overdue and undated groups. Visible SwiftData queries validate record membership,
+versions, calendar policy and logical day on return. Matching inputs reuse the
+index. The Mac composer also reuses recent suggestions when Todo versions match.
+Hidden workspaces pause their queries. The older iPad split navigation retains
+visited Tasks and Statistics destinations to preserve editing and picker state.
 
 Habit occurrence materialization is not part of a date-selection transaction.
 Tasks surfaces perform one full reconciliation after their initial frame, then
@@ -694,20 +747,6 @@ the same palette, daily seed, growth, speed, and mode parameters. The Watch
 Tasks page creates new records through a platform form composed of system
 pickers and steppers; it inserts the same shared `Todo` model without adding a
 second task-creation service or watch-only business rules.
-
-### Toggl Track time export
-
-`TogglExportBuilder` projects completed, device-owned Flow segments into immutable
-focused-time payloads. `TogglTrackClient` owns HTTP and DTOs separately from task
-connector clients. `TogglExportStore` owns mapping, activation boundary, the durable
-outbox, receipt recovery and explicit-action request coalescing; it never holds
-SwiftData models across network awaits or saves an editor's context. A background
-model actor prepares eligible payloads, and `TogglBackgroundFileStorage` lazily
-loads and atomically persists the local queue off MainActor. No startup/foreground
-loop or periodic retry is scheduled. The existing connector Keychain handles the
-Track token; `FlowRecordingDevice` provides device-only export ownership. Shared
-`TogglSetupSections` supplies form content while native macOS/iOS views retain
-navigation ownership. See `docs/CONNECTORS.md` for delivery and retry rules.
 
 ### Optional Projects and Area lifecycle (1.4.0)
 

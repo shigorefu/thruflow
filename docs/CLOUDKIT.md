@@ -187,11 +187,9 @@ provisioning profiles for the app and each embedded extension. These signing
 assets stay outside the repository and must be checked in Xcode and App Store
 Connect as part of every release gate.
 
-Toggl Track export adds the optional String `FlowSession.recordingDeviceID`.
-Before releasing it, deploy that additive field through the normal Development
-and Production schema gates. Legacy nil values are retained; do not backfill
-ownership. Tokens and the export outbox are device-local. Two-device verification
-must confirm that only the Flow's originating device exports its completed record.
+The former Toggl integration added the optional String `FlowSession.recordingDeviceID`.
+Version 1.5.1 retains the deployed field for compatibility with existing devices.
+New sessions use the nil default. Removing the exporter changes application code only.
 
 ### 1.3.1 Habit occurrence field
 

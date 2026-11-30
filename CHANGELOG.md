@@ -5,16 +5,18 @@ Release dates below record GitHub publication in Asia/Tokyo (JST).
 
 ## [Unreleased 1.5.1]
 
-Candidate version **1.5.1**, build **17**. This is a local build candidate;
-publication, upload and App Review submission are not claimed.
+Candidate version **1.5.1**, build **17**, on the development branch.
+App Store publication is tracked separately in [Release](docs/RELEASE.md).
 
 - Suspend hidden and minimized Flow presentation work while preserving timer
   elapsed time, editor drafts and immediate restore/pause/resume catch-up.
 - Resolve selected Task context outside timer ticks and calculate dashboard
   projections in the background from reusable immutable inputs.
-- Run connector delivery only after explicit relevant actions, with background
-  provider processing, coalesced requests and lazy durable Toggl file access.
-  Preserve newer checkbox commands and uncertain-export retry safeguards.
+- Apple Reminders and Todoist deliver pending checkbox changes after relevant actions.
+- Removed Toggl Track from Mac, iPhone and iPad, including automatic focus export.
+- The Tasks screen reuses its calendar and Statistics reopens previously loaded cards on Mac and iOS.
+  A relevant save, remote change or new logical day refreshes the affected presentation.
+- Mac Flow animates on Play and adopts the selected Area’s color after the first credited minute.
 - Load Statistics cards when requested and reuse report inputs; replace recurring
   housekeeping with relevant data events and semantic deadlines. Resource gains
   and signed-device behavior require the separate validation record.
@@ -40,7 +42,7 @@ Proposed localized App Store notes are in [the release draft](docs/releases/1.5.
 - Prefer server notification delivery on Mac and iOS with an on-device safety
   notification. A per-device switch restores local scheduling without changing
   iCloud or connectors. Actual signed-device delivery remains unverified; see
-  [release preparation](docs/RELEASE.md#preparing-150-build-16--2026-11-24).
+  [release preparation](docs/RELEASE.md#local-validation).
 
 ## [1.4.1] - 2026-11-12
 

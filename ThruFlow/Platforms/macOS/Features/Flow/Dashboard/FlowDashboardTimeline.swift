@@ -10,7 +10,7 @@ struct FlowDashboardTimeline: View {
     @EnvironmentObject private var activeFlowStore: ActiveFlowStore
     @EnvironmentObject private var settings: AppSettings
 
-    let snapshot: FlowDashboardSnapshot
+    let snapshot: MacFlowDashboardCards.Timeline
     let now: Date
     @Binding var hoveredTimelineItem: TimelineItem?
     @Binding var selectedTimelineItem: TimelineItem?
@@ -388,7 +388,7 @@ struct FlowDashboardTimeline: View {
 
     private func timelineItem(
         at x: CGFloat,
-        snapshot: FlowDashboardSnapshot,
+        snapshot: MacFlowDashboardCards.Timeline,
         range: FlowTimelineRange,
         totalWidth: CGFloat
     ) -> TimelineItem? {
@@ -435,7 +435,6 @@ struct FlowDashboardTimeline: View {
     }
 
     private func deleteTimelineSegment(_ segment: FlowDashboardSegment) {
-        let sessionID = segment.session.id
         selectedTimelineItem = nil
 
         do {
@@ -455,7 +454,6 @@ struct FlowDashboardTimeline: View {
         }
 
         guard modelContext.saveReporting(.flowUpdate) else { return }
-        ConnectorUserActionCenter.flowHistoryCommitted(sessionIDs: [sessionID], modelContext: modelContext)
     }
 }
 

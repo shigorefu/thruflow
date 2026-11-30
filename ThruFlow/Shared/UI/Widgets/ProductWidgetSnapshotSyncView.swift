@@ -1,106 +1,96 @@
 #if os(iOS) || os(macOS)
+import Combine
+import CoreData
 import SwiftData
 import SwiftUI
 import WidgetKit
 
 struct ProductWidgetSnapshotSyncView: View {
     @Environment(\.scenePhase) private var scenePhase
-    @State private var refreshRevision = 0
+    @Environment(\.appDayBoundary) private var dayBoundary
+    @Environment(\.calendar) private var calendar
+    @Environment(\.modelContext) private var modelContext
+    @State private var revisions = ProductWidgetSnapshotRevisions()
+    @State private var clock = Date.now
+    @State private var tasksRunner = ProductWidgetSnapshotRequestRunner()
+    @State private var dotsRunner = ProductWidgetSnapshotRequestRunner()
+
+    private var tasksRequest: ProductWidgetSnapshotRequest { request(revision: revisions.tasks) }
+    private var dotsRequest: ProductWidgetSnapshotRequest { request(revision: revisions.dots) }
+
+    private func request(revision: Int) -> ProductWidgetSnapshotRequest {
+        ProductWidgetSnapshotRequest(calendar: calendar, dayBoundary: dayBoundary,
+                                     logicalDay: dayBoundary.day(containing: clock, calendar: calendar), revision: revision)
+    }
 
     var body: some View {
         Color.clear
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
-            .background {
-                TasksWidgetSnapshotSyncView(refreshRevision: refreshRevision)
-                DotsWidgetSnapshotSyncView(refreshRevision: refreshRevision)
+            .task(id: tasksRequest) {
+                guard !ScreenshotMode.isEnabled(), !AppModelContainerFactory.usesDemoData else { return }
+                let request = tasksRequest
+                let container = modelContext.container
+                await tasksRunner.run {
+                    try await ProductWidgetProjectionActor.tasks(container: container, now: .now,
+                        calendar: request.calendar, dayBoundary: request.dayBoundary)
+                } publish: { snapshot in
+                    guard request == tasksRequest, !Task.isCancelled else { return }
+                    var snapshot = snapshot
+                    snapshot.generatedAt = .now
+                    ProductWidgetSnapshotStore().saveTasks(snapshot)
+                    WidgetCenter.shared.reloadTimelines(ofKind: ProductWidgetSnapshotStore.tasksWidgetKind)
+                }
             }
+            .task(id: dotsRequest) {
+                guard !ScreenshotMode.isEnabled(), !AppModelContainerFactory.usesDemoData else { return }
+                let request = dotsRequest
+                let container = modelContext.container
+                await dotsRunner.run {
+                    try await ProductWidgetProjectionActor.dots(container: container, now: .now,
+                        calendar: request.calendar, dayBoundary: request.dayBoundary)
+                } publish: { snapshot in
+                    guard request == dotsRequest, !Task.isCancelled else { return }
+                    var snapshot = snapshot
+                    snapshot.generatedAt = .now
+                    ProductWidgetSnapshotStore().saveDots(snapshot)
+                    WidgetCenter.shared.reloadTimelines(ofKind: ProductWidgetSnapshotStore.dotsWidgetKind)
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)
+                .merge(with: NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange))
+                .receive(on: RunLoop.main)) { notification in
+                    revisions.recordChange(notification)
+                }
+            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)
+                .merge(with: NotificationCenter.default.publisher(for: .NSSystemClockDidChange))
+                .merge(with: NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange))) { _ in
+                    clock = .now
+                    revisions.refreshAll()
+                }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { refreshRevision += 1 }
+                if phase == .active {
+                    clock = .now
+                    revisions.refreshAll()
+                }
             }
-            .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
-                refreshRevision += 1
-            }
-    }
-}
-
-// Separate observation scopes keep checkbox changes out of the Flow-history projection.
-private struct TasksWidgetSnapshotSyncView: View {
-    @Environment(\.appDayBoundary) private var dayBoundary
-    @Environment(\.calendar) private var calendar
-    @Query(sort: \Todo.updatedAt) private var todos: [Todo]
-    @Query(sort: \Area.updatedAt) private var areas: [Area]
-    let refreshRevision: Int
-
-    private var contentVersion: Int {
-        var hasher = Hasher()
-        hasher.combine(refreshRevision)
-        hasher.combine(calendar)
-        hasher.combine(dayBoundary.hour)
-        todos.forEach {
-            hasher.combine($0.id)
-            hasher.combine($0.updatedAt)
-            hasher.combine($0.area?.id)
-        }
-        areas.forEach {
-            hasher.combine($0.id)
-            hasher.combine($0.updatedAt)
-        }
-        return hasher.finalize()
-    }
-
-    var body: some View {
-        Color.clear
-            .task(id: contentVersion) {
-                // Let the checkmark render first and coalesce rapid edits.
-                do { try await Task.sleep(for: .milliseconds(350)) }
-                catch { return }
-                guard !Task.isCancelled, !ScreenshotMode.isEnabled() else { return }
-                let snapshot = ProductWidgetSnapshotBuilder(
-                    calendar: calendar, dayBoundary: dayBoundary
-                ).tasksSnapshot(todos: todos)
-                ProductWidgetSnapshotStore().saveTasks(snapshot)
-                WidgetCenter.shared.reloadTimelines(ofKind: ProductWidgetSnapshotStore.tasksWidgetKind)
+            .task(id: ProductWidgetDaySchedule(active: scenePhase == .active, calendar: calendar,
+                                               dayBoundary: dayBoundary, clock: clock)) {
+                guard scenePhase == .active, !ScreenshotMode.isEnabled() else { return }
+                let next = AppRefreshSchedule.nextLogicalDay(after: .now, calendar: calendar, dayBoundary: dayBoundary)
+                do {
+                    try await Task.sleep(for: .seconds(max(0, next.timeIntervalSinceNow)))
+                    guard !Task.isCancelled else { return }
+                    clock = .now
+                } catch { }
             }
     }
 }
 
-private struct DotsWidgetSnapshotSyncView: View {
-    @Environment(\.appDayBoundary) private var dayBoundary
-    @Environment(\.calendar) private var calendar
-    @Query(sort: \Area.updatedAt) private var areas: [Area]
-    @Query(sort: \FlowSession.updatedAt) private var sessions: [FlowSession]
-    let refreshRevision: Int
-
-    private var contentVersion: Int {
-        var hasher = Hasher()
-        hasher.combine(refreshRevision)
-        hasher.combine(calendar)
-        hasher.combine(dayBoundary.hour)
-        areas.forEach {
-            hasher.combine($0.id)
-            hasher.combine($0.updatedAt)
-        }
-        sessions.forEach {
-            hasher.combine($0.id)
-            hasher.combine($0.updatedAt)
-            hasher.combine($0.resolvedSegments.count)
-        }
-        return hasher.finalize()
-    }
-
-    var body: some View {
-        Color.clear
-            .task(id: contentVersion) {
-                do { try await Task.sleep(for: .milliseconds(350)) }
-                catch { return }
-                guard !Task.isCancelled, !ScreenshotMode.isEnabled() else { return }
-                let snapshot = ProductWidgetSnapshotBuilder(
-                    calendar: calendar, dayBoundary: dayBoundary
-                ).dotsSnapshot(sessions: sessions)
-                ProductWidgetSnapshotStore().saveDots(snapshot)
-                WidgetCenter.shared.reloadTimelines(ofKind: ProductWidgetSnapshotStore.dotsWidgetKind)
-            }
-    }
+private struct ProductWidgetDaySchedule: Equatable {
+    let active: Bool
+    let calendar: Calendar
+    let dayBoundary: AppDayBoundary
+    let clock: Date
 }
 #endif

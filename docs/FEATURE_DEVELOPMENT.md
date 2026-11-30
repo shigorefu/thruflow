@@ -185,3 +185,12 @@ an injected clock rather than wall-clock sleeps.
 - Measure added queries, requests, CPU and memory using the paired Release
   protocol. Update the owning specifications and decision record when behavior
   changes. Report unavailable runtime evidence explicitly.
+
+## Returning to a feature
+
+Keep prepared output with the window when navigation can remove its view.
+Validate the complete input key before starting a read. A cached Statistics card
+satisfies its own request even if other cards have never been opened. Tasks keeps
+its query validation on the visible screen and skips rebuilding a matching calendar.
+When evaluating this pattern, include the first click and repeated visits in a
+Release sample. Steady-state measurements answer a different question.

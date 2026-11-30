@@ -22,6 +22,18 @@ nonisolated struct StatisticsPresentationCards: Sendable {
 
     init() {}
 
+    subscript(kind: StatisticsCardKind) -> StatisticsPresentationUpdate? {
+        switch kind {
+        case .summary: summary.map(StatisticsPresentationUpdate.summary)
+        case .trend: trend.map(StatisticsPresentationUpdate.trend)
+        case .dailyFocus: dailyFocus.map(StatisticsPresentationUpdate.dailyFocus)
+        case .estimateAccuracy: estimateAccuracy.map(StatisticsPresentationUpdate.estimateAccuracy)
+        case .distribution: distribution.map(StatisticsPresentationUpdate.distribution)
+        case .habits: habits.map(StatisticsPresentationUpdate.habits)
+        case .days: days.map(StatisticsPresentationUpdate.days)
+        }
+    }
+
     init(snapshot: StatisticsPeriodSnapshot) {
         summary = StatisticsPresentationSummary(
             summary: snapshot.summary, previousSummary: snapshot.previousSummary

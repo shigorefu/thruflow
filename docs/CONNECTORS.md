@@ -1,8 +1,6 @@
 # Connectors
 
-This document describes the local connectors shipped in 1.3.0/1.3.1 and the
-1.4.0 improvements identified below. Historical verification notes do not
-establish completion of the current device and deployment checks.
+This document describes the two task importers in 1.5.1 and their device verification workflow.
 Apple Reminders and Todoist run directly from macOS, iPhone, and iPad. The
 existing local SwiftData/CloudKit core remains usable without any connection.
 APNs, webhooks, and an application server are outside this implementation.
@@ -17,9 +15,10 @@ the right. Each Area can select multiple sources; a source belongs to only one
 Area to avoid ambiguous imports. Unmapped sources are excluded. Save settings
 persists the mapping without importing; Import saves and synchronizes. Clearing
 all mappings stops imports. Changing a destination affects newly imported Tasks
-only; existing Tasks keep their local Area and history. Toggl uses the same row
-presentation with one existing project per Area and retains its outgoing-only
-behavior.
+only. Existing Tasks keep their local Area and history.
+
+Both supported task importers keep their mappings when paused. Resuming an
+importer allows its existing explicit sync and completion actions to run.
 
 Legacy source selections resolve to their former destination without losing
 any selected lists. Per-source UUID mappings live in the existing device-local
@@ -141,6 +140,13 @@ into a Habit Area, the external link excludes it from generated-Habit planning,
 deduplication, template rewrites, and pause-driven removal.
 
 ## Credentials and settings
+
+On macOS, Todoist credentials use the data protection Keychain. Background delivery
+queries this store with interaction disabled. If an explicit foreground credential
+read finds no item, it may copy the existing login Keychain item for the same provider.
+A subsequent background action can read the copied credential. Explicit disconnect
+removes the legacy item before the primary item. iOS keeps its existing Keychain
+configuration. See [Apple’s Mac keychain guide](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains).
 
 `ConnectorKeychain` stores Todoist access/refresh tokens as generic-password
 items under service `com.shigorefu.thruflow.connectors.v1`. Items are
@@ -305,133 +311,10 @@ Before release:
   release checks. No new pricing is introduced by this implementation, and the
   existing free, ad-free core commitment remains unchanged.
 
-## Toggl Track: outgoing focus time
+## Retired time export
 
-Toggl Track is a separate time-export connector, not a task importer and not
-Toggl Focus / Toggl 2.0. macOS and iOS offer it in the same connector list.
-The user enters a Track API token from <https://track.toggl.com/profile>, selects
-one workspace, maps any active Areas (including Habits) to existing active
-projects, saves those mappings, then enables automatic export with the switch. Unmapped Areas
-are excluded. Tokens remain in the existing per-device Keychain; no backend,
-client secret, OAuth callback, or website change is needed for this connector.
-
-Project choices use active projects returned by `/me/projects`, filtered by the
-selected workspace. The undocumented `can_track_time` hint is not a visibility
-or configuration gate: Track can return `false` for active account projects.
-Actual export authorization is enforced by the write endpoint; errors remain
-visible and failed exports are not acknowledged.
-
-Only completed FlowSessions created and started after activation on the current
-recording device are eligible. A pause/resume of automatic export establishes a
-new start boundary; it does not backfill disabled periods. Existing queued jobs
-remain pending. Legacy records without a recording-device identifier, imported
-history, active/provisional/interrupted sessions, and records started on another
-device (including Watch) are not automatically exported. If a Flow is continued
-on another device, its originating Mac/iPhone exports it after receiving the
-completed record. That device must run the app with its connector enabled.
-
-Each completed context segment creates one completed time entry: Task title
-(or Area name), mapped project, segment start, and exact focused seconds. Empty segment relationships wait for delivery; they do not fall back to a whole-session entry. Partial segment delivery is
-not exported until segment focus totals match the session total. Breaks and
-paused seconds are excluded. Toggl accepts start plus duration; when a segment
-contains pauses, its derived stop is start plus focused duration rather than the
-wall-clock end. No remote timer is started/stopped. Entries receive a single
-`ThruFlow` tag and `created_with: ThruFlow`. Workspace rules must permit this tag.
-
-### Delivery semantics
-
-The application writes an atomic local JSON outbox before POST, then stores
-remote IDs as durable receipts. Job identity includes account, session, and
-segment UUIDs; every job is also restricted to its recording device. Jobs and
-receipts are local, not CloudKit records, and never contain API tokens. The
-optional `FlowSession.recordingDeviceID` travels through CloudKit, while its
-matching random device identity remains in a ThisDeviceOnly Keychain item.
-This prevents two devices independently exporting the same CloudKit session
-without relying on distributed locks or synchronization timing.
-
-Definite pre-connection failures and rejected requests remain retryable. Before
-POST, a job is marked uncertain on disk. A timeout, cancellation, malformed
-success response, process exit, or failed receipt save leaves it uncertain.
-The next attempt reads the narrow original start-time range and adopts only a
-unique match of workspace, project, start, focused duration, description, and
-the ThruFlow tag. Multiple or absent matches never trigger another automatic
-POST. The UI lets the user inspect Toggl and explicitly authorize retry if the
-entry is absent; this confirmation explains duplicate risk. The Track API does
-not supply an assumed idempotency contract. An explicit retry after a lost
-response can duplicate a remote entry; automatic sending does not silently
-make that decision.
-
-Export runs only after explicit Enable/Send now/Retry actions or a successfully
-committed local completed Flow or History command. It has no foreground/startup
-loop or timed retry. Coalesced background workers own session reads, candidate
-construction and durable JSON outbox I/O. The full outbox is loaded lazily after
-the first relevant action or explicit Toggl settings opening, not at app startup.
-Already captured sessions are excluded before payload construction, and unchanged
-outboxes are not rewritten. No pending jobs means no provider requests. The API
-client retains request spacing and quota safeguards. Account identity
-is verified before draining an outbox. Reconnect to another account cannot send
-the previous account's jobs; disconnect stops export and removes the token,
-while retaining local/remote history and receipts. Same-account pending jobs
-can resume after reconnect and re-enabling. Deleting a Flow before its first
-successful dispatch cancels its unsent job. Already exported or uncertain jobs
-are never deleted remotely. Captured sessions and their payloads are immutable; later local edits
-and deletions are not synchronized in this first outgoing-only version.
-
-### Verification and release gates
-
-Tests use stubbed HTTP and isolated SwiftData/queue stores, covering authorization,
-request payloads, projects, quota handling, segment projection, device ownership,
-relaunch, lost responses, storage failures, account changes, and disconnect.
-Real-account consent, quota/tags/project permissions, signed two-device handoff,
-and receipt recovery remain integration checks before release. No real customer
-token or Toggl account is used by automated tests.
-
-API references:
-- <https://engineering.toggl.com/docs/authentication/>
-- <https://engineering.toggl.com/docs/track/api/me/>
-- <https://engineering.toggl.com/docs/track/api/time_entries/>
-
-### Keychain interaction
-
-Toggl may request Keychain access when the user connects or explicitly switches
-automatic export on. Opening setup, loading projects, synchronization, retry and
-disconnect all use noninteractive access. A sync failure stays visible in red
-under Toggl. The Mac login keychain requires a scoped legacy interaction guard
-in addition to the authentication context used by the data protection keychain.
-The guard covers synchronous operations only and restores the previous setting.
-Existing Keychain records are retained. An authorized Toggl token and recording
-identity can be reused in memory during the app session.
-
-The three provider switches preserve credentials and mappings when turned off.
-Reminders and Todoist skip automatic and manual sync while paused. Existing
-import connections default to enabled. Toggl preserves its pending outbox and
-receipts. Re-enabling sets a new export cutoff for new work.
-
-### Export feedback (1.4.0)
-
-Authentication and automatic export are separate states. A connected token does
-not enable delivery. Choose and save the Area/project mapping, then switch on
-automatic export. The setup header shows the saved export state. Unsaved changes
-disable the export switch and Send now until applied. Turning export on sets a
-new activation boundary and does not backfill records made while paused.
-
-A synchronization attempt reports no new eligible records, a count of confirmed
-deliveries (including recovered receipts), or waiting for queued Flows to finish.
-No eligible records means no API request and does not advance Last sent. A
-missing recording identity now reports an actionable error instead of silently
-returning. Explicit enable or reconnect can recover Keychain access; automatic synchronization
-never authorizes it and old records are never assigned a new recording identity.
-
-On 2026-10-16, live inspection of the installed 1.3.1 (12) confirmed a saved
-connection with automatic export disabled. Re-enabling and saving succeeded.
-A new 84-second diagnostic Flow then appeared in Toggl Track under the mapped
-project with the ThruFlow tag; the app queue returned to zero. This verifies
-outgoing delivery from the installed macOS release. The new feedback UI itself
-has source review and build coverage, not a device interaction test. This configuration explains the
-observed lack of new outgoing records; the identity error was a separate
-source-level silent-failure path, not an established cause on that installation.
-
-The full macOS suite passed 481 tests in 46 suites, including eight new Toggl
-regressions; macOS and iOS/embedded Watch Release builds passed without compiler
-warnings. Both client agents agreed on the shared behavior and reviewed each
-other's changes. Physical iPhone execution remains unverified.
+Version 1.5.1 removes the Toggl Track integration on Mac, iPhone and iPad.
+Completing or editing a Flow no longer schedules an export. Previously sent
+time entries stay in the user's Toggl account. The app leaves the former local
+queue and credentials in place and never opens them. Existing Flow history
+remains readable across versions.

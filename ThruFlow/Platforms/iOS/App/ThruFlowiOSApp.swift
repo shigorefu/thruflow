@@ -124,8 +124,10 @@ struct ThruFlowiOSApp: App {
                     }
                 }
                 .background {
-                    if !onboarding.isPresented, !isScreenshotMode {
+                    if !onboarding.isPresented, !isScreenshotMode, !AppModelContainerFactory.usesDemoData {
                         ProductWidgetSnapshotSyncView()
+                            .environment(\.calendar, settings.effectiveCalendar)
+                            .environment(\.appDayBoundary, settings.dayBoundary)
                         ReviewRequestGate()
                     }
                 }

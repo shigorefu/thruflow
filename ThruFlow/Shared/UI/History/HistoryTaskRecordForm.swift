@@ -670,9 +670,6 @@ struct HistoryTaskRecordForm: View {
             }
 
             try modelContext.save()
-            if let session = recorded?.flowSession {
-                ConnectorUserActionCenter.flowHistoryCommitted(sessionIDs: [session.id], modelContext: modelContext)
-            }
             if let todo = recorded?.todo, todo.measurement == .checkbox,
                todo.externalTaskLink?.completionChanges?.isEmpty == false {
                 ConnectorUserActionCenter.taskCompletionCommitted(todoIDs: [todo.id], modelContext: modelContext)

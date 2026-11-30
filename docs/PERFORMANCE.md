@@ -13,6 +13,115 @@ branch. The version remains 1.5.1. Earlier 1.5.0 publication is not inferred fro
 this branch name. Baseline and candidate measurements must identify their exact
 commit and dirty diff, toolchain, hardware, OS, build flags and fixture.
 
+## Mac Flow playback — 2026-11-30
+
+In the Mac demo, the timer counted from 12:00 to 11:55 while every sampled
+ribbon block kept the same brightness. With the dashboard visibility fix and
+retained transform, 73.9% and 80.6% of the 4,725 sampled blocks changed across
+two successive pairs at zero credited Blocks. Measurements compared mean luma
+in 8 × 8 pixel blocks within the stream, with a 2/255 change threshold, in
+the same 2,834 × 1,846 window image. The countdown and text were outside the
+sample.
+
+On the M4, signed Release `3b0f684d0cfb0c42d2e21199b529189405f76f91f654dffffe9962c0038e85ce`
+with Production entitlements used 3.93% mean process CPU and 119.6 MiB mean
+RSS over 30.0 seconds of active focus. Peak one-second CPU was 18.29%.
+A separate idle sample included a timer start and cannot establish idle cost.
+These measurements precede the palette correction.
+
+On the 1.5.1 palette candidate, both Mac Demo UI tests passed. With an orange
+task, 0 of 1,600 points in the middle of the visible stream were orange before
+Play. After the first credited minute, 1,328 points (83%) were orange at zero
+Blocks. A separate test sampled successive frames before the first minute.
+The 49 dashboard, retained-ribbon and palette-transition checks also passed.
+
+The final December 1 Mac Demo run repeated both UI checks. In the captured
+1,732 × 430 stream, 0 of 1,600 sampled points were orange before Play. After
+the first credited minute 1,335 (83.4%) were orange. The test captured the
+display containing the stream and sampled only the interior of its frame.
+
+The palette candidate also ran against the Mac Production store. During a new
+focus session the retained ribbons adopted the selected area's blue after the
+first credited minute, while the dashboard still showed zero Blocks. The
+three-minute session was saved and the idle Play control returned.
+
+| Foreground Flow, signed Release `fc6667f98a63` | Sample | Mean CPU | Peak one-second CPU | Mean RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Timer stopped | 30 s | 0.014% | 0.22% | 142.2 MiB |
+| Timer running | 55 s | 3.58% | 19.29% | 177.5 MiB |
+
+The counters cover the application process on the M4 with a 15-second warm-up.
+Core Animation compositor and GPU work are outside these process CPU figures.
+
+## Mac feature screens — November 30 through December 1, 2026 (JST)
+
+Each screen ran on the in-memory Mac Demo first and then in a signed Release
+process using the local Production store. The samples below cover a foreground
+window at rest after the interaction. Each measured interval starts after a
+separate 15-second warm-up. Each hash identifies the Release executable used for that row.
+
+| Screen and observed interaction | Executable SHA-256 prefix | Measured time | Mean process CPU | Peak one-second CPU | Mean RSS |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Tasks, enter and clear a draft | `b999fa722f93` | 20 s | 0.005% | 0.07% | 212.1 MiB |
+| History, day report for the saved focus session | `c8fe650f20d0` | 20 s | 0.005% | 0.05% | 181.3 MiB |
+| Areas, open the archive and return to active columns | `1ab7a041d04f` | 20 s | 0.108% | 2.07% | 143.4 MiB |
+| Statistics, select an Area in the weekly distribution | `e896648e9213` | 20 s | 0.017% | 0.18% | 159.7 MiB |
+| Settings, open and dismiss the appearance picker | `b47a15c22d03` | 20 s | 0.002% | 0.04% | 188.1 MiB |
+| Connectors, return from both supported provider details | `42d40efdd453` | 20 s | 0.003% | 0.022% | 174.1 MiB |
+
+These observations describe steady process CPU on the local data set. Input
+latency, scrolling frame time and battery use require separate measurements.
+The per-second counters and Demo palette evidence are available locally in
+`DerivedData/MacViewChecks`.
+
+An earlier full Demo run exposed an empty-store test that inherited the seeded
+Demo workspace. It now selects an explicitly empty in-memory container and checks
+the committed result from a second context.
+
+## Mac sidebar switching — 2026-12-01
+
+The two signed builds ran in the foreground on the same M4 and macOS 27.2.1
+with the same local Production store, Japanese locale and stopped timer. For
+each run the ThruFlow window was placed on the built-in Retina display and its
+capture size checked at 1,470 × 923. Both connector detail screens were opened
+and dismissed before starting on Flow.
+One pass visits Tasks, Statistics and Flow, in that order. For each executable
+the first pass opens the workspaces and five more passes measure warm returns.
+The click starts the interval and the first accessibility read confirming the
+selected destination and its controls ends it. The wall time includes the
+automation and the accessibility traversal. It is not a first-frame measurement.
+
+Process CPU time is the change in cumulative user and system time for the
+verified signed executable. Samples use a 50 ms interval, with interpolation
+at the recorded click and confirmation timestamps. The figures exclude Xcode,
+the compiler and the system compositor.
+
+| Destination | First visit CPU, before → after | Warm CPU, before → after | Warm CPU change | First visit wall, before → after | Warm wall, before → after |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Tasks | 1,027 → 699 ms | 776 → 334 ms | −57% | 1,537 → 1,134 ms | 1,240 → 802 ms |
+| Statistics | 1,110 → 1,054 ms | 529 → 445 ms | −16% | 1,259 → 1,210 ms | 937 → 873 ms |
+| Flow | 442 → 334 ms | 437 → 334 ms | −24% | 791 → 708 ms | 784 → 715 ms |
+
+A second pair of independent launches used three passes and waited for
+populated content in each destination. The checks required a Task progress row,
+the Statistics summary with current and previous values, and the Flow daily
+summary. CPU time for the first populated Tasks screen fell from 1,021 to
+705 ms. Its wall time fell from 1,502 to 1,161 ms. Median CPU for the two
+returns fell from 799 to 338 ms for Tasks, 519 to 440 ms for Statistics and
+435 to 330 ms for Flow. The first populated Flow visit took 773 and 790 ms
+of wall time respectively. This two-launch sample establishes no universal
+navigation or frame-time budget.
+
+Executable SHA-256 values were
+`2e3816c029190406b5e189c62b3ef613ba44d3114cdb76628337c5d4174e19e2`
+(baseline) and `140fb1b0618c1a89d596d1d75c6cfd34d86a5b902e6426d9ee30d7ed9a451914`
+(1.5.1 candidate). In a separate 20-second foreground observation, stopped
+Flow on the candidate used 0.011% mean process CPU, peaking at 0.151% in a
+one-second sample. This follows a 15-second warm-up. The active-playback
+observation above identifies the earlier signed palette build. Local raw counters
+and click timestamps are in `DerivedData/NavigationQA` under the
+`retina-` and `populated-` prefixes.
+
 ## Mac Flow with zero Blocks — 2026-11-29
 
 The original retained renderer compressed six nearly parallel waves into the
@@ -120,7 +229,7 @@ comparison, not a measured cost reduction.
 | Statistics | Visible card requests + committed revisions/clock/day boundary | Shared immutable input; only requested card calculations; CSV export reads separately |
 | Reminder queue | Save/import/time events + nearest queue-capacity refill | Refill after a queue slot becomes available; zero capacity follows the nearest actual pending trigger; unknown capacity release or failed scheduling retains failure-only retry |
 | Notification transport | One-shot retry after failed readiness/replacement/network operation | Failed operations retain a 60-second retry delay; accepted idle state has no repeating retry |
-| Connectors / Toggl | Explicit relevant action, coalesced worker until drained | Durable pending work waits for supported explicit delivery; no startup/foreground scans |
+| Reminders and Todoist | Explicit import or committed checkbox change | Pending completion commands wait for supported delivery actions |
 | Mac/iOS renderer and player | Native visibility-scoped 30/60 FPS and local display clocks | These are intentional visible presentation work, not eliminated clocks |
 | Notification backend worker | Committed queue-change condition + nearest delivery/retry/maintenance deadline | Single queue owner; existing HTTP shutdown polling and Docker health check remain |
 | Watch presentation | Visible-page dashboard projection + shared player schedule | Immutable input reused until data/day changes; no per-second full dashboard rebuild; physical-device resource behavior unverified |
@@ -422,8 +531,7 @@ scenario (`idle-sync`, `active-sync` or `active-hidden`), revision, machine,
 duration, warmup and output path. Its manifest records source/toolchain/binary
 hashes; the driver requires the manifest and owns/cleans up only its child PID.
 
-The probe requires `--uitesting` before model/store work, verifies the existing
-`isolated-preview` recording-device identity, and uses an in-memory store, unique
+The probe requires `--uitesting` before model/store work and uses an in-memory store, unique
 preferences and no-op notification/widget adapters. Reports use configuration
 `OptimizedProbe` and instrumentation `supplemental-O-source-probe-v2`; they must
 never be labeled GUI Release or Production measurements. The comparator permits

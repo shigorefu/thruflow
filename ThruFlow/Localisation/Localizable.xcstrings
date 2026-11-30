@@ -2491,74 +2491,6 @@
         }
       }
     },
-    "APIトークン" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "API token"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "APIトークン"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "API-токен"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "API 令牌"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "API 權杖"
-          }
-        }
-      }
-    },
-    "APIトークンを取得" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Get an API token"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "APIトークンを取得"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Получить API-токен"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "获取 API 令牌"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "取得 API 權杖"
-          }
-        }
-      }
-    },
     "App Storeで評価" : {
       "localizations" : {
         "en" : {
@@ -4221,67 +4153,33 @@
         }
       }
     },
-    "ThruFlowとTogglの記録は残ります。自動送信を停止します。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Entries in ThruFlow and Toggl are retained. Automatic export will stop."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ThruFlowとTogglの記録は残ります。自動送信を停止します。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Записи в ThruFlow и Toggl сохранятся. Автоматическая отправка остановится."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ThruFlow 和 Toggl 中的记录会保留，自动发送将停止。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ThruFlow 和 Toggl 中的記錄會保留，自動傳送將停止。"
-          }
-        }
-      }
-    },
     "ThruFlowの通知サーバーを使用" : {
       "localizations" : {
-        "ja": {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ThruFlowの通知サーバーを使用"
-          }
-        },
-        "en": {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Use ThruFlow notification server"
           }
         },
-        "ru": {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ThruFlowの通知サーバーを使用"
+          }
+        },
+        "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Использовать сервер уведомлений ThruFlow"
           }
         },
-        "zh-Hans": {
+        "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用 ThruFlow 通知服务器"
           }
         },
-        "zh-Hant": {
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用 ThruFlow 通知伺服器"
@@ -4564,278 +4462,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已取消連接 Todoist。"
-          }
-        }
-      }
-    },
-    "Toggl Trackで確認" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Check Toggl Track"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toggl Trackで確認"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Проверить в Toggl Track"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "查看 Toggl Track"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "查看 Toggl Track"
-          }
-        }
-      }
-    },
-    "Toggl TrackのAPIトークンを確認してください。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Check your Toggl Track API token."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toggl TrackのAPIトークンを確認してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Проверьте API-токен Toggl Track."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请检查 Toggl Track 的 API 令牌。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請檢查 Toggl Track 的 API 權杖。"
-          }
-        }
-      }
-    },
-    "Toggl Trackへの接続には、APIトークン（接続用のキー）を使います。プロジェクトの取得と集中時間の送信に必要です。\n\nトークンは、このMacのKeychain（Appleの安全な保管場所）に保存します。読み取りや保存の際、macOSが許可やMacのログインパスワードを求めることがあります。他のアプリのパスワードへのアクセスを求めるものではありません。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ThruFlow connects to Toggl Track using an API token, a key that lets it load your projects and send focused time.\n\nThe token is saved in this Mac’s Keychain, Apple’s secure storage. When ThruFlow reads or saves it, macOS may ask for permission or your Mac login password. This request does not grant access to other apps’ passwords."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toggl Trackへの接続には、APIトークン（接続用のキー）を使います。プロジェクトの取得と集中時間の送信に必要です。\n\nトークンは、このMacのKeychain（Appleの安全な保管場所）に保存します。読み取りや保存の際、macOSが許可やMacのログインパスワードを求めることがあります。他のアプリのパスワードへのアクセスを求めるものではありません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Для подключения к Toggl Track нужен API-токен — ключ, с помощью которого ThruFlow получает список проектов и отправляет время фокуса.\n\nТокен сохраняется в Keychain — защищённом хранилище Apple на этом Mac. При чтении или сохранении macOS может запросить разрешение или пароль входа в Mac. Этот запрос не даёт доступ к паролям других приложений."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ThruFlow 使用 API 令牌连接 Toggl Track。这个密钥用于加载项目和发送专注时间。\n\n令牌保存在此 Mac 的钥匙串中，这是 Apple 提供的安全存储空间。ThruFlow 读取或保存令牌时，macOS 可能会请求授权或要求输入 Mac 登录密码。此请求不会授予访问其他应用密码的权限。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ThruFlow 使用 API 權杖連接 Toggl Track。這個金鑰用於載入專案和傳送專注時間。\n\n權杖儲存在此 Mac 的鑰匙圈中，這是 Apple 提供的安全儲存空間。ThruFlow 讀取或儲存權杖時，macOS 可能會要求授權或輸入 Mac 登入密碼。此要求不會授予存取其他 App 密碼的權限。"
-          }
-        }
-      }
-    },
-    "Toggl Trackへの接続には、APIトークン（接続用のキー）を使います。プロジェクトの取得と集中時間の送信に必要です。\n\nトークンは、この端末のKeychain（Appleの安全な保管場所）に保存します。iCloudには同期せず、Togglとの通信に使います。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ThruFlow connects to Toggl Track using an API token, a key that lets it load your projects and send focused time.\n\nThe token is saved in this device’s Keychain, Apple’s secure storage. It is used to communicate with Toggl and is not synced through iCloud."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toggl Trackへの接続には、APIトークン（接続用のキー）を使います。プロジェクトの取得と集中時間の送信に必要です。\n\nトークンは、この端末のKeychain（Appleの安全な保管場所）に保存します。iCloudには同期せず、Togglとの通信に使います。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Для подключения к Toggl Track нужен API-токен — ключ, с помощью которого ThruFlow получает список проектов и отправляет время фокуса.\n\nТокен сохраняется в Keychain — защищённом хранилище Apple на этом устройстве. Он используется для связи с Toggl и не синхронизируется через iCloud."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ThruFlow 使用 API 令牌连接 Toggl Track。这个密钥用于加载项目和发送专注时间。\n\n令牌保存在此设备的钥匙串中，这是 Apple 提供的安全存储空间。令牌仅用于与 Toggl 通信，不会通过 iCloud 同步。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ThruFlow 使用 API 權杖連接 Toggl Track。這個金鑰用於載入專案和傳送專注時間。\n\n權杖儲存在此裝置的鑰匙圈中，這是 Apple 提供的安全儲存空間。權杖僅用於與 Toggl 通訊，不會透過 iCloud 同步。"
-          }
-        }
-      }
-    },
-    "Togglがリクエストを受け付けませんでした。アクセス権とプロジェクトを確認してください。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toggl rejected the request. Check your access and project."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Togglがリクエストを受け付けませんでした。アクセス権とプロジェクトを確認してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toggl отклонил запрос. Проверьте права доступа и проект."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toggl 拒绝了请求。请检查访问权限和项目。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toggl 拒絕了請求。請檢查存取權限和專案。"
-          }
-        }
-      }
-    },
-    "Togglに一致する記録が複数あります。自動再送を停止しました。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multiple matching Toggl entries were found. Automatic retry has stopped."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Togglに一致する記録が複数あります。自動再送を停止しました。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "В Toggl найдено несколько совпадающих записей. Автоматическая повторная отправка остановлена."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "发现多条匹配的 Toggl 记录，已停止自动重试。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "發現多條相符的 Toggl 記錄，已停止自動重試。"
-          }
-        }
-      }
-    },
-    "Togglの利用制限に達しました。時間をおいて再試行してください。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toggl’s request limit was reached. Try again later."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Togglの利用制限に達しました。時間をおいて再試行してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Достигнут лимит запросов Toggl. Повторите позже."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已达到 Toggl 的请求次数限制。请稍后重试。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已達到 Toggl 的請求次數限制。請稍後重試。"
-          }
-        }
-      }
-    },
-    "Togglへの送信を確認：%lld件" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Confirmed in Toggl: %lld records"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Togglへの送信を確認：%lld件"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Подтверждено в Toggl: %lld записей"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已确认发送至 Toggl：%lld 条记录"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已確認傳送至 Toggl：%lld 筆記錄"
           }
         }
       }
@@ -5426,31 +5052,31 @@
     },
     "オフにすると、この端末の通知は端末内で予約します。iCloud同期とコネクタの設定は変わりません。" : {
       "localizations" : {
-        "ja": {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "オフにすると、この端末の通知は端末内で予約します。iCloud同期とコネクタの設定は変わりません。"
-          }
-        },
-        "en": {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "When off, this device schedules notifications locally. iCloud sync and connector settings are unchanged."
           }
         },
-        "ru": {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "オフにすると、この端末の通知は端末内で予約します。iCloud同期とコネクタの設定は変わりません。"
+          }
+        },
+        "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Если выключить, уведомления на этом устройстве будут планироваться локально. Настройки синхронизации iCloud и коннекторов не изменятся."
           }
         },
-        "zh-Hans": {
+        "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "关闭后，此设备的通知将在本机安排。iCloud 同步和连接器设置不会改变。"
           }
         },
-        "zh-Hant": {
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "關閉後，此裝置的通知會在本機排程。iCloud 同步與連接器設定不會變更。"
@@ -6769,40 +6395,6 @@
         }
       }
     },
-    "この端末の識別情報を読み取れません。Togglの接続画面を開き直し、Keychainへのアクセスを許可してください。過去の記録は自動送信されません。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Can’t read this device’s recording identity. In Toggl connection settings, turn automatic export off, then on again, and allow Keychain access. Past records won’t be exported automatically."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "この端末の識別情報を読み取れません。Togglの接続設定で自動送信をいったんオフにしてから、もう一度オンにし、Keychainへのアクセスを許可してください。過去の記録は自動送信されません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не удалось прочитать идентификатор записей на этом устройстве. В настройках подключения Toggl выключите автоматическую отправку, затем включите её снова и разрешите доступ к Keychain. Прошлые записи не будут отправлены автоматически."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法读取此设备的记录标识。请在 Toggl 连接设置中先关闭自动发送，再重新开启，并允许访问钥匙串。历史记录不会自动发送。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無法讀取此裝置的記錄識別資訊。請在 Toggl 連線設定中先關閉自動傳送，再重新開啟，並允許存取鑰匙圈。歷史記錄不會自動傳送。"
-          }
-        }
-      }
-    },
     "この記録分の集中時間を、タスクと分野の合計から差し引きます。" : {
       "localizations" : {
         "en" : {
@@ -6917,31 +6509,31 @@
     },
     "サーバーで予約済みの通知は、オフライン中や送信済みの場合、届くことがあります。" : {
       "localizations" : {
-        "ja": {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サーバーで予約済みの通知は、オフライン中や送信済みの場合、届くことがあります。"
-          }
-        },
-        "en": {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Notifications already scheduled on the server may still arrive if this device is offline or they have already been sent."
           }
         },
-        "ru": {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバーで予約済みの通知は、オフライン中や送信済みの場合、届くことがあります。"
+          }
+        },
+        "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Уведомления, уже запланированные на сервере, могут прийти, если устройство не в сети или уведомление уже отправлено."
           }
         },
-        "zh-Hans": {
+        "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "已在服务器上安排的通知，在设备离线或通知已发出的情况下，仍可能送达。"
           }
         },
-        "zh-Hant": {
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "已在伺服器上排程的通知，在裝置離線或通知已送出的情況下，仍可能送達。"
@@ -6951,31 +6543,31 @@
     },
     "サーバー上の通知予約の削除を確認できません" : {
       "localizations" : {
-        "ja": {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "サーバー上の通知予約の削除を確認できません"
-          }
-        },
-        "en": {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Couldn't confirm removal of scheduled notifications from the server."
           }
         },
-        "ru": {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サーバー上の通知予約の削除を確認できません"
+          }
+        },
+        "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Не удалось подтвердить удаление уведомлений, запланированных на сервере."
           }
         },
-        "zh-Hans": {
+        "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法确认服务器上的通知安排已删除。"
           }
         },
-        "zh-Hant": {
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "無法確認伺服器上的通知排程已刪除。"
@@ -7234,40 +6826,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "跳過"
-          }
-        }
-      }
-    },
-    "すでに送信されている場合は重複します。まずTogglの記録を確認してください。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retrying an already delivered entry creates a duplicate. Check Toggl first."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "すでに送信されている場合は重複します。まずTogglの記録を確認してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Повторная отправка уже принятой записи создаст дубликат. Сначала проверьте Toggl."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "如果记录已经发送，重试会产生重复记录。请先查看 Toggl。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "如果記錄已經傳送，重試會產生重複記錄。請先查看 Toggl。"
           }
         }
       }
@@ -8059,40 +7617,6 @@
         }
       }
     },
-    "タスクの取り込みや集中時間の共有に使うサービスを選べます。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose services for importing tasks or sharing focus time."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "タスクの取り込みや集中時間の共有に使うサービスを選べます。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выберите сервисы для импорта задач или передачи времени фокуса."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选择用于导入任务或分享专注时间的服务。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "選擇用於匯入任務或分享專注時間的服務。"
-          }
-        }
-      }
-    },
     "タスクの時間です" : {
       "localizations" : {
         "en" : {
@@ -8316,6 +7840,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "匯入任務"
+          }
+        }
+      }
+    },
+    "タスクを取り込むサービスを選べます。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose services for importing tasks."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タスクを取り込むサービスを選べます。"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Выберите сервисы для импорта задач."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择用于导入任务的服务。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇用於匯入任務的服務。"
           }
         }
       }
@@ -10780,74 +10338,6 @@
         }
       }
     },
-    "ワークスペース" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Workspace"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ワークスペース"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Рабочее пространство"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "工作区"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "工作區"
-          }
-        }
-      }
-    },
-    "ワークスペースと分野ごとのプロジェクトを選択してください。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose a workspace and projects for your Areas."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ワークスペースと分野ごとのプロジェクトを選択してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выберите рабочее пространство и проекты для областей."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请选择工作区，并为各领域选择项目。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請選擇工作區，並為各領域選擇專案。"
-          }
-        }
-      }
-    },
     "一日の記録を、あとから振り返る" : {
       "localizations" : {
         "en" : {
@@ -11306,40 +10796,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "目標數量必須至少為 1。"
-          }
-        }
-      }
-    },
-    "今すぐ送信" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Export now"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "今すぐ送信"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Отправить сейчас"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "立即发送"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "立即傳送"
           }
         }
       }
@@ -12808,74 +12264,6 @@
         }
       }
     },
-    "再接続" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reconnect"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "再接続"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Переподключить"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重新连接"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "重新連接"
-          }
-        }
-      }
-    },
-    "再送を許可" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Allow retry"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "再送を許可"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Разрешить повторную отправку"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "允许重试"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "允許重試"
-          }
-        }
-      }
-    },
     "再開" : {
       "localizations" : {
         "en" : {
@@ -13120,40 +12508,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最後，瞭解資料的儲存位置以及可免費使用的基本功能。"
-          }
-        }
-      }
-    },
-    "最終送信" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Last export"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最終送信"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Последняя отправка"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上次发送"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "上次傳送"
           }
         }
       }
@@ -14162,40 +13516,6 @@
         }
       }
     },
-    "選択肢を再読み込み": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Reload options"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "選択肢を再読み込み"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Обновить варианты"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重新加载选项"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "重新載入選項"
-          }
-        }
-      }
-    },
     "取り込み元を再読み込み" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -14395,40 +13715,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "合計"
-          }
-        }
-      }
-    },
-    "同じ記録がTogglにないことを確認しましたか？" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Have you checked that this entry is missing from Toggl?"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "同じ記録がTogglにないことを確認しましたか？"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Вы проверили, что этой записи нет в Toggl?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已确认 Toggl 中没有这条记录吗？"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已確認 Toggl 中沒有這條記錄嗎？"
           }
         }
       }
@@ -14794,40 +14080,6 @@
         }
       }
     },
-    "変更はまだ保存されていません。「設定を保存」を押すと反映されます。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your changes are not saved yet. Choose Save settings to apply them."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "変更はまだ保存されていません。「設定を保存」を押すと反映されます。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Изменения ещё не сохранены. Нажмите «Сохранить настройки», чтобы применить их."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更改尚未保存。点击“保存设置”以应用更改。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "變更尚未儲存。點選「儲存設定」以套用變更。"
-          }
-        }
-      }
-    },
     "変更内容は保存されていません。もう一度お試しください。" : {
       "localizations" : {
         "en" : {
@@ -15164,40 +14416,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已完成的專案"
-          }
-        }
-      }
-    },
-    "完了した集中時間をToggl Trackに送信します。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Send completed focus time to Toggl Track."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "完了した集中時間をToggl Trackに送信します。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Отправляйте завершённое время фокуса в Toggl Track."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "将已完成的专注时间发送至 Toggl Track。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "將已完成的專注時間傳送至 Toggl Track。"
           }
         }
       }
@@ -16036,40 +15254,6 @@
         }
       }
     },
-    "接続" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connect"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "接続"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Подключить"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "连接"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "連接"
-          }
-        }
-      }
-    },
     "接続するサービスと取り込み元を選んでください。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16595,40 +15779,6 @@
         }
       }
     },
-    "接続済みですが、集中時間の自動送信は停止中です。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connected, but automatic focus-time export is off."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "接続済みですが、集中時間の自動送信は停止中です。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Подключено, но автоматическая передача времени выключена."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已连接，但专注时间自动发送已关闭。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已連線，但專注時間自動傳送已關閉。"
-          }
-        }
-      }
-    },
     "接続用ページを読み込めませんでした。通信状態を確認して再試行してください。" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -16911,40 +16061,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新專注記錄，%@ 至 %@"
-          }
-        }
-      }
-    },
-    "新しく送信できる記録はありません。有効化後にこの端末で開始したフローのうち、完了済みで分野のプロジェクト設定があるものが対象です。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No new records are ready to send. Eligible flows must have started on this device after export was enabled, be completed, and belong to an Area mapped to a project."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "新しく送信できる記録はありません。有効化後にこの端末で開始したフローのうち、完了済みで分野のプロジェクト設定があるものが対象です。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Новых записей для отправки нет. Отправляются завершённые потоки, начатые на этом устройстве после включения передачи, если для их Area выбран проект."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有可发送的新记录。仅发送启用后在此设备上开始、现已完成且所属领域已关联项目的心流。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "沒有可傳送的新記錄。僅傳送啟用後在此裝置上開始、現已完成且所屬領域已連結專案的心流。"
           }
         }
       }
@@ -18453,40 +17569,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已啟用"
-          }
-        }
-      }
-    },
-    "有効化後にこの端末で開始したフローを送信します。休憩・過去の記録・他の端末で開始したフローは含みません。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exports Flows started on this device after enabling. Breaks, past entries, and Flows started on other devices are excluded."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "有効化後にこの端末で開始したフローを送信します。休憩・過去の記録・他の端末で開始したフローは含みません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Отправляются Flow, начатые на этом устройстве после включения. Отдых, прошлые записи и Flow с других устройств не включаются."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仅发送启用后在此设备上开始的专注。不包括休息、过去的记录和在其他设备上开始的专注。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "僅傳送啟用後在此裝置上開始的專注。不包括休息、過去的記錄和在其他裝置上開始的專注。"
           }
         }
       }
@@ -20731,40 +19813,6 @@
         }
       }
     },
-    "自動送信は有効です" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Automatic export is enabled"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自動送信は有効です"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Автоматическая отправка включена"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自动发送已启用"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自動傳送已啟用"
-          }
-        }
-      }
-    },
     "色が濃いほど、その日に集中した時間が長かったことを表します。" : {
       "localizations" : {
         "en" : {
@@ -21117,40 +20165,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "記錄"
-          }
-        }
-      }
-    },
-    "記録がない場合に再送…" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retry if the entry is missing…"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "記録がない場合に再送…"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Повторить, если записи нет…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "若记录不存在则重试…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "若記錄不存在則重試…"
           }
         }
       }
@@ -21779,244 +20793,6 @@
         }
       }
     },
-    "送信しない" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Do not export"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "送信しない"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не отправлять"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不发送"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "不傳送"
-          }
-        }
-      }
-    },
-    "送信待ち：%lld件" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld entries pending"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "送信待ち：%lld件"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ожидают отправки: %lld"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待发送：%lld 条"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待傳送：%lld 條"
-          }
-        }
-      }
-    },
-    "送信待ちのフローが完了するまで待機しています。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Waiting for queued flows to finish."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "送信待ちのフローが完了するまで待機しています。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ожидание завершения потоков в очереди отправки."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在等待待发送的心流完成。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "正在等待待傳送的心流完成。"
-          }
-        }
-      }
-    },
-    "送信待ちの記録を保存または読み込めませんでした。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Could not save or read pending entries."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "送信待ちの記録を保存または読み込めませんでした。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не удалось сохранить или прочитать очередь отправки."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法保存或读取待发送的记录。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無法儲存或讀取待傳送的記錄。"
-          }
-        }
-      }
-    },
-    "送信済みの記録は再送しません。ThruFlowでの後からの編集・削除はTogglに反映されません。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exported entries are not sent again. Later edits or deletions in ThruFlow do not change Toggl."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "送信済みの記録は再送しません。ThruFlowでの後からの編集・削除はTogglに反映されません。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Отправленные записи не отправляются повторно. Последующие изменения и удаления в ThruFlow не отражаются в Toggl."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已发送的记录不会重复发送。之后在 ThruFlow 中编辑或删除，不会改变 Toggl 中的记录。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已傳送的記錄不會重複傳送。之後在 ThruFlow 中編輯或刪除，不會改變 Toggl 中的記錄。"
-          }
-        }
-      }
-    },
-    "送信結果の確認待ち" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Awaiting delivery confirmation"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "送信結果の確認待ち"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Результат отправки не подтверждён"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "等待确认发送结果"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "等待確認傳送結果"
-          }
-        }
-      }
-    },
-    "送信結果を確認できません。Togglの記録を確認してください。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The delivery result is unconfirmed. Check your Toggl entries."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "送信結果を確認できません。Togglの記録を確認してください。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Результат отправки не подтверждён. Проверьте записи в Toggl."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法确认发送结果，请检查 Toggl 中的记录。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "無法確認傳送結果，請檢查 Toggl 中的記錄。"
-          }
-        }
-      }
-    },
     "通常" : {
       "localizations" : {
         "en" : {
@@ -22053,31 +20829,31 @@
     },
     "通知" : {
       "localizations" : {
-        "ja": {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "通知"
-          }
-        },
-        "en": {
+        "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Notifications"
           }
         },
-        "ru": {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Уведомления"
-          }
-        },
-        "zh-Hans": {
+        "ja" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "通知"
           }
         },
-        "zh-Hant": {
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уведомления"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通知"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "通知"
@@ -23592,40 +22368,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "專注時間明細"
-          }
-        }
-      }
-    },
-    "集中時間を自動送信" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Automatically export focus time"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "集中時間を自動送信"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Автоматически отправлять время фокуса"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自动发送专注时间"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自動傳送專注時間"
           }
         }
       }

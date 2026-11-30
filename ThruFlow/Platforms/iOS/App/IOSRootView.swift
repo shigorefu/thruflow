@@ -1,3 +1,5 @@
+import Combine
+import CoreData
 import SwiftData
 import SwiftUI
 
@@ -22,6 +24,8 @@ struct IOSRootView: View {
     @State private var flowTodoGroupsCache: FlowDashboardTodoGroups?
     @State private var statisticsCache = StatisticsPresentationCache()
     @State private var statisticsSelection = StatisticsPeriodFilter()
+    @State private var tasksPresentation = IOSTasksPresentationState()
+    @State private var visitedRetainedRoutes: Set<IOSAppRoute> = []
 
     init() {
         let initialRoute: IOSAppRoute = switch ScreenshotMode.initialScreen() {
@@ -111,6 +115,18 @@ struct IOSRootView: View {
         }
         .onAppear {
             showOnboardingScreenIfNeeded()
+        }
+        .trackStatisticsChanges(in: statisticsCache)
+        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)
+            .merge(with: NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange))
+            .receive(on: RunLoop.main)) { notification in
+                guard PersistenceChangeScope.affects(notification, entities: ["Todo", "Direction", "Project"]) else { return }
+                tasksPresentation.persistenceRevision &+= 1
+        }
+        .onChange(of: selection, initial: true) { _, route in
+            if route == .tasks || route == .statistics {
+                visitedRetainedRoutes.insert(route)
+            }
         }
         .task(id: onboardingWorkspaceHasUserContent) {
             await resolveOnboardingExperience()
@@ -213,8 +229,25 @@ struct IOSRootView: View {
                 .background(.bar)
             }
         } detail: {
-            NavigationStack {
-                destination(for: selection)
+            ZStack {
+                if selection != .tasks && selection != .statistics {
+                    NavigationStack {
+                        destination(for: selection)
+                    }
+                }
+                ForEach([IOSAppRoute.tasks, .statistics]) { route in
+                    if selection == route || visitedRetainedRoutes.contains(route) {
+                        IOSRetainedDestinationLayout(isVisible: selection == route) {
+                            NavigationStack {
+                                destination(for: route)
+                            }
+                        }
+                        .opacity(selection == route ? 1 : 0)
+                        .disabled(selection != route)
+                        .allowsHitTesting(selection == route)
+                        .accessibilityHidden(selection != route)
+                    }
+                }
             }
         }
         .navigationSplitViewStyle(.balanced)
@@ -284,7 +317,8 @@ struct IOSRootView: View {
                 open: open
             )
         case .tasks:
-            IOSTasksView(isVisible: scenePhase == .active && selection == .tasks)
+            IOSTasksView(isVisible: scenePhase == .active && selection == .tasks,
+                         presentation: tasksPresentation)
         case .history:
             IOSHistoryView(isVisible: scenePhase == .active && selection == .history, selectedDate: $selectedHistoryDate)
         case .areas:
@@ -292,7 +326,7 @@ struct IOSRootView: View {
         case .statistics:
             IOSStatisticsView(
                 isVisible: scenePhase == .active && selection == .statistics,
-                cache: $statisticsCache,
+                cache: statisticsCache,
                 selection: $statisticsSelection
             ) { date in
                 selectedHistoryDate = date
@@ -379,5 +413,21 @@ struct IOSRootView: View {
         withTransaction(transaction) {
             selection = route
         }
+    }
+}
+
+/// Keeps editor and navigation identity without measuring an inactive destination.
+private struct IOSRetainedDestinationLayout: Layout {
+    let isVisible: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard isVisible, let content = subviews.first else { return .zero }
+        return content.sizeThatFits(proposal)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard isVisible else { return }
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                             proposal: ProposedViewSize(bounds.size))
     }
 }

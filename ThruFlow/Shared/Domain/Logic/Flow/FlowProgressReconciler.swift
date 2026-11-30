@@ -45,21 +45,32 @@ struct FlowProgressReconciler {
         excludingSegmentIDs: Set<UUID> = [],
         now: Date = .now
     ) throws {
-        let storedSessions = try modelContext.fetch(FetchDescriptor<FlowSession>())
-        let sessions = storedSessions.filter {
-            !excludingSessionIDs.contains($0.id) && contributesToProgress($0)
-        }
-        let uniqueTodos = unique(todos.compactMap { $0 })
+        let measuredTodos = unique(todos.compactMap { $0 }).filter { $0.measurement != .checkbox }
         let uniqueAreas = unique(areas.compactMap { $0 })
+        guard !measuredTodos.isEmpty || !uniqueAreas.isEmpty else { return }
+        var todoSeconds = Dictionary(uniqueKeysWithValues: measuredTodos.map { ($0.id, 0) })
+        var areaSeconds = Dictionary(uniqueKeysWithValues: uniqueAreas.map { ($0.id, 0) })
 
-        for todo in uniqueTodos where todo.measurement != .checkbox {
-            let seconds = sessions.reduce(0) { total, session in
-                total + focusSeconds(
-                    in: session,
-                    todoID: todo.id,
-                    excludingSegmentIDs: excludingSegmentIDs
-                )
+        // Keep the two owners independent: a segment can credit a different
+        // Area from its Task's current Area. Only requested IDs have an entry.
+        let sessions = try modelContext.fetch(FetchDescriptor<FlowSession>())
+        for session in sessions where !excludingSessionIDs.contains(session.id) && contributesToProgress(session) {
+            let segments = session.resolvedSegments
+            if segments.isEmpty {
+                let seconds = session.resolvedActualFocusDurationSeconds
+                if !todoSeconds.isEmpty, let id = session.todo?.id { todoSeconds[id]? += seconds }
+                if !areaSeconds.isEmpty, let id = session.area?.id { areaSeconds[id]? += seconds }
+            } else {
+                for segment in segments where !excludingSegmentIDs.contains(segment.id) {
+                    let seconds = segment.resolvedFocusSeconds
+                    if !todoSeconds.isEmpty, let id = segment.todo?.id { todoSeconds[id]? += seconds }
+                    if !areaSeconds.isEmpty, let id = segment.area?.id { areaSeconds[id]? += seconds }
+                }
             }
+        }
+
+        for todo in measuredTodos {
+            let seconds = todoSeconds[todo.id, default: 0]
             let progress = todo.measurement == .focusBlocks
                 ? BlockUnit.wholeBlocks(forFocusedSeconds: seconds)
                 : seconds / 60
@@ -78,13 +89,9 @@ struct FlowProgressReconciler {
         }
 
         for area in uniqueAreas {
-            area.recordedFocusSeconds = sessions.reduce(0) { total, session in
-                total + focusSeconds(
-                    in: session,
-                    areaID: area.id,
-                    excludingSegmentIDs: excludingSegmentIDs
-                )
-            }
+            let seconds = areaSeconds[area.id, default: 0]
+            guard area.recordedFocusSeconds != seconds else { continue }
+            area.recordedFocusSeconds = seconds
             area.updatedAt = now
         }
     }
@@ -96,40 +103,6 @@ struct FlowProgressReconciler {
         case .active, .paused, .interrupted:
             false
         }
-    }
-
-    nonisolated private func focusSeconds(
-        in session: FlowSession,
-        todoID: UUID,
-        excludingSegmentIDs: Set<UUID>
-    ) -> Int {
-        if !session.resolvedSegments.isEmpty {
-            return session.resolvedSegments.reduce(0) { total, segment in
-                guard !excludingSegmentIDs.contains(segment.id), segment.todo?.id == todoID else {
-                    return total
-                }
-                return total + segment.resolvedFocusSeconds
-            }
-        }
-
-        return session.todo?.id == todoID ? session.resolvedActualFocusDurationSeconds : 0
-    }
-
-    nonisolated private func focusSeconds(
-        in session: FlowSession,
-        areaID: UUID,
-        excludingSegmentIDs: Set<UUID>
-    ) -> Int {
-        if !session.resolvedSegments.isEmpty {
-            return session.resolvedSegments.reduce(0) { total, segment in
-                guard !excludingSegmentIDs.contains(segment.id), segment.area?.id == areaID else {
-                    return total
-                }
-                return total + segment.resolvedFocusSeconds
-            }
-        }
-
-        return session.area?.id == areaID ? session.resolvedActualFocusDurationSeconds : 0
     }
 
     nonisolated private func unique<Model: AnyObject & Identifiable>(_ models: [Model]) -> [Model] where Model.ID == UUID {

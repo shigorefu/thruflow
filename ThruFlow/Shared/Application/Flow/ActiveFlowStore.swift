@@ -218,7 +218,6 @@ final class ActiveFlowStore: ObservableObject {
         let session = FlowSession(
             id: sessionID,
             seriesID: seriesID,
-            recordingDeviceID: FlowRecordingDevice.id,
             area: area,
             todo: todo,
             intent: intent.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -700,7 +699,6 @@ final class ActiveFlowStore: ObservableObject {
         if let completedSessionID {
             TaskCompletionFeedbackPlayer.shared.playFlow(for: completedSessionID, now: now)
             NotificationCenter.default.post(name: .flowDidComplete, object: completedSessionID)
-            ConnectorUserActionCenter.flowHistoryCommitted(sessionIDs: [completedSessionID], modelContext: modelContext)
         }
         return true
     }

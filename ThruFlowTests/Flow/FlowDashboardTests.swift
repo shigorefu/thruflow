@@ -5,6 +5,7 @@
 //
 
 import Foundation
+import Observation
 import Testing
 @testable import ThruFlow
 
@@ -15,6 +16,45 @@ struct FlowDashboardTests {
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
         return calendar
     }
+
+#if os(macOS)
+    @Test func unrelatedDayChangeLeavesStreamSubscribersIdle() async {
+        let cards = MacFlowDashboardCards()
+        let first = Date(timeIntervalSince1970: 86_400)
+        let second = first.addingTimeInterval(86_400)
+        cards.apply(.empty(at: first))
+
+        await confirmation(expectedCount: 0) { streamChanged in
+            _ = withObservationTracking { cards.stream } onChange: { streamChanged() }
+            cards.apply(.empty(at: second))
+            #expect(cards.summary?.date == second)
+        }
+    }
+
+    @Test func statisticsCardUsesLatestDayWhenItReturnsToView() {
+        let cards = MacFlowDashboardCards()
+        let now = Date(timeIntervalSince1970: 129_600)
+        let area = Area(name: "開発", type: .neutral, colorHex: "#007AFF")
+        let session = makeSession(area: area, start: now.addingTimeInterval(-1_500), duration: 1_500)
+        let snapshot = FlowDashboardBuilder(calendar: calendar).build(date: now, sessions: [session])
+        cards.apply(snapshot)
+        #expect(cards.distribution == nil)
+
+        cards.distributionMode = .area
+        cards.statisticsVisible = true
+        #expect(cards.distribution?.rows.map(\.id) == [area.id.uuidString])
+        #expect(cards.distribution?.totalFocusSeconds == 1_500)
+        cards.statisticsPage = .trend
+        #expect(cards.requestsTrend)
+        cards.statisticsVisible = false
+        #expect(!cards.requestsTrend)
+        cards.apply(.empty(at: now.addingTimeInterval(86_400)))
+        cards.statisticsPage = .distribution
+        cards.statisticsVisible = true
+        #expect(cards.distribution?.rows.isEmpty == true)
+        #expect(cards.distribution?.totalFocusSeconds == 0)
+    }
+#endif
 
     @Test func streamResumesWithoutCountingTimeWhenNoPausedFrameWasRendered() {
         let clock = FlowAnimationClock()

@@ -765,6 +765,8 @@ platforms and persists its selected value, including dates entered as tokens.
 
 ## D-046: Toggl Track Exports Completed Focus From Its Recording Device
 
+Superseded for 1.5.1 by the 2026-12-01 decision to retire Toggl Track.
+
 Toggl Track is outgoing-only time export, configured by API token and Area/project
 mapping. Each completed focus segment exports actual focused seconds without
 rest or paused time. Export starts with new device-owned Flows after activation;
@@ -1984,3 +1986,54 @@ active CPU. The reason for the policy is to keep mode-selection animation while
 avoiding a fresh geometry interpolation for each ordinary clock update. Final
 native/UI validation and exact-build performance evidence are separate gates in
 [Performance](PERFORMANCE.md).
+
+### 2026-11-30 — Mac Flow playback and area colours
+
+The dashboard owns the window and scroll visibility signal for the player,
+timeline and ribbon surface. Starting focus animates an exposed stream at zero
+Blocks, including while another control has keyboard focus. A hidden stream or
+Reduce Motion freezes the retained animation. One transform per lane carries
+motion between semantic changes.
+
+As in 1.5.0, credited focus supplies the weighted area palette before the first
+half Block. Early ribbons mix the palette pairs along their length. On a
+multicolour day, the two pairs slowly shift in opposite directions using
+retained gradient keyframes. A uniform lane has no colour animation. Growth
+changes their shape and gradually selects the seeded daily lane colours. A new
+palette enters from the right over 2.4 seconds. Colour-only changes reuse the
+paths and continuous motion already installed.
+
+### 2026-12-01 — Reuse prepared Tasks and Statistics across visits
+
+Mac and iOS retain a window's last prepared Tasks calendar and up to four Statistics
+presentations, including partial results. A tab switch changes visibility. Relevant
+committed changes and calendar policy changes determine which results need refreshing.
+Visible queries still validate local Task changes. Timers and Habit rules keep their
+existing owners. Hidden views cancel active reads and display clocks.
+
+### 2026-12-01 — Retire Toggl Track
+
+Version 1.5.1 retires the exporter described in D-046 and the subsequent 1.3.x
+and 1.4.x delivery decisions. Apple Reminders and Todoist retain their import,
+mapping and checkbox operations. Existing SwiftData and CloudKit field names
+stay compatible. The application leaves former credentials, queued exports
+and time entries at the provider untouched.
+
+### 2026-12-01 — Keep progress reconciliation idempotent
+
+Mac, iOS and Watch use the same reconciliation rule. Walk eligible sessions
+once for the requested Task and Area IDs. A segmented session credits each
+segment's own Task and Area. An older session with no segments uses its stored
+owners. Excluding every segment gives zero credit. An identical total preserves
+the Area timestamp and an existing unset duration. A complete calendar query
+can establish that duplicate repair has no work before fetching history.
+
+### 2026-12-01 — Refresh product widgets from committed changes
+
+Sampling the first visit to Tasks on Mac found both widget hosts hashing model
+collections during navigation. Both clients now refresh widgets from scoped
+save events, calendar changes and activation. Independent requests coalesce
+bursts of writes and discard results superseded during a read. A utility actor
+reads one scheduled date for Tasks and a 180-day contribution window for Dots.
+The same domain rules supply task ordering, titles and daily Flow totals.
+The extension consumes the existing App Group snapshot formats.
