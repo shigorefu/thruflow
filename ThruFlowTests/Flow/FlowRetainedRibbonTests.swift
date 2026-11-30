@@ -62,8 +62,23 @@ struct FlowRetainedRibbonTests {
             #expect(try laneCenterSpan(visible) > view.bounds.height * 0.40)
             let columns = try contrastCoverage(view)
             // Inspect actual rendered cores, not transparent halo bounds.
-            #expect(columns.allSatisfy { $0.occupancy > 0.25 && $0.span > 0.40 })
+            #expect(columns.allSatisfy { $0.occupancy > 0.06 && $0.span > 0.40 })
             #expect(columns.map { $0.span }.reduce(0, +) / CGFloat(columns.count) > 0.50)
+        }
+    }
+
+    @Test func renderedCoresStaySlimAndSeparatedFromNeighboringRibbons() throws {
+        for dark in [true, false] {
+            for blocks in [0.0, 0.5, 1.0, 6.5] {
+                let (view, _, _) = try fixture(emptyDayInput(blocks: blocks, dark: dark))
+                let bitmap = try renderedBitmap(view)
+                let columns = sampleFractions.map { bitmap.separatedCoreCount(at: $0) }
+                // Allow local crossings, but require several slim, readable cores
+                // separated by dark/background valleys across most of the card.
+                #expect(columns.filter { $0 >= 4 }.count >= 4,
+                        "blocks=\(blocks), dark=\(dark), separated cores=\(columns)")
+                #expect(columns.allSatisfy { $0 >= 3 })
+            }
         }
     }
 
@@ -90,7 +105,7 @@ struct FlowRetainedRibbonTests {
             coverage = next
         }
         #expect(try #require(strokes.first?.strokeColor).alpha < 0.02)
-        #expect(coverage > 0.70)
+        #expect(coverage > 0.70 && coverage < 0.98)
     }
 
     @Test func pausingClearsFiniteTransitionsAndRetainsContinuousLoops() throws {
@@ -126,6 +141,83 @@ struct FlowRetainedRibbonTests {
         #expect(motion.animation(forKey: "reaction") == nil)
     }
 
+    @Test func retainedHighlightsTravelDownstreamOutsideTheCachedRibbonMasks() throws {
+        let (view, motion, ribbons) = try fixture(input())
+        let packets = view.downstreamAnimationLayers
+        #expect(packets.count >= FlowVisualState.ribbonCount)
+        #expect(Set(packets.compactMap { $0.superlayer?.name }).count == FlowVisualState.ribbonCount)
+        for packet in packets {
+            #expect(packet.shouldRasterize)
+            #expect(packet.superlayer?.superlayer?.name == "flow-ribbon-travel")
+            #expect(packet.superlayer?.superlayer?.superlayer === motion)
+            let group = try #require(packet.animation(forKey: "downstream") as? CAAnimationGroup)
+            #expect(group.repeatCount.isInfinite)
+            #expect(group.preferredFrameRateRange.preferred == 30)
+            let position = try #require(group.animations?.compactMap { $0 as? CAKeyframeAnimation }
+                .first { $0.keyPath == "position" })
+            let path = try #require(position.path)
+            #expect(position.calculationMode == .paced)
+            #expect(position.rotationMode == .rotateAuto)
+            #expect(path.boundingBoxOfPath.width > view.bounds.width)
+            #expect(abs(path.currentPoint.x - path.boundingBoxOfPath.maxX) < 0.01)
+        }
+        for ribbon in ribbons {
+            let loop = try #require(ribbon.animation(forKey: "current") as? CAAnimationGroup)
+            #expect(loop.animations?.compactMap { $0 as? CAPropertyAnimation }
+                .allSatisfy { $0.keyPath == "opacity" } == true)
+        }
+    }
+
+    @Test func downstreamTravelKeepsItsTimebaseAcrossCadenceChangesAndPauses() throws {
+        let (view, _, _) = try fixture(input())
+        let packets = view.downstreamAnimationLayers
+        let before = try packets.map { try #require($0.animation(forKey: "downstream")) }
+        view.update(input(active: true))
+        for (index, packet) in packets.enumerated() {
+            let active = try #require(packet.animation(forKey: "downstream"))
+            #expect(active.preferredFrameRateRange.preferred == 60)
+            #expect(active.beginTime == before[index].beginTime)
+            #expect(active.timeOffset == before[index].timeOffset)
+        }
+        view.update(input(active: true, lowPower: true))
+        for packet in packets {
+            #expect(packet.animation(forKey: "downstream")?.preferredFrameRateRange.preferred == 30)
+        }
+        view.update(input(paused: true, active: true, lowPower: true))
+        let now = CACurrentMediaTime()
+        let frozen = packets.map { $0.convertTime(now, from: nil) }
+        for (index, packet) in packets.enumerated() {
+            #expect(packet.convertTime(now + 3_600, from: nil) == frozen[index])
+            #expect(packet.animation(forKey: "downstream") != nil)
+        }
+        view.update(input(active: true, lowPower: true))
+        let resumedAt = CACurrentMediaTime()
+        for (index, packet) in packets.enumerated() {
+            #expect(abs(packet.convertTime(resumedAt, from: nil) - frozen[index]) < 0.1)
+        }
+    }
+
+    @Test func retainedBreathingAndTravelRespectTheSeventhRibbonReveal() throws {
+        let (view, _, ribbons) = try fixture(emptyDayInput())
+        func verifyReveal(_ reveal: Float) throws {
+            let loop = try #require(ribbons[6].animation(forKey: "current") as? CAAnimationGroup)
+            let opacity = try #require(loop.animations?.compactMap { $0 as? CAKeyframeAnimation }
+                .first { $0.keyPath == "opacity" })
+            let values = try #require(opacity.values as? [Double])
+            #expect(values.allSatisfy { $0 >= 0 && $0 <= Double(reveal) + 0.0001 })
+            #expect(abs((values.max() ?? -1) - Double(reveal)) < 0.0001)
+            for packet in view.downstreamAnimationLayers where packet.superlayer?.name == "flow-ribbon-channel-6" {
+                #expect(packet.superlayer?.opacity == reveal)
+            }
+        }
+        try verifyReveal(0)
+        view.update(emptyDayInput(blocks: 0.5))
+        try verifyReveal(ribbons[6].opacity)
+        #expect(ribbons[6].opacity > 0 && ribbons[6].opacity < 1)
+        view.update(emptyDayInput(blocks: 6.5))
+        try verifyReveal(1)
+    }
+
     @Test func cadenceChangeKeepsLoopTimebase() throws {
         let (view, _, ribbons) = try fixture(input())
         let initial = try #require(ribbons[0].animation(forKey: "current"))
@@ -155,7 +247,7 @@ struct FlowRetainedRibbonTests {
         view.appearance = NSAppearance(named: value.dark ? .darkAqua : .aqua)
         view.update(value)
         let motion = try #require(view.layer?.sublayers?.first)
-        let ribbons = try #require(motion.sublayers as? [CAGradientLayer])
+        let ribbons = try #require(motion.sublayers).compactMap { $0 as? CAGradientLayer }
         #expect(ribbons.count == 7)
         return (view, motion, ribbons)
     }
@@ -184,7 +276,68 @@ struct FlowRetainedRibbonTests {
         return try #require(centers.max()) - #require(centers.min())
     }
 
-    private func contrastCoverage(_ view: FlowRetainedRibbonView) throws -> [(occupancy: CGFloat, span: CGFloat)] {
+    private struct RibbonBitmap {
+        let width: Int
+        let height: Int
+        let pixels: [UInt8]
+        let background: [UInt8]
+
+        func contrast(at fraction: CGFloat) -> [CGFloat] {
+            let x = Int(CGFloat(width - 1) * fraction)
+            return (0..<height).map { y in
+                let offset = (y * width + x) * 4
+                return CGFloat((0..<3).map { abs(Int(pixels[offset + $0]) - Int(background[$0])) }.max() ?? 0)
+            }
+        }
+
+        func separatedCoreCount(at fraction: CGFloat) -> Int {
+            let raw = contrast(at: fraction)
+            // A three-pixel filter suppresses bitmap quantization/antialias bumps.
+            let profile = (0..<height).map { y -> CGFloat in
+                let rows = max(0, y - 1)...min(height - 1, y + 1)
+                return rows.reduce(0) { $0 + raw[$1] } / CGFloat(rows.count)
+            }
+            struct Peak { let row: Int; let contrast: CGFloat }
+            var candidates: [Peak] = []
+            let radius = max(6, height / 10)
+            for y in 1..<(height - 1) {
+                guard profile[y] >= 12, profile[y] >= profile[y - 1], profile[y] > profile[y + 1] else { continue }
+                let left = profile[max(0, y - radius)...y].min() ?? 0
+                let right = profile[y...min(height - 1, y + radius)].min() ?? 0
+                let floor = max(left, right)
+                let prominence = profile[y] - floor
+                guard prominence >= 6 else { continue }
+                let half = floor + prominence * 0.5
+                var lower = y, upper = y
+                while lower > 0, profile[lower - 1] > half { lower -= 1 }
+                while upper < height - 1, profile[upper + 1] > half { upper += 1 }
+                // Broad fuzzy bands can have local maxima too. Their half-
+                // prominence width must not pass as a slim luminous core.
+                guard CGFloat(upper - lower + 1) <= CGFloat(height) * 0.045 else { continue }
+                candidates.append(Peak(row: y, contrast: profile[y]))
+            }
+            var selected: [Peak] = []
+            for peak in candidates.sorted(by: { $0.contrast > $1.contrast }) {
+                if selected.allSatisfy({ abs($0.row - peak.row) >= max(4, Int(CGFloat(height) * 0.02)) }) {
+                    selected.append(peak)
+                }
+            }
+            var separated: [Peak] = []
+            for peak in selected.sorted(by: { $0.row < $1.row }) {
+                if let previous = separated.last {
+                    let valley = profile[previous.row...peak.row].min() ?? 0
+                    if valley > min(previous.contrast, peak.contrast) * 0.6 {
+                        if peak.contrast > previous.contrast { separated[separated.count - 1] = peak }
+                        continue
+                    }
+                }
+                separated.append(peak)
+            }
+            return separated.count
+        }
+    }
+
+    private func renderedBitmap(_ view: FlowRetainedRibbonView) throws -> RibbonBitmap {
         view.layoutSubtreeIfNeeded()
         view.layout()
         let layer = try #require(view.layer)
@@ -203,14 +356,17 @@ struct FlowRetainedRibbonTests {
         backdrop.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
         let pixels = try #require(bitmap.data).assumingMemoryBound(to: UInt8.self)
         let background = try #require(backdrop.data).assumingMemoryBound(to: UInt8.self)
+        return RibbonBitmap(width: width, height: height,
+                            pixels: Array(UnsafeBufferPointer(start: pixels, count: width * height * 4)),
+                            background: Array(UnsafeBufferPointer(start: background, count: 4)))
+    }
+
+    private func contrastCoverage(_ view: FlowRetainedRibbonView) throws -> [(occupancy: CGFloat, span: CGFloat)] {
+        let bitmap = try renderedBitmap(view)
         return sampleFractions.map { fraction in
-            let x = Int(CGFloat(width - 1) * fraction)
-            let rows = (0..<height).filter { y in
-                let offset = y * bitmap.bytesPerRow + x * 4
-                return (0..<3).contains { abs(Int(pixels[offset + $0]) - Int(background[$0])) >= 12 }
-            }
-            return (CGFloat(rows.count) / CGFloat(height),
-                    CGFloat((rows.last ?? 0) - (rows.first ?? 0)) / CGFloat(height))
+            let rows = bitmap.contrast(at: fraction).enumerated().compactMap { $0.element >= 12 ? $0.offset : nil }
+            return (CGFloat(rows.count) / CGFloat(bitmap.height),
+                    CGFloat((rows.last ?? 0) - (rows.first ?? 0)) / CGFloat(bitmap.height))
         }
     }
 }

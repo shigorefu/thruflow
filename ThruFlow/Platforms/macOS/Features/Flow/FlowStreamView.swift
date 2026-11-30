@@ -40,7 +40,7 @@ struct FlowStreamView: View {
             isRenderingEnabled: isRenderingEnabled && windowIsActive
         )
         .equatable()
-        .blur(radius: windowIsActive ? 0 : 8)
+        .blur(radius: windowIsActive ? 0 : 2)
         .clipped()
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.3), value: windowIsActive)
     }

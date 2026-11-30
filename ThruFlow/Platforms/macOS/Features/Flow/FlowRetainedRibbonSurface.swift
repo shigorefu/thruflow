@@ -98,12 +98,19 @@ private struct FlowRetainedRibbonHost: NSViewRepresentable {
 
 final class FlowRetainedRibbonView: NSView {
     private let motion = CALayer()
+    private let travel = CALayer()
     private var ribbons: [CAGradientLayer] = []
+    private var channels: [CALayer] = []
+    private var highlights: [[CAGradientLayer]] = []
     private var masks: [[CAShapeLayer]] = []
     private var input: FlowRetainedRibbonInput?
     private var lastSize = CGSize.zero
     private var frozen = false
     private var impulseAt: Date?
+
+    /// Stable native layers also let presentation tests inspect the retained
+    /// trajectories without adding a display callback or release telemetry.
+    var downstreamAnimationLayers: [CALayer] { highlights.flatMap { $0 } }
 
     override var isFlipped: Bool { true }
     override init(frame: NSRect) {
@@ -112,7 +119,8 @@ final class FlowRetainedRibbonView: NSView {
         layer?.masksToBounds = true
         layer?.addSublayer(motion)
         setAccessibilityElement(false)
-        for _ in 0..<7 {
+        travel.name = "flow-ribbon-travel"
+        for index in 0..<7 {
             let ribbon = CAGradientLayer()
             let mask = CALayer()
             let strokes = Self.softMaskStrokes()
@@ -122,10 +130,31 @@ final class FlowRetainedRibbonView: NSView {
             ribbon.endPoint = CGPoint(x: 1, y: 0.5)
             ribbon.locations = [0, 0.18, 0.5, 0.82, 1]
             ribbon.shouldRasterize = true
+            ribbon.name = "flow-ribbon-base-\(index)"
             motion.addSublayer(ribbon)
             ribbons.append(ribbon)
             masks.append(strokes)
+
+            let channel = CALayer()
+            channel.name = "flow-ribbon-channel-\(index)"
+            let packets = (0..<2).map { packetIndex in
+                let packet = CAGradientLayer()
+                packet.name = "flow-ribbon-highlight-\(index)-\(packetIndex)"
+                packet.type = .radial
+                packet.startPoint = CGPoint(x: 0.5, y: 0.5)
+                packet.endPoint = CGPoint(x: 1, y: 1)
+                packet.locations = [0, 0.24, 0.65, 1]
+                packet.shouldRasterize = true
+                channel.addSublayer(packet)
+                return packet
+            }
+            channels.append(channel)
+            highlights.append(packets)
+            travel.addSublayer(channel)
         }
+        // Traveling textures stay outside the rasterized base ribbon trees.
+        // Moving them therefore never invalidates a ribbon's static mask cache.
+        motion.addSublayer(travel)
     }
     required init?(coder: NSCoder) { nil }
 
@@ -155,8 +184,7 @@ final class FlowRetainedRibbonView: NSView {
         input = next
         let geometryChanged = previous?.seed != next.seed || previous?.state != next.state || previous?.colors != next.colors || previous?.dark != next.dark || previous?.breakStyle != next.breakStyle
         if geometryChanged { renderGeometry(animated: previous != nil && !next.paused) }
-        if previous?.rate != next.rate { installMotionIfNeeded(refreshRate: true) }
-        else { installMotionIfNeeded(refreshRate: false) }
+        installMotionIfNeeded(refreshRate: previous?.rate != next.rate || geometryChanged)
         let visible = window?.isVisible != false && window?.isMiniaturized != true && (window?.occlusionState.contains(.visible) ?? true)
         let pause = next.paused || !visible
         let now = CACurrentMediaTime()
@@ -165,6 +193,9 @@ final class FlowRetainedRibbonView: NSView {
         if pause { removeFiniteTransitions() }
         let desired: Float = next.breakStyle == .long ? 0.30 : next.breakStyle == .regular ? 0.44 : next.active ? Float(0.95 + next.state.progress * 0.8) : Float(0.28 + next.state.progress * 0.22)
         for ribbon in ribbons { setSpeed(desired, on: ribbon, at: now) }
+        let downstreamSpeed: Float = next.breakStyle == .long ? 0.55 : next.breakStyle == .regular ? 0.78
+            : next.active ? Float(2.0 + next.state.progress * 0.65) : Float(1.0 + next.state.progress * 0.25)
+        for channel in channels { setSpeed(downstreamSpeed, on: channel, at: now) }
         if let previous, next.halfBlocks > previous.halfBlocks { impulseAt = .now }
         syncTransient(now: .now)
     }
@@ -212,6 +243,7 @@ final class FlowRetainedRibbonView: NSView {
             layer?.add(transition, forKey: "backgroundColor")
         }
         motion.frame = bounds
+        travel.frame = bounds
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         for index in 0..<7 {
             let ribbon = ribbons[index]
@@ -225,9 +257,12 @@ final class FlowRetainedRibbonView: NSView {
             let depth = index % 3
             let legacyScale = [1.30, 0.92, 0.58][depth]
             let dailyScale = [1.20, 0.98, 0.78][depth]
-            let legacyWidth = (0.070 + 0.035 * input.state.volume) * legacyScale
-            let dailyWidth = (0.044 + 0.022 * input.state.volume) * dailyScale
-            let width = size.height * 4 * (legacyWidth + (dailyWidth - legacyWidth) * reveal)
+            // Keep the soft shoulder shorter than the distance between lanes.
+            // A bright narrow core remains legible instead of merging all seven
+            // cached gradients into one opaque atmospheric band.
+            let legacyWidth = (0.050 + 0.014 * input.state.volume) * legacyScale
+            let dailyWidth = (0.052 + 0.016 * input.state.volume) * dailyScale
+            let width = size.height * (legacyWidth + (dailyWidth - legacyWidth) * reveal)
             ribbon.opacity = index == 6 ? Float(reveal) : 1
             for (level, stroke) in strokes.enumerated() {
                 let previousPath = stroke.presentation()?.path ?? stroke.path
@@ -253,15 +288,33 @@ final class FlowRetainedRibbonView: NSView {
             }
             let classic = ["#5266C7", "#28B9CF", "#8E69D0", "#3F8CCF"]
             let source = NSColor(Color(hex: input.colors[index])).usingColorSpace(.sRGB) ?? .systemBlue
-            let strength = (input.dark ? [0.48, 0.62, 0.72] : [0.24, 0.33, 0.42])[depth]
+            let strength = (input.dark ? [0.78, 0.92, 0.86] : [0.70, 0.85, 0.78])[depth]
                 * (1 + input.state.progress * 0.10)
             let previousColors = ribbon.presentation()?.colors ?? ribbon.colors
-            ribbon.colors = [0.45, 0.82, 1.0, 0.85, 0.45].enumerated().map { stop, alpha in
+            let gradientColors = [0.45, 0.82, 1.0, 0.85, 0.45].enumerated().map { stop, alpha in
                 let neutral = NSColor(Color(hex: classic[(index + stop) % classic.count]))
                 let mixed = neutral.blended(withFraction: reveal, of: source) ?? source
                 let lit = mixed.blended(withFraction: input.dark ? 0.08 : 0.06,
                                        of: input.dark ? .white : background) ?? mixed
                 return lit.withAlphaComponent(strength * alpha).cgColor
+            }
+            ribbon.colors = gradientColors
+            let channel = channels[index]
+            channel.frame = box
+            channel.opacity = ribbon.opacity
+            for (packetIndex, packet) in highlights[index].enumerated() {
+                let tint = NSColor(cgColor: gradientColors[2]) ?? source
+                let glint = tint.blended(withFraction: input.dark ? 0.58 : 0.20,
+                                         of: input.dark ? .white : .black) ?? tint
+                let length = max(14, min(30, size.width * (packetIndex == 0 ? 0.035 : 0.024)))
+                packet.bounds = CGRect(x: 0, y: 0, width: length, height: max(4, width * 0.38))
+                packet.position = CGPoint(x: 0, y: box.height / 2)
+                packet.contentsScale = scale
+                packet.rasterizationScale = scale
+                packet.colors = [glint.withAlphaComponent(0.92).cgColor,
+                                 glint.withAlphaComponent(0.64).cgColor,
+                                 tint.withAlphaComponent(0.16).cgColor,
+                                 tint.withAlphaComponent(0).cgColor]
             }
             if animated, let previousColors {
                 let transition = CABasicAnimation(keyPath: "colors")
@@ -316,15 +369,12 @@ final class FlowRetainedRibbonView: NSView {
         return path
     }
 
-    /// These strokes form a soft core and halo, rasterized together before motion.
+    /// A short faint halo surrounds a defined luminous filament. Only these
+    /// seven static masks are rasterized on a semantic or geometry change.
     private static func softMaskStrokes() -> [CAShapeLayer] {
-        let levels = 28
+        let coverage = [0.006, 0.018, 0.050, 0.16, 0.50, 0.85, 0.96]
         var accumulated = 0.0
-        return (0..<levels).map { level in
-            let distance = 1 - Double(level) / Double(levels - 1)
-            let edge = min(max((distance - 0.23) / 0.30, 0), 1)
-            let core = 1 - edge * edge * (3 - 2 * edge)
-            let target = core * 0.72 + exp(-distance * distance * 3.5) * 0.17
+        return coverage.map { target in
             let alpha = (target - accumulated) / (1 - accumulated)
             accumulated = target
             let stroke = CAShapeLayer()
@@ -339,31 +389,49 @@ final class FlowRetainedRibbonView: NSView {
     private func installMotionIfNeeded(refreshRate: Bool) {
         guard let input else { return }
         for (index, ribbon) in ribbons.enumerated() {
-            guard refreshRate || ribbon.animation(forKey: "current") == nil else { continue }
-            let previous = ribbon.animation(forKey: "current")
-            let x = CAKeyframeAnimation(keyPath: "transform.translation.x")
-            x.values = [0, bounds.width * 0.025, 0, -bounds.width * 0.025, 0]
-            let y = CAKeyframeAnimation(keyPath: "transform.translation.y")
-            let amplitude = max(2, bounds.height * (0.022 + Double(index) * 0.004))
-            y.values = [0, amplitude, 0, -amplitude, 0]
-            let rotation = CAKeyframeAnimation(keyPath: "transform.rotation.z")
-            rotation.values = [0, 0.018, 0, -0.018, 0]
-            let breathing = CAKeyframeAnimation(keyPath: "transform.scale.y")
-            breathing.values = [1, 1.075, 1, 0.94, 1]
-            let group = CAAnimationGroup()
-            group.animations = [x, y, rotation, breathing]
-            group.duration = 10 + Double(index) * 1.35
-            for animation in [x, y, rotation, breathing] {
-                animation.duration = group.duration
-                animation.calculationMode = .cubic
+            if refreshRate || ribbon.animation(forKey: "current") == nil {
+                let previous = ribbon.animation(forKey: "current")
+                let breath = CAKeyframeAnimation(keyPath: "opacity")
+                breath.values = [1.0, 0.94, 1, 0.97, 1].map { $0 * Double(ribbon.opacity) }
+                breath.keyTimes = [0, 0.25, 0.5, 0.75, 1]
+                breath.calculationMode = .cubic
+                breath.duration = 12 + Double(index) * 1.35
+                let group = CAAnimationGroup()
+                group.animations = [breath]
+                group.duration = breath.duration
+                group.repeatCount = .infinity
+                group.beginTime = previous?.beginTime ?? ribbon.convertTime(CACurrentMediaTime(), from: nil)
+                group.timeOffset = previous?.timeOffset ?? Double(index) * 1.7
+                group.preferredFrameRateRange = frameRate(input)
+                ribbon.add(group, forKey: "current")
             }
-            group.repeatCount = .infinity
-            group.beginTime = previous?.beginTime ?? ribbon.convertTime(CACurrentMediaTime(), from: nil)
-            group.timeOffset = previous?.timeOffset ?? Double(index) * 1.7
-            group.preferredFrameRateRange = CAFrameRateRange(minimum: input.rate, maximum: input.rate, preferred: input.rate)
-            // Replacing only the cadence preserves the ribbon's local phase.
-            ribbon.add(group, forKey: "current")
+            guard let path = masks[index].first?.path else { continue }
+            for (packetIndex, packet) in highlights[index].enumerated() {
+                guard refreshRate || packet.animation(forKey: "downstream") == nil else { continue }
+                let previous = packet.animation(forKey: "downstream")
+                let position = CAKeyframeAnimation(keyPath: "position")
+                position.path = path
+                position.calculationMode = .paced
+                position.rotationMode = .rotateAuto
+                let opacity = CAKeyframeAnimation(keyPath: "opacity")
+                opacity.values = [0, 0.88, 0.88, 0]
+                opacity.keyTimes = [0, 0.10, 0.90, 1]
+                let group = CAAnimationGroup()
+                group.duration = 10.5 + Double(index) * 0.65
+                position.duration = group.duration
+                opacity.duration = group.duration
+                group.animations = [position, opacity]
+                group.repeatCount = .infinity
+                group.beginTime = previous?.beginTime ?? packet.convertTime(CACurrentMediaTime(), from: nil)
+                group.timeOffset = previous?.timeOffset ?? Double(index) * 0.71 + Double(packetIndex) * group.duration / 2
+                group.preferredFrameRateRange = frameRate(input)
+                packet.add(group, forKey: "downstream")
+            }
         }
+    }
+
+    private func frameRate(_ input: FlowRetainedRibbonInput) -> CAFrameRateRange {
+        CAFrameRateRange(minimum: input.rate, maximum: input.rate, preferred: input.rate)
     }
 
     private func isApplicable(_ interaction: FlowBreakInteraction, style: FlowStreamBreakStyle) -> Bool {

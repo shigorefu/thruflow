@@ -13,7 +13,32 @@ branch. The version remains 1.5.1. Earlier 1.5.0 publication is not inferred fro
 this branch name. Baseline and candidate measurements must identify their exact
 commit and dirty diff, toolchain, hardware, OS, build flags and fixture.
 
-## Mac Flow with zero Blocks — 2026-11-29
+## Mac slim-core and downstream-travel update — 2026-11-30
+
+The verified fixture renderer narrows luminous ribbon cores and soft shoulders,
+retains opacity breathing, and moves highlights downstream on separate layers
+outside the cached base masks. The reviewed wrapper uses 2-point inactive-window
+blur. No live CPU measurement for this update is available; the older executable
+results below must not be transferred to it.
+
+`/tmp/thruflow-ribbon-visual/separation-after/verification.json` records offscreen
+native layer-tree fixtures, source hashes and a negative control. The new bitmap
+regression checks slim separated cores and intervening valleys at five columns
+for 0, 0.5, 1 and 6.5 Blocks in dark/light appearances. Contrast occupancy alone
+can reward a merged broad band and is not sufficient visual acceptance. The
+previous source fails the separation check; zero-Block output has six detected
+cores at all five sampled columns in both appearances.
+
+Verified renderer source SHA-256:
+`524c820cdb4259dd9d6a530ec285e6faea09ceb0c1cc0ae54d3e2e2bd095eda1`.
+All 13 renderer tests passed through a real headless Swift Testing runner.
+The offscreen fixture artifact also records standalone method-body assertions;
+neither check is a full native GUI test session. Fixtures omit the SwiftUI wrapper
+blur and real user data. They are model-tree snapshots, not native compositor
+captures; animation smoothness, actual FPS, GPU/energy and new live process CPU
+remain unverified by these checks.
+
+## Earlier Mac zero-Block layout — 2026-11-29
 
 The original retained renderer compressed six nearly parallel waves into the
 middle of an empty card. Source `6571eaf` restores six individually curved

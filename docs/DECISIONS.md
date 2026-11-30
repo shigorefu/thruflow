@@ -1984,3 +1984,21 @@ active CPU. The reason for the policy is to keep mode-selection animation while
 avoiding a fresh geometry interpolation for each ordinary clock update. Final
 native/UI validation and exact-build performance evidence are separate gates in
 [Performance](PERFORMANCE.md).
+
+
+### 2026-11-30 — Mac Flow keeps slim cores and visible downstream travel
+
+Retained ribbons use narrow luminous cores with shorter soft shoulders so
+neighboring lanes remain distinguishable in dark and light appearances. Traveling
+highlights follow the curved paths downstream on retained layers outside the
+rasterized base masks; their movement does not invalidate those static caches.
+Opacity breathing remains, with the existing cadence, pause/phase and seventh-
+ribbon reveal semantics. The inactive-window wrapper blur is 2 points.
+
+Regression acceptance examines rendered core width, local contrast and valleys
+between neighboring peaks across five viewport columns at 0, 0.5, 1 and 6.5
+Blocks in both appearances. Broad contrast occupancy alone can accept one merged
+band and is insufficient. The previous source fails the new separation check.
+Offscreen layer snapshots and animation-structure checks do not verify native
+compositor motion, the wrapper blur or resource consumption. iPhone is unchanged;
+new candidate CPU evidence must identify its own executable.
