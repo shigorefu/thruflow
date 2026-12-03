@@ -6,8 +6,6 @@ struct IOSFlowView: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.appDayBoundary) private var dayBoundary
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.modelContext) private var modelContext
     @EnvironmentObject private var activeFlowStore: ActiveFlowStore
 
@@ -154,39 +152,32 @@ struct IOSFlowView: View {
     }
 
     private var dashboardContent: some View {
-        ScrollView {
-            IOSFlowDashboardLayout(allowsColumns: horizontalSizeClass == .regular && !dynamicTypeSize.isAccessibilitySize) {
-                IOSFlowTodayCard(
-                    cards: cards,
-                    isVisible: visualizationActive,
-                    onOpenHistory: inspectTimelineSelection
-                )
-                IOSFlowPlayerSection(
-                    cards: cards,
-                    isVisible: visualizationActive,
-                    onOpenContextPicker: { showsContextPicker = true },
-                    onEditTodo: { editorMode = .edit($0) },
-                    onToggleTodoCompletion: toggleTodoCompletion,
-                    onSelectMode: { activeFlowStore.selectMode($0, modelContext: modelContext) },
-                    onTransportAction: handleTransportAction
-                )
-                #if DEBUG
-                .modifier(IOSFlowScreenshotTimerTarget())
-                #endif
-                IOSFlowTasksCard(
-                    cards: cards,
-                    onAddTask: presentTaskComposer,
-                    onOpenTasks: { open(.tasks) },
-                    onEditTodo: { editorMode = .edit($0) }
-                )
-                statisticsCard()
-            }
-            .frame(maxWidth: 1_200)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 10)
-            .frame(maxWidth: .infinity)
+        IOSFlowLayout {
+            IOSFlowTodayCard(
+                cards: cards,
+                isVisible: visualizationActive,
+                onOpenHistory: inspectTimelineSelection
+            )
+            IOSFlowPlayerSection(
+                cards: cards,
+                isVisible: visualizationActive,
+                onOpenContextPicker: { showsContextPicker = true },
+                onEditTodo: { editorMode = .edit($0) },
+                onToggleTodoCompletion: toggleTodoCompletion,
+                onSelectMode: { activeFlowStore.selectMode($0, modelContext: modelContext) },
+                onTransportAction: handleTransportAction
+            )
+            #if DEBUG
+            .modifier(IOSFlowScreenshotTimerTarget())
+            #endif
+            IOSFlowTasksCard(
+                cards: cards,
+                onAddTask: presentTaskComposer,
+                onOpenTasks: { open(.tasks) },
+                onEditTodo: { editorMode = .edit($0) }
+            )
+            statisticsCard()
         }
-        .iosFlowScrollViewport()
         #if DEBUG
         .modifier(IOSFlowScreenshotFraming(
             isReady: isVisible && cards.isLoaded && cards.todoGroups != nil

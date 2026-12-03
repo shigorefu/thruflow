@@ -283,6 +283,18 @@ native OAuth release checks.
 - Reusable UI belongs in `Shared/UI` only when behavior and layout are genuinely
   the same across owning platforms. Sharing a large desktop screen to avoid a
   platform-native presentation is not a valid abstraction.
+- Each iOS feature keeps screen composition in its own `Layouts/` folder.
+  The [app navigation layouts](../ThruFlow/Platforms/iOS/App/Layouts) arrange
+  the native tabs and sidebar. The root owns the selected route, sheets and
+  per-feature state. When adding a layout, keep shared content in a single
+  hierarchy where a width change needs to preserve its state.
+  - Flow lays out the same dashboard cards in one or two columns. Areas chooses
+    between its board and selected group list. History fits the week timeline
+    to the viewport while preserving a minimum width for each day.
+  - Statistics arranges the report and its paired cards. Tasks adapts capture
+    and suggestion placement while sharing the same composer and draft.
+  - Connectors, Settings and Onboarding each use one native arrangement across
+    widths. Add a distinct device layout when an interaction requires it.
 - Mac and iOS `FlowStreamView` entry points select the retained compositor in
   `Shared/UI/Flow/Stream`. `FlowRetainedRibbonSurface` supplies semantic inputs;
   `FlowRetainedRibbonRenderer` owns Core Animation gradient ribbons and soft
@@ -290,16 +302,18 @@ native OAuth release checks.
   and accessibility. There is no application per-frame `TimelineView`, display-
   link callback or custom shader evaluation on these clients. Geometry/colors
   are prepared when size, scale or semantic inputs change; retained animations
-  provide curving drift, rotation and breathing between updates. Timer and
+  translate periodic curves horizontally. Each curve carries its colour and soft
+  halo together. Timer and
   persistence ownership stay in Shared Application.
 - The shared `FlowVisualState`, daily seed, weighted Area palette and
   `FlowBreakInteraction` continue to supply semantic inputs. Native ribbon
-  geometry represents accumulated focus and deterministic daily variation. An
+  geometry uses fixed lane trajectories shaped by accumulated focus. The daily
+  seed affects the palette. An
   empty Mac or iOS day already shows six broad, separately curved ribbons in the
   default palette. The first credited minute supplies the Area colours.
   A palette change sweeps across the existing ribbons from right to left
-  over 2.4 seconds. As Blocks accumulate, the seventh ribbon and the day's
-  shape emerge. Further focus increases the stream's fullness through six Blocks.
+  over 2.4 seconds. As Blocks accumulate, the seventh ribbon and the fuller
+  wave shape emerge. Further focus increases the stream's fullness through six Blocks.
   Its dark/light presentation and rest/growth reactions share the retained renderer;
   rendering equality with the earlier shader is not implied.
 - Mac and iOS request 30 FPS idle and 60 FPS active through Core Animation frame-rate

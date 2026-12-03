@@ -12,7 +12,6 @@ import UIKit
 final class FlowRetainedRibbonRenderer {
     private let root: CALayer
     private let motion = CALayer()
-    private let colorClock = FlowAnimationClock()
     private var ribbons: [CAGradientLayer] = []
     private var masks: [[CAShapeLayer]] = []
     private var input: FlowRetainedRibbonInput?
@@ -20,6 +19,11 @@ final class FlowRetainedRibbonRenderer {
     private var contentsScale: CGFloat = 2
     private var frozen = false
     private var impulseAt: Date?
+    // Two viewport widths repeat; another viewport and both overscan margins
+    // keep the moving strip's ends outside the card throughout its full loop.
+    private static let stripStart = -0.2
+    private static let stripLength = FlowRibbonTrajectory.period + 1.4
+    private static let transportPositions: [CGFloat] = (0...68).map { CGFloat($0) / 68 }
 
     init(root: CALayer) {
         self.root = root
@@ -34,7 +38,7 @@ final class FlowRetainedRibbonRenderer {
             ribbon.mask = mask
             ribbon.startPoint = CGPoint(x: 0, y: 0.5)
             ribbon.endPoint = CGPoint(x: 1, y: 0.5)
-            ribbon.locations = FlowRibbonPalette.positions.map { NSNumber(value: Double($0)) }
+            ribbon.locations = Self.transportPositions.map { NSNumber(value: Double($0)) }
             ribbon.shouldRasterize = true
             motion.addSublayer(ribbon)
             ribbons.append(ribbon)
@@ -59,10 +63,8 @@ final class FlowRetainedRibbonRenderer {
     func update(_ next: FlowRetainedRibbonInput) {
         let previous = input
         guard previous != next else { return }
-        let time = motion.convertTime(CACurrentMediaTime(), from: nil)
-        _ = colorClock.phase(at: time, speed: previous?.state.speed ?? next.state.speed, isPaused: false)
         input = next
-        let reshapes = previous?.seed != next.seed || previous?.state != next.state || previous?.breakStyle != next.breakStyle
+        let reshapes = previous?.state != next.state || previous?.breakStyle != next.breakStyle
         if previous?.rate != next.rate { installMotionIfNeeded(refreshRate: true) }
         else { installMotionIfNeeded(refreshRate: false) }
         // The dashboard observes native presentation and viewport eligibility.
@@ -71,7 +73,7 @@ final class FlowRetainedRibbonRenderer {
         setSpeed(pause ? 0 : 1, on: motion, at: now)
         frozen = pause
         if pause { removeFiniteTransitions() }
-        if reshapes || previous?.colors != next.colors || previous?.dark != next.dark {
+        if reshapes || previous?.seed != next.seed || previous?.colors != next.colors || previous?.dark != next.dark {
             renderGeometry(animated: previous != nil && !pause, reshapes: reshapes,
                            sweepsPalette: previous?.colors != next.colors)
         }
@@ -109,8 +111,6 @@ final class FlowRetainedRibbonRenderer {
         let size = bounds.size
         let appearance = DailyFlowAppearance(seed: input.seed)
         let palette = FlowRibbonPalette(hexes: input.colors, appearance: appearance)
-        let time = motion.convertTime(CACurrentMediaTime(), from: nil)
-        let phase = colorClock.phase(at: time, speed: input.state.speed, isPaused: false)
         let reveal = input.state.identityReveal
         let background = input.dark ? FlowRibbonColor(red: 0.030 - 0.004 * reveal, green: 0.043 - 0.005 * reveal, blue: 0.078 - 0.008 * reveal, alpha: 1) : FlowRibbonColor(red: 0.91 + 0.015 * reveal, green: 0.93 + 0.01 * reveal, blue: 0.96 + 0.005 * reveal, alpha: 1)
         CATransaction.begin()
@@ -128,40 +128,29 @@ final class FlowRetainedRibbonRenderer {
         let scale = contentsScale
         for index in 0..<7 {
             let ribbon = ribbons[index]
-            let box = CGRect(x: -size.width * 0.20, y: -size.height * 0.28, width: size.width * 1.40, height: size.height * 1.56)
-            let colors = palette.stops(for: index, state: input.state, dark: input.dark, background: background)
+            let colors = Self.transportPositions.map { position in
+                palette.transportedColor(at: Self.stripStart + Double(position) * Self.stripLength,
+                                         lane: index, state: input.state, dark: input.dark, background: background)
+            }
             let changed = (ribbon.colors as? [CGColor]) != colors
             let ongoing = ribbon.animation(forKey: "palette") as? CAKeyframeAnimation
             let previousColors = (ribbon.presentation()?.colors ?? ribbon.colors) as? [CGColor]
-            let cycle = ribbon.animation(forKey: "colorCycle") as? CAKeyframeAnimation
-            let visibleLane = index < 6 || input.state.identityReveal > 0
-            let varies = visibleLane && palette.variesWithPhase(in: index, state: input.state)
-            // A single-colour lane can cache the entire ribbon. For changing
-            // gradients only the soft mask is cached and reused by the compositor.
-            ribbon.shouldRasterize = !varies
-            let speed = Float(input.state.speed)
+            // Geometry, hue and brightness share this one cached strip. Its
+            // translation carries all three through the viewport together.
+            ribbon.shouldRasterize = true
             let now = ribbon.convertTime(CACurrentMediaTime(), from: nil)
-            let speedChanged = cycle.map { $0.speed != speed } ?? false
-            if varies, changed || cycle == nil || speedChanged {
-                let previousCycle = changed ? nil : (cycle?.copy() as? CAKeyframeAnimation)
-                let animation = previousCycle ?? palette.colorCycle(for: index, state: input.state, dark: input.dark, background: background)
-                animation.speed = speed
-                animation.beginTime = now
-                animation.timeOffset = phase.truncatingRemainder(dividingBy: animation.duration)
-                ribbon.add(animation, forKey: "colorCycle")
-            } else if !varies, cycle != nil {
-                ribbon.removeAnimation(forKey: "colorCycle")
-            }
-            if changed || (varies && speedChanged && ongoing != nil) {
+            if changed || ongoing != nil {
                 ribbon.colors = colors
-                let startColors = sweepsPalette ? previousColors : ongoing?.values?.first as? [CGColor]
+                let startColors = sweepsPalette ? previousColors : (ongoing?.values?.first as? [CGColor] ?? previousColors)
                 if animated, let startColors, startColors.count == colors.count {
-                    let remaining = sweepsPalette ? FlowPaletteTransition.duration
-                        : max(0, FlowPaletteTransition.duration - (now - (ongoing?.beginTime ?? now)))
-                    let target = varies ? palette.stops(for: index, state: input.state, dark: input.dark,
-                                                        background: background, phase: phase + remaining * input.state.speed) : colors
-                    let transition = FlowRibbonPalette.sweep(from: startColors, to: target)
-                    transition.beginTime = sweepsPalette ? now : ongoing?.beginTime ?? now
+                    // Retain the original palette deadline and sweep progress.
+                    // Reproject its material positions if growth or speed changes;
+                    // only the future part of these retained frames will play.
+                    let began = sweepsPalette ? now : ongoing?.beginTime ?? now
+                    let duration = sweepsPalette ? FlowPaletteTransition.duration : ongoing?.duration ?? FlowPaletteTransition.duration
+                    let transition = paletteSweep(from: startColors, to: colors, ribbon: ribbon,
+                                                  at: began, duration: duration)
+                    transition.beginTime = began
                     transition.preferredFrameRateRange = CAFrameRateRange(minimum: input.rate, maximum: input.rate, preferred: input.rate)
                     ribbon.add(transition, forKey: "palette")
                 } else {
@@ -170,21 +159,42 @@ final class FlowRetainedRibbonRenderer {
             }
             guard reshapes else { continue }
             let strokes = masks[index]
-            ribbon.frame = box
-            ribbon.rasterizationScale = scale
-            ribbon.contentsScale = scale
-            ribbon.mask?.frame = ribbon.bounds
-            ribbon.mask?.rasterizationScale = scale
-            let path = ribbonPath(index: index, canvas: size, box: box, state: input.state, appearance: appearance)
+            let previousBox = ribbon.frame
+            let canvasPath = ribbonPath(index: index, canvas: size, state: input.state)
             let depth = index % 3
             let legacyScale = [1.30, 0.92, 0.58][depth]
             let dailyScale = [1.20, 0.98, 0.78][depth]
             let legacyWidth = (0.070 + 0.035 * input.state.volume) * legacyScale
             let dailyWidth = (0.044 + 0.022 * input.state.volume) * dailyScale
             let width = size.height * 4 * (legacyWidth + (dailyWidth - legacyWidth) * reveal)
+            // Fit the raster to this lane's actual halo instead of allocating a
+            // full-height transparent texture for every wide periodic strip.
+            var extent = canvasPath.boundingBoxOfPath.insetBy(dx: 0, dy: -width / 2 - 2 / scale)
+            if animated, previousBox.width > 0 {
+                // Both endpoints of the finite path/width interpolation must fit
+                // the texture; otherwise a shrinking lane could clip its old halo.
+                extent = extent.union(previousBox)
+            }
+            let minY = floor(extent.minY * scale) / scale
+            let box = CGRect(x: size.width * Self.stripStart, y: minY,
+                             width: size.width * Self.stripLength, height: ceil(extent.maxY * scale) / scale - minY)
+            ribbon.frame = box
+            ribbon.rasterizationScale = scale
+            ribbon.contentsScale = scale
+            ribbon.mask?.frame = ribbon.bounds
+            ribbon.mask?.rasterizationScale = scale
+            var offset = CGAffineTransform(translationX: -box.minX, y: -box.minY)
+            let path = canvasPath.copy(using: &offset) ?? canvasPath
             ribbon.opacity = index == 6 ? Float(reveal) : 1
             for (level, stroke) in strokes.enumerated() {
-                let previousPath = stroke.presentation()?.path ?? stroke.path
+                var previousPath = stroke.presentation()?.path ?? stroke.path
+                if let oldPath = previousPath {
+                    // Keep the former path in canvas coordinates when the fitted
+                    // texture's local origin changes during a growth transition.
+                    var shift = CGAffineTransform(translationX: previousBox.minX - box.minX,
+                                                  y: previousBox.minY - box.minY)
+                    previousPath = oldPath.copy(using: &shift)
+                }
                 let previousWidth = stroke.presentation()?.lineWidth ?? stroke.lineWidth
                 stroke.frame = ribbon.bounds
                 stroke.contentsScale = scale
@@ -209,37 +219,19 @@ final class FlowRetainedRibbonRenderer {
         CATransaction.commit()
     }
 
-    private func ribbonPath(index: Int, canvas: CGSize, box: CGRect, state: FlowVisualState, appearance: DailyFlowAppearance) -> CGPath {
-        let lane = Double(min(index, 5)) / 5
-        let dailyLane = Double(index) / 6
-        let depth = Double(index % 3) - 1
-        let phase = Double(index) * 0.91
-        let topology = appearance.topology * 2 * Double.pi
-        let reveal = state.identityReveal
-        func center(_ x: Double) -> Double {
-            let spine = 0.5 + sin(x * .pi * 1.45) * 0.070 + sin(x * .pi * 1.44) * 0.028
-            let stagger = sin(x * .pi * 2 * state.waveFrequency + phase) * (0.035 + 0.040 * state.turbulence)
-                + sin(x * .pi * 4 * (0.72 + Double(index) * 0.041) - phase * 0.63) * 0.020 * state.turbulence * state.detail
-            let legacy = spine + (lane - 0.5) * 0.49 + depth * sin(x * 4.2) * 0.018 + stagger
-            let dailySpine = 0.5 + sin(x * 4.10 + topology) * (0.048 + 0.034 * appearance.topology)
-                + sin(x * 7.15 - topology * 0.63) * 0.024 * (appearance.bend < 0.5 ? -1 : 1)
-                + (x - 0.5) * (-0.075 + 0.15 * appearance.bend)
-            let daily = dailySpine + (dailyLane - 0.5) * (0.66 + 0.14 * appearance.spacing)
-                + sin(x * .pi * 2 * state.waveFrequency + phase + topology * (dailyLane - 0.5)) * (0.025 + 0.035 * state.turbulence)
-                + depth * sin(x * 4.4 + topology) * (0.006 + 0.019 * state.depth)
-            return legacy + (daily - legacy) * reveal
-        }
+    private func ribbonPath(index: Int, canvas: CGSize, state: FlowVisualState) -> CGPath {
+        func center(_ x: Double) -> Double { FlowRibbonTrajectory.center(at: x, lane: index, state: state) }
         func point(_ x: Double) -> CGPoint {
-            CGPoint(x: x * canvas.width - box.minX, y: center(x) * canvas.height - box.minY)
+            CGPoint(x: x * canvas.width, y: center(x) * canvas.height)
         }
         let path = CGMutablePath()
-        let start = box.minX / canvas.width
-        let step = box.width / canvas.width / 20
-        path.move(to: point(start))
-        // Static cubic samples preserve the classic S-spine and independently
-        // staggered lanes; overscan never changes their visible-card spacing.
-        for segment in 0..<20 {
-            let x0 = start + Double(segment) * step, x1 = x0 + step
+        let segments = 68
+        let step = Self.stripLength / Double(segments)
+        path.move(to: point(Self.stripStart))
+        // Deterministic cubic samples are computed once per semantic change.
+        // Integer harmonics have matching value and tangent across each repeat.
+        for segment in 0..<segments {
+            let x0 = Self.stripStart + Double(segment) * step, x1 = x0 + step
             let p0 = point(x0), p1 = point(x1)
             let slope0 = (center(x0 + 0.001) - center(x0 - 0.001)) / 0.002
             let slope1 = (center(x1 + 0.001) - center(x1 - 0.001)) / 0.002
@@ -248,6 +240,21 @@ final class FlowRetainedRibbonRenderer {
                 control2: CGPoint(x: p1.x - step * canvas.width / 3, y: p1.y - slope1 * step * canvas.height / 3))
         }
         return path
+    }
+
+    private func paletteSweep(from old: [CGColor], to new: [CGColor], ribbon: CAGradientLayer,
+                              at now: CFTimeInterval, duration sweepDuration: CFTimeInterval) -> CAKeyframeAnimation {
+        let current = ribbon.animation(forKey: "current")
+        let elapsed = current.map { (now - $0.beginTime) * Double($0.speed) + $0.timeOffset } ?? 0
+        let duration = current?.duration ?? 1
+        let speed = Double(current?.speed ?? 0)
+        let animation = FlowRibbonPalette.sweep(from: old, to: new, positions: Self.transportPositions) { position, progress in
+            let travel = FlowRibbonTrajectory.period * (elapsed + progress * sweepDuration * speed) / duration
+            let materialX = Self.stripStart + Double(position) * Self.stripLength
+            return CGFloat(FlowRibbonTrajectory.viewportX(materialX: materialX, travel: travel))
+        }
+        animation.duration = sweepDuration
+        return animation
     }
 
     /// These strokes form a soft core and halo, rasterized together before motion.
@@ -275,22 +282,14 @@ final class FlowRetainedRibbonRenderer {
         for (index, ribbon) in ribbons.enumerated() {
             let previous = ribbon.animation(forKey: "current")
             guard refreshRate || previous?.speed != input.driftSpeed else { continue }
-            // Animate one transform. Each lane follows a slightly different closed
-            // orbit within its overscan; no path drawing is needed between frames.
-            let drift = bounds.width * (0.080 + CGFloat(index % 3) * 0.012)
-            let lift = bounds.height * (0.050 + CGFloat(index % 3) * 0.012)
-            let animation = CAKeyframeAnimation(keyPath: "transform")
-            animation.values = (0...12).map { step in
-                let phase = 2 * CGFloat.pi * CGFloat(step % 12) / 12
-                let x = sin(phase) * drift
-                let y = sin(phase + CGFloat(index) * 0.71) * lift
-                var transform = CATransform3DMakeTranslation(x, y, 0)
-                transform = CATransform3DRotate(transform, sin(phase) * 0.024, 0, 0, 1)
-                transform = CATransform3DScale(transform, 1, 1 + cos(phase) * 0.055, 1)
-                return NSValue(caTransform3D: transform)
-            }
-            animation.calculationMode = .linear
-            animation.duration = 6.0 + Double(index) * 0.65
+            // Sliding a seamless sampled wave changes the bend at every visible
+            // x coordinate. The cached colours and halo follow that same bend;
+            // there is no rocking transform or per-frame mask/path animation.
+            let animation = CABasicAnimation(keyPath: "transform.translation.x")
+            animation.fromValue = 0
+            animation.toValue = -bounds.width * FlowRibbonTrajectory.period
+            animation.timingFunction = CAMediaTimingFunction(name: .linear)
+            animation.duration = 18.0 + Double(index) * 0.9
             animation.repeatCount = .infinity
             animation.speed = input.driftSpeed
             let now = ribbon.convertTime(CACurrentMediaTime(), from: nil)
@@ -344,6 +343,43 @@ final class FlowRetainedRibbonRenderer {
         pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         pulse.preferredFrameRateRange = CAFrameRateRange(minimum: input.rate, maximum: input.rate, preferred: input.rate)
         motion.add(pulse, forKey: "reaction")
+    }
+}
+
+/// Periodic stream samples shared by every retained client. The day can select
+/// palette colours, but never creates a different movement trajectory.
+nonisolated enum FlowRibbonTrajectory {
+    static let period = 2.0
+
+    static func center(at x: Double, lane index: Int, state: FlowVisualState) -> Double {
+        let phase = 2 * Double.pi * x / period
+        let lanePhase = Double(index) * 0.91
+        let reveal = state.identityReveal
+        let legacyLane = Double(min(index, 5)) / 5
+        let grownLane = Double(index) / 6
+        let lane = (legacyLane - 0.5) * 0.49 * (1 - reveal) + (grownLane - 0.5) * 0.72 * reveal
+        let spine = sin(phase - 0.35) * 0.070 + sin(phase * 2 + 0.7) * 0.028
+        let stagger = bend(at: x, lane: index, state: state) * (0.035 + 0.040 * state.turbulence - 0.010 * reveal)
+            + sin(phase * 4 - lanePhase * 0.63) * 0.020 * state.turbulence * state.detail
+        let depth = (Double(index % 3) - 1) * sin(phase * 2 + lanePhase * 0.15) * (0.012 + 0.012 * state.depth)
+        return 0.5 + lane + spine + stagger + depth
+    }
+
+    /// The same local bend controls the material's broad light crest.
+    static func bend(at x: Double, lane: Int, state: FlowVisualState) -> Double {
+        let phase = 2 * Double.pi * x / period
+        // Blend periodic harmonics to retain the modes' existing wave character.
+        let frequency = min(2, max(0, (state.waveFrequency - 0.5) * 2))
+        let lower = floor(frequency)
+        let blend = frequency - lower
+        let lanePhase = Double(lane) * 0.91
+        return sin(phase * (1 + lower) + lanePhase) * (1 - blend)
+            + sin(phase * (2 + lower) + lanePhase) * blend
+    }
+
+    static func viewportX(materialX: Double, travel: Double) -> Double {
+        let shifted = (materialX - travel + 0.5).truncatingRemainder(dividingBy: period)
+        return (shifted < 0 ? shifted + period : shifted) - 0.5
     }
 }
 

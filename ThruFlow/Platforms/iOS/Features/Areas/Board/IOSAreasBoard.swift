@@ -2,9 +2,6 @@
 import SwiftUI
 
 struct IOSAreasBoard: View {
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .body) private var minimumGroupWidth = 240.0
-
     let board: IOSAreaBoardSnapshot?
     let projectsByArea: [UUID: [Project]]
     let showingArchived: Bool
@@ -15,22 +12,9 @@ struct IOSAreasBoard: View {
     let onSelectProject: (Project) -> Void
 
     var body: some View {
-        GeometryReader { geometry in
-            let spacing: CGFloat = 14
-            let availableWidth = max(0, geometry.size.width - 32)
-            let fittedCount = Int((availableWidth + spacing) / (minimumGroupWidth + spacing))
-            let columnCount = dynamicTypeSize.isAccessibilitySize ? 1 : min(3, max(1, fittedCount))
-            ScrollView {
-                LazyVGrid(
-                    columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: spacing, alignment: .top), count: columnCount),
-                    alignment: .leading,
-                    spacing: spacing
-                ) {
-                    ForEach(Array((board?.groups ?? []).enumerated()), id: \.element.id) { index, group in
-                        groupColumn(group, columnIndex: index)
-                    }
-                }
-                .padding(16)
+        IOSAreasBoardLayout {
+            ForEach(Array((board?.groups ?? []).enumerated()), id: \.element.id) { index, group in
+                groupColumn(group, columnIndex: index)
             }
         }
         .overlay {

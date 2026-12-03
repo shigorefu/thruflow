@@ -620,6 +620,7 @@ struct FlowMiniPlayerView: View {
         return TaskTitleSuggestionBuilder().suggestions(
             query: taskTitleDraft,
             todos: todos,
+            areaID: selectedTodo.area?.id,
             excludingTodoID: selectedTodo.id,
             limit: 3
         )
@@ -847,7 +848,10 @@ struct FlowMiniPlayerView: View {
         let taskSwitchID = activeFlowStore.pendingTaskSwitch?.id
         let query = resultTaskTitle
         let suggestions = isResultTitleFocused && showsResultTitleSuggestions
-            ? TaskTitleSuggestionBuilder().suggestions(query: query, todos: todos, excludingTodoID: todoID, limit: 3, allowsEmptyQuery: true)
+            ? TaskTitleSuggestionBuilder().suggestions(
+                query: query, todos: todos, areaID: activeFlowStore.memoTodo?.area?.id,
+                excludingTodoID: todoID, limit: 3, allowsEmptyQuery: true
+            )
             : []
 
         let selectSuggestion: (TaskTitleSuggestion) -> Void = { suggestion in

@@ -8,6 +8,7 @@ struct MacInlineTaskComposer: View {
     @Environment(\.modelContext) private var modelContext
 
     let areas: [Area]
+    let defaultSuggestionAreaID: UUID?
     let suggestionHistory: MacTaskSuggestionHistory
     @Binding var dateOption: QuickTodoDate
     let allowsSubmission: Bool
@@ -36,6 +37,7 @@ struct MacInlineTaskComposer: View {
             reminderEnabled: $reminderEnabled,
             hashtags: $hashtags,
             areas: areas,
+            defaultSuggestionAreaID: defaultSuggestionAreaID,
             validationMessage: validationMessage,
             suggestionHistory: suggestionHistory,
             allowsSubmission: allowsSubmission,

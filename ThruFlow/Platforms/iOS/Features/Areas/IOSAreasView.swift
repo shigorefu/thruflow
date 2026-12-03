@@ -5,7 +5,6 @@ struct IOSAreasView: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.appDayBoundary) private var dayBoundary
     @Environment(\.modelContext) private var modelContext
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @AppStorage("directionKanbanColumnOrder") private var groupOrderRaw = AreaGroupOrder.encode(AreaGroupOrder.defaultValue)
 
     private let isVisible: Bool
@@ -41,29 +40,25 @@ struct IOSAreasView: View {
         board?.areasByType[selectedType] ?? []
     }
 
-    private var showsGroupBoard: Bool {
-        horizontalSizeClass == .regular && !isEditingOrder
-    }
-
     var body: some View {
         Group {
             if !isVisible && !hasPresentedContent {
                 Color.clear
-            } else if showsGroupBoard {
-                IOSAreasBoard(
-                    board: board,
-                    projectsByArea: records?.projectsByArea ?? [:],
-                    showingArchived: showingArchived,
-                    loadFailed: loadFailed,
-                    revealsInitialRows: revealsInitialRows,
-                    onEditArea: { editorMode = .edit($0) },
-                    onArchiveArea: updateArchiveState,
-                    onSelectProject: { selectedProject = $0 }
-                )
             } else {
-                selectedGroupList
-                    .frame(maxWidth: 800)
-                    .frame(maxWidth: .infinity)
+                IOSAreasLayout(isEditingOrder: isEditingOrder) {
+                    IOSAreasBoard(
+                        board: board,
+                        projectsByArea: records?.projectsByArea ?? [:],
+                        showingArchived: showingArchived,
+                        loadFailed: loadFailed,
+                        revealsInitialRows: revealsInitialRows,
+                        onEditArea: { editorMode = .edit($0) },
+                        onArchiveArea: updateArchiveState,
+                        onSelectProject: { selectedProject = $0 }
+                    )
+                } selectedGroup: {
+                    selectedGroupList
+                }
             }
         }
         .background {

@@ -9,6 +9,7 @@ struct QuickTodoCreationPopover: View {
     @Environment(\.modelContext) private var modelContext
 
     let areas: [Area]
+    let defaultSuggestionAreaID: UUID?
     let showsQuickInputLegend: Bool
     let suggestionsBelow: Bool
     let initialDraft: TodoDraft?
@@ -29,6 +30,7 @@ struct QuickTodoCreationPopover: View {
 
     init(
         areas: [Area],
+        defaultSuggestionAreaID: UUID? = nil,
         scheduledDate: Date? = .now,
         showsQuickInputLegend: Bool = true,
         suggestionsBelow: Bool = false,
@@ -37,6 +39,7 @@ struct QuickTodoCreationPopover: View {
         onCreated: ((Todo) -> Void)? = nil
     ) {
         self.areas = areas
+        self.defaultSuggestionAreaID = defaultSuggestionAreaID
         self.showsQuickInputLegend = showsQuickInputLegend
         self.suggestionsBelow = suggestionsBelow
         self.initialDraft = initialDraft
@@ -98,6 +101,7 @@ struct QuickTodoCreationPopover: View {
             reminderEnabled: $reminderEnabled,
             hashtags: $hashtags,
             areas: selectableAreas,
+            defaultSuggestionAreaID: defaultSuggestionAreaID ?? DefaultAreas.existingTaskInbox(in: activeAreas)?.id,
             validationMessage: validationMessage,
             allowsDateSelection: true,
             showsOuterBackground: false,

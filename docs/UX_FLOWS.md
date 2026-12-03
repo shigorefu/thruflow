@@ -25,8 +25,10 @@ panel; compact iPhone/folded Duo retains the plus button. Panels have an opaque
 system background and preserve drafts across layout changes without forcing focus.
 
 Suggestions float above the mobile composer. Mac menu-bar capture places them
-below the field; owned forms close with the host window. Title suggestions copy
-text only, never another Task's identity or progress. Quick syntax can select an
+below the field; owned forms close with the host window. Task title suggestions
+use history from the selected Area. A new Task without an explicit Area uses
+Inbox history. Flow uses the Area of the Task being renamed, including when the
+memo title field is empty. Selecting a suggestion copies only its title. Quick syntax can select an
 Area, priority, date, duration or clock time; time hints use `9:00`. The time
 control is a dropdown containing the clock and reminder preference. See the
 parser and its tests for supported aliases; English aliases work in every locale.
@@ -101,7 +103,9 @@ not count toward this threshold.
 Focus does not automatically stop or start rest. Five-minute adjustments preserve
 elapsed time and at least one remaining minute. The rest ring is neutral and
 drains; the focus ring fills. On Mac, iPhone and iPad, Play starts visible ribbon
-motion even before the first credited minute. A credited session below half a Block uses the
+motion even before the first credited minute. Bends travel along each ribbon,
+carrying its brighter colour and soft glow. Repeating the same session state
+uses the same trajectories. A credited session below half a Block uses the
 small-stream VoiceOver description. A visible focus stream keeps moving when
 keyboard focus changes. Scrolling the stream out of view, hiding or minimizing
 the window, leaving the active iOS scene, and Reduce Motion suspend its animation.

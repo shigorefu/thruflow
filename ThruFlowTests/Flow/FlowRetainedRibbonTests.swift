@@ -176,6 +176,18 @@ struct FlowRetainedRibbonTests {
         #expect(coverage > 0.70)
     }
 
+    @Test func growthMorphKeepsTheOutgoingHaloInsideItsRaster() throws {
+        let (view, _, ribbons) = try fixture(input(blocks: 0))
+        let previousFrames = ribbons.map(\.frame)
+        view.update(input(blocks: 6.5))
+        for (ribbon, previous) in zip(ribbons, previousFrames) {
+            let stroke = try firstStroke(ribbon)
+            #expect(stroke.animation(forKey: "geometry") != nil)
+            #expect(ribbon.frame.minY <= previous.minY)
+            #expect(ribbon.frame.maxY >= previous.maxY)
+        }
+    }
+
     @Test func pausingClearsFiniteTransitionsAndRetainsContinuousLoops() throws {
         let (view, motion, ribbons) = try fixture(input())
         view.update(input(blocks: 3.5, color: "#30D5C8"))
@@ -194,19 +206,104 @@ struct FlowRetainedRibbonTests {
         }
     }
 
-    @Test func mixedColorsShiftAlongExistingRibbonsAndASingleColorStaysStable() throws {
+    @Test func bendsRepeatSeamlesslyAndTravelWithoutBecomingAVerticalBob() {
+        for blocks in [0.0, 0.5, 6.5] {
+            let state = FlowVisualState(blocks: blocks, flowCount: blocks == 0 ? 0 : 1,
+                                        isActive: false, mode: .twentyFiveFive)
+            for lane in 0..<7 {
+                func center(_ x: Double) -> Double {
+                    FlowRibbonTrajectory.center(at: x, lane: lane, state: state)
+                }
+                for x in [-0.2, 0, 0.35, 0.8, 1.2] {
+                    #expect(abs(center(x) - center(x + FlowRibbonTrajectory.period)) < 0.0000001)
+                    let epsilon = 0.0001
+                    let firstSlope = (center(x + epsilon) - center(x - epsilon)) / (2 * epsilon)
+                    let nextSlope = (center(x + FlowRibbonTrajectory.period + epsilon)
+                        - center(x + FlowRibbonTrajectory.period - epsilon)) / (2 * epsilon)
+                    #expect(abs(firstSlope - nextSlope) < 0.000001)
+                }
+                // At a fixed viewport, horizontal travel changes the local bend,
+                // rather than applying one vertical displacement to the whole lane.
+                let displacements = [0.0, 0.25, 0.5, 0.75, 1.0].map { center($0 + 0.4) - center($0) }
+                #expect((displacements.max() ?? 0) - (displacements.min() ?? 0) > 0.02)
+            }
+        }
+    }
+
+    @Test func colorAndSoftMaskTravelTogetherOnOneRetainedStrip() throws {
         let (view, motion, ribbons) = try fixture(emptyDayInput())
-        let colors = try #require(ribbons[0].animation(forKey: "colorCycle") as? CAKeyframeAnimation)
-        let frames = try #require(colors.values as? [[CGColor]])
-        try #require(frames.count > 4)
-        #expect(frames[0] == frames[frames.count - 1])
-        #expect(frames[0][5] != frames[4][5])
-        #expect(colors.repeatCount.isInfinite)
+        for ribbon in ribbons {
+            let transport = try #require(ribbon.animation(forKey: "current") as? CABasicAnimation)
+            #expect(transport.keyPath == "transform.translation.x")
+            #expect(transport.fromValue as? Double == 0)
+            #expect(transport.toValue as? Double == -Double(view.bounds.width) * FlowRibbonTrajectory.period)
+            #expect(transport.repeatCount.isInfinite)
+            #expect(transport.autoreverses == false)
+            #expect(ribbon.animation(forKey: "colorCycle") == nil)
+            #expect(ribbon.shouldRasterize)
+            #expect(ribbon.mask?.shouldRasterize == true)
+            for stroke in ribbon.mask?.sublayers ?? [] {
+                #expect(stroke.animationKeys()?.isEmpty ?? true)
+            }
+        }
         #expect(motion.speed == 0)
-        #expect(ribbons[0].mask?.shouldRasterize == true)
         view.update(input(blocks: 0, color: "#E58C43", active: true))
         #expect(ribbons.allSatisfy { $0.animation(forKey: "colorCycle") == nil })
         #expect(ribbons.allSatisfy { $0.shouldRasterize })
+    }
+
+    @Test func dailySeedDoesNotRandomizeTheTravelingBends() throws {
+        for blocks in [0.0, 6.5] {
+            let (_, _, first) = try fixture(input(blocks: blocks, paused: true, seed: 1))
+            let (_, _, second) = try fixture(input(blocks: blocks, paused: true, seed: 999))
+            for (left, right) in zip(first, second) {
+                let leftPath = try #require(firstStroke(left).path)
+                let rightPath = try #require(firstStroke(right).path)
+                #expect(CFEqual(leftPath, rightPath))
+                #expect(left.frame == right.frame)
+            }
+        }
+    }
+
+    @Test func uniformAreaLightCrestFollowsTheModesLocalBend() throws {
+        let palette = FlowRibbonPalette(hexes: Array(repeating: "#00D030", count: 7),
+                                        appearance: DailyFlowAppearance(seed: 42))
+        let samples = (0..<80).map { Double($0) * FlowRibbonTrajectory.period / 80 }
+        for mode in [FlowMode.sprint, .twentyFiveFive, .fiftyTen, .adaptive] {
+            let state = FlowVisualState(blocks: 0, flowCount: 1, isActive: true, mode: mode)
+            for lane in 0..<6 {
+                func bend(_ x: Double) -> Double { FlowRibbonTrajectory.bend(at: x, lane: lane, state: state) }
+                let crest = try #require(samples.max { bend($0) < bend($1) })
+                let trough = try #require(samples.min { bend($0) < bend($1) })
+                let lit = palette.transportedColor(at: crest, lane: lane, state: state,
+                                                  dark: true, background: .black)
+                let dim = palette.transportedColor(at: trough, lane: lane, state: state,
+                                                  dark: true, background: .black)
+                #expect(lit.alpha > dim.alpha + 0.05)
+            }
+        }
+    }
+
+    @Test func stripColorsMatchAfterOneTravelLoopAtPhoneTabletAndMacSizes() throws {
+        for size in [CGSize(width: 360, height: 140), CGSize(width: 720, height: 240),
+                     CGSize(width: 980, height: 240)] {
+            let root = CALayer()
+            root.bounds = CGRect(origin: .zero, size: size)
+            let renderer = FlowRetainedRibbonRenderer(root: root)
+            renderer.layout(bounds: root.bounds, scale: 2)
+            renderer.update(emptyDayInput())
+            let ribbons = try #require(root.sublayers?.first?.sublayers as? [CAGradientLayer])
+            for ribbon in ribbons.prefix(6) {
+                let period = size.width * CGFloat(FlowRibbonTrajectory.period) / ribbon.bounds.width
+                let samples: [CGFloat] = [0, 0.2, 0.4, 0.7, 0.9]
+                for x in samples {
+                    let position = (x * size.width - ribbon.frame.minX) / ribbon.bounds.width
+                    let first = try gradientComponents(ribbon, at: position)
+                    let next = try gradientComponents(ribbon, at: position + period)
+                    #expect(zip(first, next).allSatisfy { pair in abs(pair.0 - pair.1) < 0.000001 })
+                }
+            }
+        }
     }
 
     @Test func firstCreditedAreaRecolorsVisibleLanesAtZeroBlocks() throws {
@@ -234,8 +331,22 @@ struct FlowRetainedRibbonTests {
         let transition = try #require(ribbon.animation(forKey: "palette") as? CAKeyframeAnimation)
         let frames = try #require(transition.values as? [[CGColor]])
         let middle = frames[frames.count / 2]
-        let leftStop = try #require(middle.first)
-        let rightStop = try #require(middle.last)
+        let locations = try #require(ribbon.locations)
+        let elapsed = (transition.beginTime - loop.beginTime) * Double(loop.speed) + loop.timeOffset
+        let travel = FlowRibbonTrajectory.period * (elapsed + transition.duration / 2 * Double(loop.speed)) / loop.duration
+        let viewportPositions = locations.map { location in
+            let materialX = Double(ribbon.frame.minX + CGFloat(truncating: location) * ribbon.bounds.width)
+                / Double(view.bounds.width)
+            return FlowRibbonTrajectory.viewportX(materialX: materialX, travel: travel)
+        }
+        func nearestStop(to x: Double) throws -> CGColor {
+            let index = try #require(viewportPositions.indices.min {
+                abs(viewportPositions[$0] - x) < abs(viewportPositions[$1] - x)
+            })
+            return middle[index]
+        }
+        let leftStop = try nearestStop(to: 0.15)
+        let rightStop = try nearestStop(to: 0.85)
         let left = try #require(NSColor(cgColor: leftStop)?.usingColorSpace(.sRGB))
         let right = try #require(NSColor(cgColor: rightStop)?.usingColorSpace(.sRGB))
         #expect(left.redComponent > left.greenComponent + 0.5)
@@ -284,9 +395,10 @@ struct FlowRetainedRibbonTests {
 
     private func input(blocks: Double = 6.5, paused: Bool = false, color: String = "#0A84FF",
                        style: FlowStreamBreakStyle = .none, cue: FlowBreakInteraction? = nil,
-                       active: Bool = false, lowPower: Bool = false, flowCount: Int = 1) -> FlowRetainedRibbonInput {
+                       active: Bool = false, lowPower: Bool = false, flowCount: Int = 1,
+                       seed: UInt64 = 42) -> FlowRetainedRibbonInput {
         FlowRetainedRibbonInput(state: FlowVisualState(blocks: blocks, flowCount: flowCount, isActive: active, mode: .twentyFiveFive),
-            seed: 42, colors: Array(repeating: color, count: 7), dark: true, active: active,
+            seed: seed, colors: Array(repeating: color, count: 7), dark: true, active: active,
             breakStyle: style, interaction: cue, halfBlocks: Int(floor(max(0, blocks) * 2)),
             paused: paused, lowPower: lowPower)
     }
@@ -303,6 +415,20 @@ struct FlowRetainedRibbonTests {
 
     private func firstStroke(_ ribbon: CAGradientLayer) throws -> CAShapeLayer {
         try #require(ribbon.mask?.sublayers?.first as? CAShapeLayer)
+    }
+
+    private func gradientComponents(_ ribbon: CAGradientLayer, at position: CGFloat) throws -> [CGFloat] {
+        let colors = try #require(ribbon.colors as? [CGColor])
+        let locations = try #require(ribbon.locations).map { CGFloat(truncating: $0) }
+        try #require(colors.count == locations.count && colors.count >= 2)
+        let upper = locations.firstIndex { $0 >= position } ?? locations.count - 1
+        let lower = max(0, upper - 1)
+        let fraction = upper == lower ? 0 : (position - locations[lower]) / (locations[upper] - locations[lower])
+        let first = try #require(NSColor(cgColor: colors[lower])?.usingColorSpace(.sRGB))
+        let next = try #require(NSColor(cgColor: colors[upper])?.usingColorSpace(.sRGB))
+        let from = [first.redComponent, first.greenComponent, first.blueComponent, first.alphaComponent]
+        let to = [next.redComponent, next.greenComponent, next.blueComponent, next.alphaComponent]
+        return zip(from, to).map { pair in pair.0 + (pair.1 - pair.0) * fraction }
     }
 
     private var sampleFractions: [CGFloat] { [0.15, 0.35, 0.5, 0.65, 0.85] }

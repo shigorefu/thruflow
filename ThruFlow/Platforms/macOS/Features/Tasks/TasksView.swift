@@ -169,6 +169,7 @@ struct TasksView: View {
         .safeAreaInset(edge: .bottom) {
             MacInlineTaskComposer(
                 areas: visibleAreas,
+                defaultSuggestionAreaID: DefaultAreas.existingTaskInbox(in: activeAreas)?.id,
                 suggestionHistory: data?.suggestionHistory ?? .empty,
                 dateOption: $newTodoDateOption,
                 allowsSubmission: snapshot != nil

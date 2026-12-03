@@ -32,6 +32,7 @@ struct MessengerTodoComposer: View {
     @Binding var hashtags: [String]
 
     let areas: [Area]
+    let defaultSuggestionAreaID: UUID?
     let validationMessage: String?
     var suggestionHistory: MacTaskSuggestionHistory?
     var allowsSubmission = true
@@ -348,7 +349,10 @@ struct MessengerTodoComposer: View {
             return autocompleteSuggestionItems(for: autocompleteToken)
         }
         return TaskTitleSuggestionBuilder()
-            .suggestions(query: title, todos: availableSuggestionTodos)
+            .suggestions(
+                query: title, todos: availableSuggestionTodos,
+                areaID: selectedAreaID ?? defaultSuggestionAreaID
+            )
             .map { suggestion in
                 TaskComposerAutocompleteSuggestion(
                     id: "title:\(suggestion.id)",

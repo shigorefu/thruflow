@@ -49,7 +49,9 @@ struct IOSTasksView: View {
             && revision.logicalDay == logicalDay
     }
 
-    private var usesPersistentComposer: Bool { horizontalSizeClass == .regular }
+    private var layout: IOSTasksLayout { IOSTasksLayout(horizontalSizeClass: horizontalSizeClass) }
+
+    private var usesPersistentComposer: Bool { layout == .expanded }
 
     private var isComposerVisible: Bool { usesPersistentComposer || showsComposer }
 
@@ -166,24 +168,13 @@ struct IOSTasksView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if hasMountedComposer || isComposerVisible {
-                taskComposer
-                    .id(composerID)
-                    .frame(maxWidth: 640)
-                    .frame(maxWidth: .infinity)
-                    .background(.background)
-                    .frame(height: isComposerVisible ? nil : 0)
-                    .opacity(isComposerVisible ? 1 : 0)
-                    .allowsHitTesting(isComposerVisible)
-                    .accessibilityHidden(!isComposerVisible)
-            }
-        }
-        .overlay(alignment: .bottomTrailing) {
-            if !isComposerVisible {
-                addTaskButton
-            }
-        }
+        .modifier(IOSTasksCaptureLayout(
+            hasMountedComposer: hasMountedComposer,
+            isComposerVisible: isComposerVisible,
+            composerID: composerID,
+            onAdd: presentComposer,
+            composer: { taskComposer }
+        ))
         .sheet(item: $editorMode) { mode in
             NavigationStack {
                 IOSTaskEditorView(mode: mode, areas: activeAreas)
@@ -296,22 +287,6 @@ struct IOSTasksView: View {
     private var composerCloseAction: (() -> Void)? {
         guard !usesPersistentComposer else { return nil }
         return { dismissComposer() }
-    }
-
-    private var addTaskButton: some View {
-        Button(action: presentComposer) {
-            Image(systemName: "plus")
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(.white)
-                .frame(width: 48, height: 48)
-                .background(Color.accentColor, in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .padding(.trailing, 16)
-        .padding(.bottom, 14)
-        .transition(.scale(scale: 0.85).combined(with: .opacity))
-        .accessibilityLabel(String(localized: "タスクを追加"))
     }
 
     private func presentComposer() {

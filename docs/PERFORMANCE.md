@@ -1,5 +1,22 @@
 # Performance
 
+## Mac Flow trajectory comparison — 2026-12-03
+
+The standalone Release-optimized Mac window hosted the production
+`FlowStreamView` from local `main` (`f10b13c`) and then the 1.5.1 candidate.
+Both used an exposed 800 × 220 point stream, three palette colours, one Block
+and four Flow entries. Each mode warmed up for four seconds and then sampled
+process CPU time and resident memory for fifteen seconds. Captures during Play
+showed the new bends moving across the window.
+
+| Mode | main CPU | Candidate CPU | main mean RSS | Candidate mean RSS |
+| --- | ---: | ---: | ---: | ---: |
+| Idle | 7.75% | 0.41% | 80.2 MiB | 80.2 MiB |
+| Play | 13.77% | 0.04% | 75.9 MiB | 74.1 MiB |
+
+These short samples cover the stream and its window host. They exclude the
+full dashboard, WindowServer and GPU work.
+
 ## Evidence and scope
 
 This document owns performance methodology and budgets. It distinguishes source

@@ -8,6 +8,9 @@ Release dates below record GitHub publication in Asia/Tokyo (JST).
 Candidate version **1.5.1**, build **17**, on the development branch.
 App Store publication is tracked separately in [Release](docs/RELEASE.md).
 
+- Limit Task title suggestions to the selected Area across Mac, iPhone, iPad and Watch.
+- Flow on Mac, iPhone and iPad now carries colour and glow along repeating wave
+  trajectories. Core Animation moves the prepared ribbons between UI updates.
 - Suspend hidden and minimized Flow presentation work while preserving timer
   elapsed time, editor drafts and immediate restore/pause/resume catch-up.
 - Resolve selected Task context outside timer ticks and calculate dashboard

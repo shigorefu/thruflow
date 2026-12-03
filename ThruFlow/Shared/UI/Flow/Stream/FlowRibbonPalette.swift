@@ -9,12 +9,9 @@ import UIKit
 typealias FlowRibbonColor = UIColor
 #endif
 
-/// Samples the two colour pairs and the daily lane colour used by the Flow shader.
-/// The compositor retains these stops until the palette or day appearance changes.
+/// Retained material colours use the existing palette pairs and daily lane colour.
+/// The compositor carries these samples with the stream until semantic inputs change.
 struct FlowRibbonPalette {
-    static let positions: [CGFloat] = (0...10).map { CGFloat($0) / 10 }
-    // Frequencies 0.08 and 0.06 complete four and three waves in this interval.
-    static let phasePeriod = 100 * Double.pi
     private let colors: [FlowRibbonColor]
     private let rotation: Int
 
@@ -23,52 +20,40 @@ struct FlowRibbonPalette {
         rotation = Int(appearance.paletteRotation * Double(colors.count))
     }
 
-    func variesWithPhase(in lane: Int, state: FlowVisualState) -> Bool {
-        guard state.identityReveal < 1 else { return false }
-        let mix = laneMix(lane, state: state)
-        return (mix < 1 && colors[0] != colors[1]) || (mix > 0 && colors[2] != colors[3])
-    }
-
-    func stops(for lane: Int, state: FlowVisualState, dark: Bool, background: FlowRibbonColor, phase: Double = 0) -> [CGColor] {
+    /// A periodic material-space palette. Hue and a broad light crest are
+    /// baked into the same strip as the bend, including for a single Area.
+    func transportedColor(at x: Double, lane: Int, state: FlowVisualState,
+                          dark: Bool, background: FlowRibbonColor) -> CGColor {
         let daily = colors[(lane + rotation) % colors.count]
         let seed = Self.laneSeed(lane)
-        let laneMix = laneMix(lane, state: state)
+        let phase = 2 * Double.pi * x / FlowRibbonTrajectory.period
+        let first = Self.mix(colors[0], colors[1], CGFloat(0.5 + 0.5 * sin(phase + Double(seed) * 2 * .pi)))
+        let second = Self.mix(colors[2], colors[3], CGFloat(0.5 + 0.5 * sin(phase * 2 - Double(seed) * 4.2)))
+        let early = Self.mix(first, second, laneMix(lane, state: state))
+        let selected = Self.mix(early, daily, state.identityReveal)
+        let crest = 0.5 + 0.5 * FlowRibbonTrajectory.bend(at: x, lane: lane, state: state)
+        let lit = Self.mix(selected, dark ? .white : background, CGFloat((dark ? 0.06 : 0.04) + crest * 0.04))
         let strength = (dark ? [0.48, 0.62, 0.72] : [0.24, 0.33, 0.42])[lane % 3] * (1 + state.progress * 0.10)
-        return Self.positions.map { x in
-            let first = Self.mix(colors[0], colors[1], 0.5 + 0.5 * sin(x * 4.8 + seed * 2 * .pi + phase * 0.08))
-            let second = Self.mix(colors[2], colors[3], 0.5 + 0.5 * sin(x * 3.6 - seed * 4.2 - phase * 0.06))
-            let early = Self.mix(first, second, laneMix)
-            let selected = Self.mix(early, daily, state.identityReveal)
-            let lit = Self.mix(selected, dark ? .white : background, dark ? 0.08 : 0.06)
-            let edge = 1 - 0.55 * pow(abs(2 * x - 1), 1.5)
-            return lit.withAlphaComponent(strength * edge).cgColor
-        }
-    }
-
-    func colorCycle(for lane: Int, state: FlowVisualState, dark: Bool, background: FlowRibbonColor) -> CAKeyframeAnimation {
-        let animation = CAKeyframeAnimation(keyPath: "colors")
-        animation.values = (0...48).map { step in
-            stops(for: lane, state: state, dark: dark, background: background,
-                  phase: Self.phasePeriod * Double(step % 48) / 48)
-        }
-        animation.duration = Self.phasePeriod
-        animation.repeatCount = .infinity
-        animation.calculationMode = .linear
-        return animation
+        return lit.withAlphaComponent(strength * (0.80 + 0.35 * crest)).cgColor
     }
 
     private func laneMix(_ lane: Int, state: FlowVisualState) -> CGFloat {
         (CGFloat(min(lane, 5)) / 5 + state.progress * 0.45).truncatingRemainder(dividingBy: 1)
     }
 
-    static func sweep(from old: [CGColor], to new: [CGColor]) -> CAKeyframeAnimation {
+    static func sweep(from old: [CGColor], to new: [CGColor], positions: [CGFloat],
+                      viewportPosition: (CGFloat, Double) -> CGFloat) -> CAKeyframeAnimation {
         let animation = CAKeyframeAnimation(keyPath: "colors")
         let sources = old.map { color(cgColor: $0) }
         let targets = new.map { color(cgColor: $0) }
-        animation.values = (0...12).map { step in
-            let edge = 1.15 - 1.3 * CGFloat(step) / 12
+        animation.values = (0...24).map { step in
+            if step == 0 { return old }
+            if step == 24 { return new }
+            let progress = Double(step) / 24
+            let edge = 1.15 - 1.3 * CGFloat(progress)
             return positions.indices.map { index in
-                let fraction = min(1, max(0, (positions[index] - edge + 0.15) / 0.30))
+                let x = viewportPosition(positions[index], progress)
+                let fraction = min(1, max(0, (x - edge + 0.15) / 0.30))
                 return mix(sources[index], targets[index], fraction * fraction * (3 - 2 * fraction)).cgColor
             }
         }

@@ -13,7 +13,7 @@ struct IOSOnboardingSheet: View {
     var body: some View {
         switch presentation {
         case .areaEditor:
-            NavigationStack {
+            IOSOnboardingAreaLayout(onSkip: onboarding.skip) {
                 IOSAreaEditorView(
                     mode: .create(),
                     initialDraft: onboardingAreaDraft
@@ -23,65 +23,41 @@ struct IOSOnboardingSheet: View {
                     )
                     _ = onboarding.recordArea(id: area.id)
                 }
-                .toolbar {
-                    ToolbarItem(placement: .bottomBar) {
-                        Button(String(localized: "ガイドをスキップ")) {
-                            onboarding.skip()
-                        }
-                    }
-                }
             }
-            .interactiveDismissDisabled(false)
 
         case .taskComposer:
-            NavigationStack {
-                VStack(spacing: 0) {
-                    Spacer(minLength: 0)
-
-                    if let area = onboardingCreatedArea {
-                        IOSTaskComposer(
-                            areas: activeOnboardingAreas,
-                            initialDraft: onboardingTaskDraft(area: area),
-                            onClose: onboarding.dismissPresentation
-                        ) { todo in
-                            onboarding.resolveWorkspace(
-                                hasUserContent: hasExternalWorkspaceContent(nil, todo.id)
+            IOSOnboardingTaskLayout(
+                onCancel: onboarding.dismissPresentation,
+                onSkip: onboarding.skip
+            ) {
+                if let area = onboardingCreatedArea {
+                    IOSTaskComposer(
+                        areas: activeOnboardingAreas,
+                        defaultSuggestionAreaID: DefaultAreas.existingTaskInbox(in: areas)?.id,
+                        initialDraft: onboardingTaskDraft(area: area),
+                        onClose: onboarding.dismissPresentation
+                    ) { todo in
+                        onboarding.resolveWorkspace(
+                            hasUserContent: hasExternalWorkspaceContent(nil, todo.id)
+                        )
+                        guard let area = todo.area else { return }
+                        _ = onboarding.recordTask(
+                            id: todo.id,
+                            presentation: OnboardingTaskPresentation(
+                                title: TodoDisplay.title(for: todo),
+                                areaName: area.name,
+                                areaSymbol: area.symbolName,
+                                areaColorHex: area.colorHex
                             )
-                            guard let area = todo.area else { return }
-                            _ = onboarding.recordTask(
-                                id: todo.id,
-                                presentation: OnboardingTaskPresentation(
-                                    title: TodoDisplay.title(for: todo),
-                                    areaName: area.name,
-                                    areaSymbol: area.symbolName,
-                                    areaColorHex: area.colorHex
-                                )
-                            )
-                        }
-                    } else {
-                        ContentUnavailableView(
-                            String(localized: "分野が見つかりません"),
-                            systemImage: ProductSymbol.area
                         )
                     }
-                }
-                .background(Color(.systemGroupedBackground))
-                .iosCenteredNavigationTitle(String(localized: "最初のタスクを作る"))
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(String(localized: "キャンセル")) {
-                            onboarding.dismissPresentation()
-                        }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button(String(localized: "ガイドをスキップ")) {
-                            onboarding.skip()
-                        }
-                    }
+                } else {
+                    ContentUnavailableView(
+                        String(localized: "分野が見つかりません"),
+                        systemImage: ProductSymbol.area
+                    )
                 }
             }
-            .presentationDetents([.medium, .large])
-            .interactiveDismissDisabled(false)
         }
     }
 

@@ -104,6 +104,7 @@ struct IOSFlowMemoView: View {
             let suggestions = TaskTitleSuggestionBuilder().suggestions(
                 query: taskTitle,
                 todos: suggestionTodos,
+                areaID: todo?.area?.id,
                 excludingTodoID: todoID,
                 limit: 3,
                 allowsEmptyQuery: true

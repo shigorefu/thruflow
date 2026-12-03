@@ -7,30 +7,8 @@ struct IOSConnectorsView: View {
     let connectors: ConnectorStore
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    Text(String(localized: "タスクを取り込むサービスを選べます。"))
-                        .foregroundStyle(.secondary)
-                }
-                Section {
-                    ForEach([ConnectorProviderID.reminders, .todoist], id: \.self) { provider in
-                        ConnectorProviderCard(provider: provider, connectors: connectors) {
-                            IOSConnectorDetailView(provider: provider, onDone: { dismiss() })
-                        }
-                    }
-                } footer: {
-                    Text(String(localized: "サービスごとに接続を設定できます。"))
-                }
-            }
-            .listStyle(.insetGrouped)
-            .iosCenteredNavigationTitle(String(localized: "コネクタ"))
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "完了")) { dismiss() }
-                        .accessibilityIdentifier("connectors.done")
-                }
-            }
+        IOSConnectorsLayout(connectors: connectors, onDone: { dismiss() }) { provider in
+            IOSConnectorDetailView(provider: provider, onDone: { dismiss() })
         }
     }
 }
@@ -41,16 +19,7 @@ private struct IOSConnectorDetailView: View {
     @Query(sort: \Area.sortIndex) private var areas: [Area]
 
     var body: some View {
-        Form {
-            ConnectorSetupSections(provider: provider, areas: areas)
-        }
-        .iosCenteredNavigationTitle(provider.connectorTitle)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button(String(localized: "完了"), action: onDone)
-                    .accessibilityIdentifier("connectors.done")
-            }
-        }
+        IOSConnectorDetailLayout(provider: provider, areas: areas, onDone: onDone)
     }
 }
 #endif

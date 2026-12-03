@@ -5,7 +5,6 @@ import SwiftUI
 
 struct IOSRootView: View {
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @EnvironmentObject private var onboarding: OnboardingStore
 
     @State private var selection = IOSAppRoute.flow
@@ -46,13 +45,13 @@ struct IOSRootView: View {
     }
 
     var body: some View {
-        Group {
-            if #available(iOS 18.0, *) {
-                adaptiveTabs
-            } else {
-                legacyNavigation
-            }
-        }
+        IOSAppNavigationLayout(
+            selection: selectionBinding,
+            compactColumn: $compactColumn,
+            openConnectors: { showsConnectors = true },
+            openSettings: { showsSettings = true },
+            destination: { destination(for: $0) }
+        )
         .sheet(isPresented: $showsSettings) {
             NavigationStack {
                 IOSSettingsView()
@@ -98,146 +97,6 @@ struct IOSRootView: View {
             } else {
                 selectionBinding.wrappedValue = .flow
             }
-        }
-    }
-
-    @available(iOS 18.0, *)
-    private var adaptiveTabs: some View {
-        // Keep the same destination hierarchy when the system changes between
-        // tabs and sidebar, so feature drafts and presented editors survive.
-        adaptiveTabContent
-            .tabViewStyle(.sidebarAdaptable)
-            .defaultAdaptableTabBarPlacement(ScreenshotMode.isEnabled() ? .tabBar : .sidebar)
-            .tabViewSidebarFooter {
-                VStack(spacing: 0) {
-                    sidebarActions(minimumHeight: 44)
-                }
-                // The system already insets the sidebar footer.
-                .padding(.horizontal, 2)
-            }
-            .tint(.accentColor)
-    }
-
-    @available(iOS 18.0, *)
-    @ViewBuilder
-    private var adaptiveTabContent: some View {
-        if #available(iOS 26.0, *) {
-            modernTabs.tabBarMinimizeBehavior(.onScrollDown)
-        } else {
-            modernTabs
-        }
-    }
-
-    @available(iOS 18.0, *)
-    private var modernTabs: some View {
-        TabView(selection: selectionBinding) {
-            ForEach(IOSAppRoute.tabs) { route in
-                Tab(value: route) {
-                    NavigationStack {
-                        tabContent(for: route)
-                    }
-                } label: {
-                    routeLabel(for: route)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func sidebarActions(minimumHeight: CGFloat? = nil) -> some View {
-        Button { showsConnectors = true } label: {
-            ConnectorNavigationLabel()
-                .frame(maxWidth: .infinity, minHeight: minimumHeight, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("connectors.open")
-
-        Button { showsSettings = true } label: {
-            routeLabel(for: .settings)
-                .frame(maxWidth: .infinity, minHeight: minimumHeight, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(IOSAppRoute.settings.title)
-        .accessibilityIdentifier("settings.open")
-    }
-
-    /// The same tab stacks survive width changes on iOS 17. Only the visible
-    /// navigation control switches between the sidebar and the bottom bar.
-    private var legacyNavigation: some View {
-        NavigationSplitView(preferredCompactColumn: $compactColumn) {
-            List(selection: sidebarSelectionBinding) {
-                ForEach(IOSAppRoute.tabs) { route in
-                    routeLabel(for: route)
-                        .tag(route)
-                }
-                sidebarActions()
-                    .selectionDisabled()
-            }
-            .navigationTitle(String(localized: "スルフロ"))
-            .navigationSplitViewColumnWidth(min: 220, ideal: 250)
-        } detail: {
-            tabs
-        }
-        .navigationSplitViewStyle(.balanced)
-        .onChange(of: horizontalSizeClass) { _, sizeClass in
-            if sizeClass == .compact { compactColumn = .detail }
-        }
-    }
-
-    private var sidebarSelectionBinding: Binding<IOSAppRoute?> {
-        Binding(
-            get: { selection },
-            set: { route in
-                guard let route else { return }
-                selectionBinding.wrappedValue = route
-                compactColumn = .detail
-            }
-        )
-    }
-
-    private var tabs: some View {
-        TabView(selection: selectionBinding) {
-            ForEach(IOSAppRoute.tabs) { route in
-                NavigationStack {
-                    tabContent(for: route)
-                        .toolbar(horizontalSizeClass == .regular ? .hidden : .visible, for: .tabBar)
-                }
-                .tabItem {
-                    routeLabel(for: route)
-                }
-                .tag(route)
-                .accessibilityLabel(route.title)
-            }
-        }
-        .tint(.accentColor)
-    }
-
-    @ViewBuilder
-    private func tabContent(for route: IOSAppRoute) -> some View {
-        let content = destination(for: route)
-        if #available(iOS 26.0, *) {
-            content
-                .toolbarBackgroundVisibility(.hidden, for: .tabBar)
-                .scrollEdgeEffectHidden(true, for: .bottom)
-        } else if #available(iOS 18.0, *) {
-            content.toolbarBackgroundVisibility(.hidden, for: .tabBar)
-        } else {
-            content.toolbarBackground(.hidden, for: .tabBar)
-        }
-    }
-
-    @ViewBuilder
-    private func routeLabel(for route: IOSAppRoute) -> some View {
-        if route == .flow {
-            Label {
-                Text(route.title)
-            } icon: {
-                FlowMenuIcon(width: 22)
-            }
-        } else {
-            Label(route.title, systemImage: route.systemImage)
         }
     }
 

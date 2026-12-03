@@ -13,28 +13,22 @@ struct IOSHistorySeriesWeekTimeline: View {
     private let hourHeight: CGFloat = 64
     private let headerHeight: CGFloat = 48
     private let timeGutter: CGFloat = 42
-    private let minimumColumnWidth: CGFloat = 132
     private let projector = HistoryCalendarSeriesProjector()
 
     var body: some View {
         let days = dayColumns()
         let hourRange = hourRange(for: days)
-        GeometryReader { geometry in
-            let columnWidth = resolvedColumnWidth(for: geometry.size.width, dayCount: days.count)
-
-            ScrollView([.horizontal, .vertical]) {
-                ZStack(alignment: .topLeading) {
-                    timelineBackground(days: days, hourRange: hourRange, columnWidth: columnWidth)
-                    emptyTimeSelectionLayer(days: days, hourRange: hourRange, columnWidth: columnWidth)
-                    seriesBlocks(days: days, hourRange: hourRange, columnWidth: columnWidth)
-                    currentTimeLine(days: days, hourRange: hourRange, columnWidth: columnWidth)
-                }
-                .frame(
-                    width: timeGutter + columnWidth * CGFloat(days.count),
-                    height: headerHeight + hourHeight * CGFloat(hourRange.count)
-                )
+        IOSHistoryWeekTimelineLayout(
+            dayCount: days.count,
+            timeGutter: timeGutter,
+            contentHeight: headerHeight + hourHeight * CGFloat(hourRange.count)
+        ) { columnWidth in
+            ZStack(alignment: .topLeading) {
+                timelineBackground(days: days, hourRange: hourRange, columnWidth: columnWidth)
+                emptyTimeSelectionLayer(days: days, hourRange: hourRange, columnWidth: columnWidth)
+                seriesBlocks(days: days, hourRange: hourRange, columnWidth: columnWidth)
+                currentTimeLine(days: days, hourRange: hourRange, columnWidth: columnWidth)
             }
-            .defaultScrollAnchor(.topLeading)
         }
     }
 
@@ -81,12 +75,6 @@ struct IOSHistorySeriesWeekTimeline: View {
             lower = max(0, upper - 4)
         }
         return lower..<max(lower + 1, upper)
-    }
-
-    private func resolvedColumnWidth(for availableWidth: CGFloat, dayCount: Int) -> CGFloat {
-        let dayCount = CGFloat(max(dayCount, 1))
-        let availableDaysWidth = max(availableWidth - timeGutter, 0)
-        return max(minimumColumnWidth, availableDaysWidth / dayCount)
     }
 
     private func timelineBackground(days: [DayColumn], hourRange: Range<Int>, columnWidth: CGFloat) -> some View {

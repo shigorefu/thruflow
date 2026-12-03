@@ -294,58 +294,30 @@ struct IOSStatisticsView: View {
             dotsMode: $dotsMode,
             onSelectDay: { selectedContributionDay = $0 }
         )
-        return ScrollView {
-            LazyVStack(alignment: .leading, spacing: compact ? 6 : 16) {
-                IOSStatisticsPeriodNavigationCard(
-                    selection: selectedPeriodBinding,
-                    usesCustomRange: usesCustomRange,
-                    periodTitle: periodTitle,
-                    canMoveToNextPeriod: canMoveToNextPeriod,
-                    compact: compact,
-                    onCustomRange: {
-                        prepareCustomRangeDraft()
-                        isCustomRangePresented = true
-                    },
-                    onAnchorPicker: {
-                        anchorDateDraft = anchorDate
-                        isAnchorPickerPresented = true
-                    },
-                    onToday: moveToToday,
-                    onMovePeriod: movePeriod
-                )
-
-                analysis.overview
-                    .onAppear { requestedCards.insert(.summary) }
-                    .onDisappear { requestedCards.remove(.summary) }
-                IOSStatisticsDailyDistributionLayout(compact: compact) {
-                    analysis.dailyFocus
-                    analysis.distribution
-                }
-                .onAppear { requestedCards.formUnion([.dailyFocus, .distribution]) }
-                .onDisappear { requestedCards.subtract([.dailyFocus, .distribution]) }
-                analysis.trend
-                    .onAppear { requestedCards.insert(.trend) }
-                    .onDisappear { requestedCards.remove(.trend) }
-                analysis.dots
-                    .onAppear { requestedCards.insert(.days) }
-                    .onDisappear { requestedCards.remove(.days) }
-                analysis.bottomMetrics
-                    .onAppear { requestedCards.formUnion([.habits, .estimateAccuracy]) }
-                    .onDisappear { requestedCards.subtract([.habits, .estimateAccuracy]) }
-
-                if failed && currentSnapshot == nil {
-                    ContentUnavailableView(
-                        String(localized: "データを読み込めませんでした。"),
-                        systemImage: "exclamationmark.triangle"
-                    )
-                    .frame(maxWidth: .infinity)
-                }
-            }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { reportWidth = $0 }
-            .padding(.horizontal, 16)
-            .padding(.vertical, compact ? 4 : 12)
-            .frame(maxWidth: 1_000)
-            .frame(maxWidth: .infinity)
+        return IOSStatisticsReportLayout(
+            analysis: analysis,
+            compact: compact,
+            showsFailure: failed && currentSnapshot == nil,
+            requestedCards: $requestedCards,
+            reportWidth: $reportWidth
+        ) {
+            IOSStatisticsPeriodNavigationCard(
+                selection: selectedPeriodBinding,
+                usesCustomRange: usesCustomRange,
+                periodTitle: periodTitle,
+                canMoveToNextPeriod: canMoveToNextPeriod,
+                compact: compact,
+                onCustomRange: {
+                    prepareCustomRangeDraft()
+                    isCustomRangePresented = true
+                },
+                onAnchorPicker: {
+                    anchorDateDraft = anchorDate
+                    isAnchorPickerPresented = true
+                },
+                onToday: moveToToday,
+                onMovePeriod: movePeriod
+            )
         }
     }
 
