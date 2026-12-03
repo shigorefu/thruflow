@@ -10,7 +10,7 @@ struct IOSFlowStreamView: View {
     let isRenderingEnabled: Bool
 
     var body: some View {
-        FlowRetainedRibbonSurface(
+        FlowStreamSurface(
             blocks: snapshot.blocks,
             flowCount: snapshot.flowCount,
             palette: snapshot.palette,

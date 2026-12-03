@@ -104,14 +104,13 @@ Focus does not automatically stop or start rest. Five-minute adjustments preserv
 elapsed time and at least one remaining minute. The rest ring is neutral and
 drains; the focus ring fills. On Mac, iPhone and iPad, Play starts visible ribbon
 motion even before the first credited minute. Bends travel along each ribbon,
-carrying its brighter colour and soft glow. Repeating the same session state
-uses the same trajectories. A credited session below half a Block uses the
+carrying its brighter colour and soft glow. The daily seed and accumulated focus shape the stream. A credited session below half a Block uses the
 small-stream VoiceOver description. A visible focus stream keeps moving when
 keyboard focus changes. Scrolling the stream out of view, hiding or minimizing
 the window, leaving the active iOS scene, and Reduce Motion suspend its animation.
 The timer and persistence have their own lifetimes.
 
-Mac, iPhone and iPad share the retained ribbon renderer, including the first
+Mac, iPhone and iPad share the Metal ribbon renderer, including the first
 credited minute's weighted Area palette and the 2.4-second right-to-left colour
 sweep. An empty stream appears before dashboard loading completes. Watch keeps
 its compact Canvas presentation. Motion and playback correctness remain

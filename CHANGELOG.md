@@ -9,8 +9,8 @@ Candidate version **1.5.1**, build **17**, on the development branch.
 App Store publication is tracked separately in [Release](docs/RELEASE.md).
 
 - Limit Task title suggestions to the selected Area across Mac, iPhone, iPad and Watch.
-- Flow on Mac, iPhone and iPad now carries colour and glow along repeating wave
-  trajectories. Core Animation moves the prepared ribbons between UI updates.
+- Flow on Mac, iPhone and iPad uses the custom optimized Metal shader for moving
+  ribbons, colour and glow.
 - Suspend hidden and minimized Flow presentation work while preserving timer
   elapsed time, editor drafts and immediate restore/pause/resume catch-up.
 - Resolve selected Task context outside timer ticks and calculate dashboard
@@ -19,7 +19,7 @@ App Store publication is tracked separately in [Release](docs/RELEASE.md).
 - Removed Toggl Track from Mac, iPhone and iPad, including automatic focus export.
 - The Tasks screen reuses its calendar and Statistics reopens previously loaded cards on Mac and iOS.
   A relevant save, remote change or new logical day refreshes the affected presentation.
-- Mac, iPhone and iPad Flow share retained ribbon motion on Play and adopt earned
+- Mac, iPhone and iPad Flow share shader-driven ribbon motion on Play and adopt earned
   Area colours after the first credited minute. Watch keeps its existing presentation.
 - Retain iOS screen selections and drafts across adaptive navigation; suspend
   covered/offscreen presentation while the timer continues.

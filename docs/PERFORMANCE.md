@@ -1,6 +1,17 @@
 # Performance
 
+## Custom Metal stream — 2026-12-03
+
+A standalone Mac window ran the production Flow view with the imported shader
+at 800 × 220 points. After a four-second warm-up per mode, fifteen seconds of
+sampling gave 9.89% mean process CPU and 85.8 MiB mean RSS at idle, and 11.96%
+and 84.8 MiB during Play. Successive captures showed moving ribbons. These
+measurements cover the window host; GPU and full dashboard costs are excluded.
+
 ## Mac Flow trajectory comparison — 2026-12-03
+
+This comparison measured the earlier retained Core Animation renderer, before
+the switch to the custom Metal shader.
 
 The standalone Release-optimized Mac window hosted the production
 `FlowStreamView` from local `main` (`f10b13c`) and then the 1.5.1 candidate.

@@ -2078,3 +2078,11 @@ See [Architecture](ARCHITECTURE.md#screen-data-and-card-ownership),
 not a claim of completed runtime QA, measured resource gains or release delivery.
 Actual checks and limits belong in [Release](RELEASE.md) and
 [Performance](PERFORMANCE.md).
+
+### 2026-12-03 — Custom Metal stream for Mac and iOS
+
+The default Mac, iPhone and iPad Flow views now present the Metal shader
+provided in `Flow-optimized.zip`. This replaces the earlier retained-renderer
+selection. The supplied shader is used verbatim. The dashboard continues
+to own visibility, timer state and credited Area colours. Watch renders the
+Canvas branch of the same surface.

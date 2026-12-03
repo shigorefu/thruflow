@@ -19,7 +19,7 @@ struct FlowStreamView: View {
     let isRenderingEnabled: Bool
 
     var body: some View {
-        FlowRetainedRibbonSurface(
+        FlowStreamSurface(
             blocks: blocks,
             flowCount: flowCount,
             palette: palette,

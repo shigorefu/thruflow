@@ -230,8 +230,8 @@ enum FlowRenderCadence {
     static let activeFramesPerSecond = 60.0
     static let idleFramesPerSecond = 30.0
 
-    static func frameInterval(isActive: Bool) -> TimeInterval {
-        1 / (isActive ? activeFramesPerSecond : idleFramesPerSecond)
+    static func frameInterval(isActive: Bool, lowPower: Bool = false) -> TimeInterval {
+        1 / (isActive && !lowPower ? activeFramesPerSecond : idleFramesPerSecond)
     }
 }
 

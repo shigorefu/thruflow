@@ -499,6 +499,8 @@ struct FlowDashboardTests {
     @Test func renderCadenceUsesSixtyActiveAndThirtyIdleFramesPerSecond() {
         #expect(FlowRenderCadence.frameInterval(isActive: true) == 1.0 / 60.0)
         #expect(FlowRenderCadence.frameInterval(isActive: false) == 1.0 / 30.0)
+        #expect(FlowRenderCadence.frameInterval(isActive: true, lowPower: true) == 1.0 / 30.0)
+        #expect(FlowRenderCadence.frameInterval(isActive: false, lowPower: true) == 1.0 / 30.0)
     }
 
     @Test func restReactionTimingsAndStyleEncodingsAreBounded() {

@@ -8,50 +8,61 @@ import Testing
 @Suite(.serialized) @MainActor
 struct FlowRetainedRibbonTests {
     @Test func accessibilityReflectsCreditedFocusBeforeTheFirstHalfBlock() {
-        let empty = FlowRetainedRibbonSurface.accessibilityValue(progress: 0, flowCount: 0, breakStyle: .none)
-        let credited = FlowRetainedRibbonSurface.accessibilityValue(progress: 0, flowCount: 1, breakStyle: .none)
-        let rest = FlowRetainedRibbonSurface.accessibilityValue(progress: 0, flowCount: 1, breakStyle: .regular)
-        #expect(empty == String(localized: "まだFlowはありません"))
-        #expect(credited == String(localized: "小さなフロー"))
-        #expect(rest == String(localized: "休憩"))
+        for identifier in ["ja", "en", "ru", "zh-Hans", "zh-Hant"] {
+            let locale = Locale(identifier: identifier)
+            let empty = FlowStreamSurface.accessibilityValue(progress: 0, flowCount: 0, breakStyle: .none, locale: locale)
+            let credited = FlowStreamSurface.accessibilityValue(progress: 0, flowCount: 1, breakStyle: .none, locale: locale)
+            let rest = FlowStreamSurface.accessibilityValue(progress: 0, flowCount: 1, breakStyle: .regular, locale: locale)
+            #expect(empty == String(localized: "まだFlowはありません", locale: locale))
+            #expect(credited == String(localized: "小さなフロー", locale: locale))
+            #expect(rest == String(localized: "休憩", locale: locale))
+        }
     }
 
     @Test func mountedStreamUpdatesItsSpokenValueAtZeroBlocks() async throws {
-        func stream(flowCount: Int, style: FlowStreamBreakStyle) -> FlowStreamView {
+        func stream(flowCount: Int, style: FlowStreamBreakStyle, locale: Locale) -> some View {
             FlowStreamView(blocks: 0, flowCount: flowCount, palette: [], paletteWeights: [],
                            dailySeed: 1, isActive: true, mode: .sprint, breakStyle: style,
                            breakInteraction: nil, isRenderingEnabled: false)
+                .environment(\.locale, locale)
         }
-        func nativeRibbon(in view: NSView) -> FlowRetainedRibbonView? {
-            if let ribbon = view as? FlowRetainedRibbonView { return ribbon }
-            return view.subviews.lazy.compactMap { nativeRibbon(in: $0) }.first
+        func streamElement(in element: any NSAccessibilityProtocol) -> (any NSAccessibilityProtocol)? {
+            if element.accessibilityIdentifier() == "flow.stream" { return element }
+            for child in element.accessibilityChildren() ?? [] {
+                if let child = child as? any NSAccessibilityProtocol,
+                   let found = streamElement(in: child) { return found }
+            }
+            return nil
         }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 160),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        let host = NSHostingView(rootView: stream(flowCount: 0, style: .none))
+        let host = NSHostingView(rootView: stream(flowCount: 0, style: .none, locale: Locale(identifier: "en")))
         window.contentView = host
         window.orderFront(nil)
         defer { window.close() }
-        let cases: [(Int, FlowStreamBreakStyle, String)] = [
-            (0, .none, String(localized: "まだFlowはありません")),
-            (1, .none, String(localized: "小さなフロー")),
-            (1, .regular, String(localized: "休憩")),
-            (1, .long, String(localized: "長休憩"))
-        ]
-        for (count, style, expected) in cases {
-            host.rootView = stream(flowCount: count, style: style)
-            host.layoutSubtreeIfNeeded()
-            for _ in 0..<20 where nativeRibbon(in: host)?.accessibilityValueDescription() != expected {
-                try await Task.sleep(for: .milliseconds(25))
+        // Exercise the production SwiftUI shader host, including runtime locale
+        // changes, rather than requiring the superseded native ribbon NSView.
+        for identifier in ["en", "ja", "ru", "zh-Hans", "zh-Hant"] {
+            let locale = Locale(identifier: identifier)
+            let cases: [(Int, FlowStreamBreakStyle, String)] = [
+                (0, .none, String(localized: "まだFlowはありません", locale: locale)),
+                (1, .none, String(localized: "小さなフロー", locale: locale)),
+                (1, .regular, String(localized: "休憩", locale: locale)),
+                (1, .long, String(localized: "長休憩", locale: locale))
+            ]
+            for (count, style, expected) in cases {
+                host.rootView = stream(flowCount: count, style: style, locale: locale)
+                host.layoutSubtreeIfNeeded()
+                for _ in 0..<20 where streamElement(in: host)?.accessibilityValue() as? String != expected {
+                    try await Task.sleep(for: .milliseconds(25))
+                }
+                let element = try #require(streamElement(in: host))
+                #expect(element.isAccessibilityElement())
+                #expect(element.accessibilityRole() == .image)
+                #expect(element.accessibilityLabel() == String(localized: "今日のFlow", locale: locale))
+                #expect(element.accessibilityValue() as? String == expected)
             }
-            let ribbon = try #require(nativeRibbon(in: host))
-            #expect(ribbon.isAccessibilityElement())
-            #expect(ribbon.accessibilityRole() == .image)
-            #expect(ribbon.accessibilityIdentifier() == "flow.stream")
-            #expect(ribbon.accessibilityLabel() == String(localized: "今日のFlow"))
-            #expect(ribbon.accessibilityValue() as? String == expected)
-            #expect(ribbon.accessibilityValueDescription() == expected)
         }
     }
 

@@ -295,45 +295,15 @@ native OAuth release checks.
     and suggestion placement while sharing the same composer and draft.
   - Connectors, Settings and Onboarding each use one native arrangement across
     widths. Add a distinct device layout when an interaction requires it.
-- Mac and iOS `FlowStreamView` entry points select the retained compositor in
-  `Shared/UI/Flow/Stream`. `FlowRetainedRibbonSurface` supplies semantic inputs;
-  `FlowRetainedRibbonRenderer` owns Core Animation gradient ribbons and soft
-  shape masks. Thin AppKit and UIKit hosts supply native lifecycle, size, scale
-  and accessibility. There is no application per-frame `TimelineView`, display-
-  link callback or custom shader evaluation on these clients. Geometry/colors
-  are prepared when size, scale or semantic inputs change; retained animations
-  translate periodic curves horizontally. Each curve carries its colour and soft
-  halo together. Timer and
-  persistence ownership stay in Shared Application.
-- The shared `FlowVisualState`, daily seed, weighted Area palette and
-  `FlowBreakInteraction` continue to supply semantic inputs. Native ribbon
-  geometry uses fixed lane trajectories shaped by accumulated focus. The daily
-  seed affects the palette. An
-  empty Mac or iOS day already shows six broad, separately curved ribbons in the
-  default palette. The first credited minute supplies the Area colours.
-  A palette change sweeps across the existing ribbons from right to left
-  over 2.4 seconds. As Blocks accumulate, the seventh ribbon and the fuller
-  wave shape emerge. Further focus increases the stream's fullness through six Blocks.
-  Its dark/light presentation and rest/growth reactions share the retained renderer;
-  rendering equality with the earlier shader is not implied.
-- Mac and iOS request 30 FPS idle and 60 FPS active through Core Animation frame-rate
-  ranges. Low Power Mode caps the requested active rate at 30. These are
-  scheduling requests, not measured display/GPU frame-rate guarantees.
-  A selected, exposed Flow window continues its focus animation and updates
-  its day data when keyboard focus moves. The idle animation also requires
-  an active scene. Scrolling the stream offscreen, covering or minimizing the
-  window, and hiding the app freeze the retained animation clock. Restoring
-  visibility resumes its phase. Reduce Motion keeps a static image.
-  No per-frame application callback is required to detect these changes.
-  The native ribbon view exposes one accessible image. Its localized value
-  changes when the first minute is credited, when the flow grows or when a break
-  begins. Accessibility updates run independently of ribbon geometry.
-- iOS requires an active scene and visible stream viewport. Its iOS 18+
-  viewport signal uses native scroll visibility; iOS 17 measures intersection
-  with the actual named dashboard scroll viewport. An empty fallback stream is
-  available before the first data projection. watchOS retains the Canvas branch
-  of `FlowStreamSurface`; its renderer is unchanged. The earlier shader remains
-  source history/compatibility code, not the Mac/iOS Flow entry point.
+- The Mac and iOS Flow views pass dashboard state and viewport visibility to
+  `FlowStreamSurface`. Its SwiftUI timeline supplies phase, growth, break
+  reactions and the weighted Area palette to `FlowStreamShader.metal`.
+  The shader from `Flow-optimized.zip` skips unused branches at the ends of
+  the growth transition and samples the previous palette only during a sweep.
+  The first credited minute supplies Area colours even before the first half Block.
+- Visibility and Reduce Motion control stream animation independently of timer
+  and persistence. iOS uses a native scroll visibility signal on iOS 18+ and
+  a viewport intersection on iOS 17. watchOS uses the Canvas branch.
 - `ActiveFlowStore` publishes a transient sequenced `FlowBreakInteraction` for
   each valid rest request and confirmed rest start. It remains application/UI
   state only and never enters SwiftData, CloudKit, runtime synchronization or
