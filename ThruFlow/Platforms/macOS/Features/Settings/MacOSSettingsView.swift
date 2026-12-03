@@ -2,9 +2,20 @@ import AppKit
 import SwiftUI
 
 struct MacOSSettingsView: View {
+    @AppStorage(MacFlowRenderer.storageKey) private var flowRenderer: MacFlowRenderer = .main
+
     var body: some View {
         Form {
             AppearanceSettingsSection()
+            Section {
+                Picker(selection: $flowRenderer) {
+                    ForEach(MacFlowRenderer.allCases) { renderer in
+                        Text(verbatim: renderer.title).tag(renderer)
+                    }
+                } label: {
+                    Text(verbatim: "Flow")
+                }
+            }
             LanguageSettingsSection()
             CalendarSettingsSection()
             TimeSettingsSection()

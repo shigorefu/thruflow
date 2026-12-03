@@ -41,6 +41,7 @@ struct FlowStreamSurface: View, Equatable {
     let breakStyle: FlowStreamBreakStyle
     let breakInteraction: FlowBreakInteraction?
     let isRenderingEnabled: Bool
+    let shaderFunctionName: String
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -60,7 +61,8 @@ struct FlowStreamSurface: View, Equatable {
         mode: FlowMode,
         breakStyle: FlowStreamBreakStyle = .none,
         breakInteraction: FlowBreakInteraction? = nil,
-        isRenderingEnabled: Bool
+        isRenderingEnabled: Bool,
+        shaderFunctionName: String = "flowStream"
     ) {
         self.blocks = blocks
         self.flowCount = flowCount
@@ -72,6 +74,7 @@ struct FlowStreamSurface: View, Equatable {
         self.breakStyle = breakStyle
         self.breakInteraction = breakInteraction
         self.isRenderingEnabled = isRenderingEnabled
+        self.shaderFunctionName = shaderFunctionName
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -84,7 +87,8 @@ struct FlowStreamSurface: View, Equatable {
             lhs.mode == rhs.mode &&
             lhs.breakStyle == rhs.breakStyle &&
             lhs.breakInteraction == rhs.breakInteraction &&
-            lhs.isRenderingEnabled == rhs.isRenderingEnabled
+            lhs.isRenderingEnabled == rhs.isRenderingEnabled &&
+            lhs.shaderFunctionName == rhs.shaderFunctionName
     }
 
     var body: some View {
@@ -115,45 +119,48 @@ struct FlowStreamSurface: View, Equatable {
                 Rectangle()
                     .fill(background)
                     .colorEffect(
-                        ShaderLibrary.flowStream(
-                            .float2(proxy.size),
-                            .float(Float(animationClock.phase(
-                                at: ProcessInfo.processInfo.systemUptime,
-                                visualState: state,
-                                isPaused: animationIsPaused
-                            ))),
-                            .float(isActive ? 1 : 0),
-                            .float(Float(state.progress)),
-                            .float(Float(state.identityReveal)),
-                            .float(Float(state.volume)),
-                            .float(Float(state.detail)),
-                            .float(Float(state.depth)),
-                            .float(Float(state.glow)),
-                            .float(Float(state.waveFrequency)),
-                            .float(Float(state.turbulence)),
-                            .float(Float(impulseProgress(at: timeline.date))),
-                            .float(Float(restRequestProgress(at: timeline.date))),
-                            .float(Float(regularBreakProgress(at: timeline.date))),
-                            .float(Float(longBreakProgress(at: timeline.date))),
-                            .float(breakStyle.rawValue),
-                            .float(Float(appearance.topology)),
-                            .float(Float(appearance.bend)),
-                            .float(Float(appearance.spacing)),
-                            .float(Float(appearance.paletteRotation)),
-                            .color(colors[0]),
-                            .color(colors[1]),
-                            .color(colors[2]),
-                            .color(colors[3]),
-                            .color(colors[4]),
-                            .color(colors[5]),
-                            .color(colors[6]),
-                            .color(previousColors[0]), .color(previousColors[1]),
-                            .color(previousColors[2]), .color(previousColors[3]),
-                            .color(previousColors[4]), .color(previousColors[5]),
-                            .color(previousColors[6]),
-                            .float(Float(paletteTransition.progress(at: timeline.date))),
-                            .color(background),
-                            .float(colorScheme == .dark ? 1 : 0)
+                        Shader(
+                            function: ShaderFunction(library: .default, name: shaderFunctionName),
+                            arguments: [
+                                .float2(proxy.size),
+                                .float(Float(animationClock.phase(
+                                    at: ProcessInfo.processInfo.systemUptime,
+                                    visualState: state,
+                                    isPaused: animationIsPaused
+                                ))),
+                                .float(isActive ? 1 : 0),
+                                .float(Float(state.progress)),
+                                .float(Float(state.identityReveal)),
+                                .float(Float(state.volume)),
+                                .float(Float(state.detail)),
+                                .float(Float(state.depth)),
+                                .float(Float(state.glow)),
+                                .float(Float(state.waveFrequency)),
+                                .float(Float(state.turbulence)),
+                                .float(Float(impulseProgress(at: timeline.date))),
+                                .float(Float(restRequestProgress(at: timeline.date))),
+                                .float(Float(regularBreakProgress(at: timeline.date))),
+                                .float(Float(longBreakProgress(at: timeline.date))),
+                                .float(breakStyle.rawValue),
+                                .float(Float(appearance.topology)),
+                                .float(Float(appearance.bend)),
+                                .float(Float(appearance.spacing)),
+                                .float(Float(appearance.paletteRotation)),
+                                .color(colors[0]),
+                                .color(colors[1]),
+                                .color(colors[2]),
+                                .color(colors[3]),
+                                .color(colors[4]),
+                                .color(colors[5]),
+                                .color(colors[6]),
+                                .color(previousColors[0]), .color(previousColors[1]),
+                                .color(previousColors[2]), .color(previousColors[3]),
+                                .color(previousColors[4]), .color(previousColors[5]),
+                                .color(previousColors[6]),
+                                .float(Float(paletteTransition.progress(at: timeline.date))),
+                                .color(background),
+                                .float(colorScheme == .dark ? 1 : 0)
+                            ]
                         )
                     )
                     .animation(.easeInOut(duration: 0.8), value: mode)
