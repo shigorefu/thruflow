@@ -2086,15 +2086,3 @@ provided in `Flow-optimized.zip`. This replaces the earlier retained-renderer
 selection. The supplied shader is used verbatim. The dashboard continues
 to own visibility, timer state and credited Area colours. Watch renders the
 Canvas branch of the same surface.
-
-### 2026-12-03 — Temporary macOS Flow renderer comparison
-
-Mac Settings contains a local, immediately applied Flow picker: `main` (default),
-`Мой`, and `1.5.1`. `main` uses the existing `flowStream` shader; `Мой` uses the
-shader from `e70d1db` verbatim except for the entry-point name
-`flowStreamCustom`. Both share the same SwiftUI surface and semantic inputs.
-`1.5.1` uses the retained Core Animation surface from `5f2e143`.
-The shader choices retain the current Mac key-window pause and blur behavior;
-the retained choice uses its original visibility behavior without that wrapper.
-iPhone, iPad and Watch keep their existing presentation and have no picker.
-The preference lives only in local UserDefaults; it does not change app data.

@@ -110,13 +110,7 @@ keyboard focus changes. Scrolling the stream out of view, hiding or minimizing
 the window, leaving the active iOS scene, and Reduce Motion suspend its animation.
 The timer and persistence have their own lifetimes.
 
-Mac Settings temporarily offers a Flow comparison picker with `main` (default),
-`Мой` (custom Metal shader), and `1.5.1` (retained Core Animation). Selection is
-local and applies immediately. The two Metal options pause and blur when the
-Mac window loses key status; the retained option follows visibility without
-that focus wrapper.
-
-By default, Mac, iPhone and iPad share the Metal ribbon renderer, including the first
+Mac, iPhone and iPad share the Metal ribbon renderer, including the first
 credited minute's weighted Area palette and the 2.4-second right-to-left colour
 sweep. An empty stream appears before dashboard loading completes. Watch keeps
 its compact Canvas presentation. Motion and playback correctness remain
