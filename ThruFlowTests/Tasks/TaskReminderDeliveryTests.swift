@@ -107,6 +107,46 @@ struct TaskReminderDeliveryTests {
         #expect(center.requests[item.identifier] == nil)
     }
 
+    @Test func failedLocalWriteRequestsOneRetryAndSuccessfulPassStopsIt() async {
+        let center = FakeTaskCenter()
+        let clock = Date(timeIntervalSince1970: 2_000_000_000)
+        let item = request(date: clock.addingTimeInterval(300))
+        var deadlines: [Date?] = []
+        let delivery = TaskReminderDelivery(center: center, now: { clock }, onRefillDeadline: { deadlines.append($0) })
+        center.shouldFail = true
+        delivery.update(requests: [item], retainedTaskIDs: [item.taskID])
+        await delivery.waitUntilIdle()
+        #expect(deadlines.count == 1)
+        #expect(deadlines[0] == clock.addingTimeInterval(60))
+        center.shouldFail = false
+        delivery.update(requests: [item], retainedTaskIDs: [item.taskID])
+        await delivery.waitUntilIdle()
+        #expect(deadlines.count == 2)
+        #expect(deadlines[1] == nil)
+    }
+
+    @Test func fullForeignQueueRefillsAtItsNextKnownRelease() async {
+        let center = FakeTaskCenter()
+        let clock = Date(timeIntervalSince1970: 2_000_000_000)
+        let release = clock.addingTimeInterval(20)
+        for index in 0..<64 {
+            let id = "foreign.\(index)"
+            center.requests[id] = PendingTaskNotification(identifier: id, reminder: nil, triggerFireDate: release)
+        }
+        let item = request(date: clock.addingTimeInterval(300))
+        var deadline: Date?
+        let delivery = TaskReminderDelivery(center: center, now: { clock }, onRefillDeadline: { deadline = $0 })
+        delivery.update(requests: [item], retainedTaskIDs: [item.taskID])
+        await delivery.waitUntilIdle()
+        #expect(center.additions.isEmpty)
+        #expect(deadline == release.addingTimeInterval(1))
+        center.requests["foreign.0"] = nil
+        delivery.update(requests: [item], retainedTaskIDs: [item.taskID])
+        await delivery.waitUntilIdle()
+        #expect(center.additions == [item])
+        #expect(deadline == nil)
+    }
+
     private func request(date: Date) -> TaskReminderRequest {
         TaskReminderRequest(taskID: UUID(), title: "Reminder", body: "Study", fireDate: date)
     }

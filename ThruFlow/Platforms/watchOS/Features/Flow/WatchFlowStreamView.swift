@@ -7,27 +7,12 @@ struct WatchFlowStreamView: View {
     @Environment(\.appDayBoundary) private var dayBoundary
     @Environment(\.calendar) private var calendar
     @EnvironmentObject private var activeFlowStore: ActiveFlowStore
-    @Query(sort: \Area.sortIndex) private var areas: [Area]
-    @Query private var sessions: [FlowSession]
-    @Query private var flowBreaks: [FlowBreak]
 
     let isVisible: Bool
     @State private var isImmersive = false
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { timeline in
-            let snapshot = FlowDashboardBuilder(
-                calendar: calendar,
-                dayBoundary: dayBoundary
-            ).build(
-                date: timeline.date,
-                sessions: sessions,
-                breaks: flowBreaks,
-                activeSessionID: activeFlowStore.activeSession?.id,
-                activeFocusSeconds: activeFlowStore.actualFocusSeconds(now: timeline.date),
-                visualIdentityID: DailyFlowIdentity.resolve(from: areas)
-            )
-
+        WatchFlowDashboardProjection(isVisible: isVisible) { snapshot in
             FlowStreamSurface(
                 blocks: snapshot.blocks,
                 flowCount: snapshot.flowCount,

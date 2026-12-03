@@ -2,13 +2,13 @@
 import SwiftUI
 
 struct IOSHistoryTaskSummaryList: View {
-    let snapshot: DayHistorySnapshot
+    let report: HistoryPeriodReport
     let searchText: String
     let visibleTypes: Set<AreaType>
 
     private var visibleTasks: [DayHistoryTaskSummary] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return snapshot.taskSummaries.filter { task in
+        return report.taskSummaries.filter { task in
             guard visibleTypes.contains(task.areaType) else { return false }
             guard !query.isEmpty else { return true }
             return [task.title, task.areaName, task.areaSymbol]
@@ -45,13 +45,13 @@ struct IOSHistoryTaskSummaryList: View {
 }
 
 struct IOSHistoryAreaSummaryList: View {
-    let snapshot: DayHistorySnapshot
+    let report: HistoryPeriodReport
     let searchText: String
     let visibleTypes: Set<AreaType>
 
     private var recordedAreas: [DayHistoryAreaSummary] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return snapshot.areaSummaries.filter { area in
+        return report.areaSummaries.filter { area in
             guard area.focusSeconds > 0 else { return false }
             guard visibleTypes.contains(area.areaType) else { return false }
             guard !query.isEmpty else { return true }

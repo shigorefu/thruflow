@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import fcntl
 import hashlib
 import hmac
 import json
@@ -100,35 +101,85 @@ class Store:
     """One locked SQLite connection; transactions never span the APNs request."""
     def __init__(self, path: str, enrollment_limit: int = 10_000):
         self.lock = threading.RLock()
+        self.changed = threading.Condition(self.lock)
+        self.generation = 0
         self.enrollment_limit = enrollment_limit
-        self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
-        self.db.row_factory = sqlite3.Row
-        self.db.executescript("""
-            PRAGMA journal_mode=WAL;
-            PRAGMA synchronous=FULL;
-            PRAGMA foreign_keys=ON;
-            PRAGMA busy_timeout=5000;
-            CREATE TABLE IF NOT EXISTS installations (
-                id TEXT PRIMARY KEY, secret_hash TEXT NOT NULL, token TEXT NOT NULL,
-                environment TEXT NOT NULL, platform TEXT NOT NULL,
-                revision INTEGER, snapshot_hash TEXT, updated REAL NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS revoked_installations (
-                id TEXT PRIMARY KEY, secret_hash TEXT NOT NULL, revoked_at REAL NOT NULL
-            );
-            CREATE TABLE IF NOT EXISTS events (
-                installation TEXT NOT NULL REFERENCES installations(id) ON DELETE CASCADE,
-                identifier TEXT NOT NULL, version TEXT NOT NULL, revision INTEGER NOT NULL,
-                fire_at REAL NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, badge INTEGER NOT NULL, payload_hash TEXT NOT NULL,
-                state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
-                next_attempt REAL NOT NULL, updated REAL NOT NULL,
-                PRIMARY KEY (installation, identifier)
-            );
-            CREATE INDEX IF NOT EXISTS events_due ON events(state, next_attempt);
-        """)
-        # A process may have stopped after sending. Retrying is at-least-once;
-        # event versions and APNs collapse IDs narrow duplicates, not guarantee absence.
-        self.db.execute("UPDATE events SET state='queued' WHERE state='sending'")
+        # In-process wakeups require one service owner per persistent database.
+        # Fail before startup recovery could reset another owner's sending rows.
+        self.owner_file = None
+        if path != ":memory:":
+            self.owner_file = open(str(Path(path).resolve()) + ".owner", "a+b")
+            try:
+                fcntl.flock(self.owner_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                self.owner_file.close()
+                raise RuntimeError("Notification database already has a service owner") from None
+        try:
+            self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+            self.db.row_factory = sqlite3.Row
+            self.db.executescript("""
+                PRAGMA journal_mode=WAL;
+                PRAGMA synchronous=FULL;
+                PRAGMA foreign_keys=ON;
+                PRAGMA busy_timeout=5000;
+                CREATE TABLE IF NOT EXISTS installations (
+                    id TEXT PRIMARY KEY, secret_hash TEXT NOT NULL, token TEXT NOT NULL,
+                    environment TEXT NOT NULL, platform TEXT NOT NULL,
+                    revision INTEGER, snapshot_hash TEXT, updated REAL NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS revoked_installations (
+                    id TEXT PRIMARY KEY, secret_hash TEXT NOT NULL, revoked_at REAL NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS events (
+                    installation TEXT NOT NULL REFERENCES installations(id) ON DELETE CASCADE,
+                    identifier TEXT NOT NULL, version TEXT NOT NULL, revision INTEGER NOT NULL,
+                    fire_at REAL NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, badge INTEGER NOT NULL, payload_hash TEXT NOT NULL,
+                    state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
+                    next_attempt REAL NOT NULL, updated REAL NOT NULL,
+                    PRIMARY KEY (installation, identifier)
+                );
+                CREATE INDEX IF NOT EXISTS events_due ON events(state, next_attempt);
+            """)
+            # A process may have stopped after sending. Retrying is at-least-once;
+            # event versions and APNs collapse IDs narrow duplicates, not guarantee absence.
+            self.db.execute("UPDATE events SET state='queued' WHERE state='sending'")
+        except BaseException:
+            if hasattr(self, "db"):
+                self.db.close()
+            if self.owner_file is not None:
+                self.owner_file.close()
+            raise
+
+    def close(self) -> None:
+        with self.lock:
+            self.db.close()
+            if self.owner_file is not None:
+                self.owner_file.close()
+                self.owner_file = None
+
+    def wake(self) -> None:
+        with self.changed:
+            self.generation += 1
+            self.changed.notify_all()
+
+    def wait(self, generation: int, stopped: threading.Event, timeout: float) -> None:
+        with self.changed:
+            if self.generation == generation and not stopped.is_set():
+                self.changed.wait(timeout=max(0, timeout))
+
+    def next_deadline(self) -> float | None:
+        with self.lock:
+            row = self.db.execute("""SELECT
+                min(CASE WHEN token!='' THEN next_attempt END), min(fire_at)
+                FROM events JOIN installations ON events.installation=installations.id
+                WHERE state='queued'""").fetchone()
+            deadlines = []
+            if row[0] is not None:
+                deadlines.append(row[0])
+            if row[1] is not None:
+                # Expiration is strictly after the inclusive delivery window.
+                deadlines.append(math.nextafter(row[1] + RETRY_WINDOW, math.inf))
+            return min(deadlines) if deadlines else None
 
     @staticmethod
     def secret_hash(secret: str) -> str:
@@ -172,6 +223,7 @@ class Store:
                     self.db.execute("INSERT INTO installations(id,secret_hash,token,environment,platform,updated) VALUES(?,?,?,?,?,?)",
                                     (installation, self.secret_hash(secret), token.lower(), environment, platform, now))
                 self.db.execute("COMMIT")
+                self.wake()
             except BaseException:
                 self.db.execute("ROLLBACK")
                 raise
@@ -200,6 +252,7 @@ class Store:
                                 (installation, self.secret_hash(secret), now))
                 self.db.execute("DELETE FROM installations WHERE id=?", (installation,))
                 self.db.execute("COMMIT")
+                self.wake()
             except BaseException:
                 self.db.execute("ROLLBACK")
                 raise
@@ -242,6 +295,7 @@ class Store:
                 self.db.execute("UPDATE installations SET revision=?,snapshot_hash=?,updated=? WHERE id=?",
                                 (revision, digest, now, installation))
                 self.db.execute("COMMIT")
+                self.wake()
             except BaseException:
                 self.db.execute("ROLLBACK")
                 raise
@@ -273,21 +327,29 @@ class Store:
 
     def finish(self, event: dict, status: int | None, now: float) -> None:
         with self.lock:
-            if not self.current(event):
-                return
-            retry = status is None or status in (429, 500, 503)
-            delay = min(8, 2 ** (event["attempts"] - 1))
-            if status == 200:
-                state = "sent"
-            elif retry and event["attempts"] < MAX_ATTEMPTS and now + delay <= event["fire_at"] + RETRY_WINDOW:
-                state = "queued"
-            else:
-                state = "expired"
-            self.db.execute("UPDATE events SET state=?,next_attempt=?,title=CASE WHEN ?='queued' THEN title ELSE '' END,body=CASE WHEN ?='queued' THEN body ELSE '' END,updated=? WHERE installation=? AND identifier=? AND version=? AND revision=?",
-                            (state, now + delay, state, state, now, event["installation"], event["identifier"], event["version"], event["revision"]))
-            if status == 410:
-                self.db.execute("UPDATE installations SET token='' WHERE id=? AND token=?",
-                                (event["installation"], event["token"]))
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                if not self.current(event):
+                    self.db.execute("COMMIT")
+                    return
+                retry = status is None or status in (429, 500, 503)
+                delay = min(8, 2 ** (event["attempts"] - 1))
+                if status == 200:
+                    state = "sent"
+                elif retry and event["attempts"] < MAX_ATTEMPTS and now + delay <= event["fire_at"] + RETRY_WINDOW:
+                    state = "queued"
+                else:
+                    state = "expired"
+                self.db.execute("UPDATE events SET state=?,next_attempt=?,title=CASE WHEN ?='queued' THEN title ELSE '' END,body=CASE WHEN ?='queued' THEN body ELSE '' END,updated=? WHERE installation=? AND identifier=? AND version=? AND revision=?",
+                                (state, now + delay, state, state, now, event["installation"], event["identifier"], event["version"], event["revision"]))
+                if status == 410:
+                    self.db.execute("UPDATE installations SET token='' WHERE id=? AND token=?",
+                                    (event["installation"], event["token"]))
+                self.db.execute("COMMIT")
+                self.wake()
+            except BaseException:
+                self.db.execute("ROLLBACK")
+                raise
 
     def revision(self, installation: str, secret: str) -> int:
         with self.lock:
@@ -389,29 +451,64 @@ class Worker:
     def __init__(self, store: Store, apns, clock=time.time):
         self.store, self.apns, self.clock = store, apns, clock
         self.stopped = threading.Event()
+        self.pending = None
+        self.claimed = None
+
+    def stop(self) -> None:
+        self.stopped.set()
+        self.store.wake()
 
     def step(self) -> bool:
-        event = self.store.claim(self.clock())
+        # Keep a completed transport result until its durable transition succeeds.
+        # A temporary SQLite failure must not strand a sending row or resend it.
+        if self.pending is not None:
+            event, status = self.pending
+            self.store.finish(event, status, self.clock())
+            self.pending = None
+            return True
+        if self.claimed is None:
+            self.claimed = self.store.claim(self.clock())
+        event = self.claimed
         if event is None:
             return False
         if not self.store.current(event):
+            self.claimed = None
+            return True
+        if self.clock() > event["fire_at"] + RETRY_WINDOW:
+            self.store.finish(event, 400, self.clock())
+            self.claimed = None
             return True
         try:
             status = self.apns.send(event, self.clock())
         except (OSError, ValueError, subprocess.SubprocessError):
             status = None
+        self.pending = event, status
+        self.claimed = None
         self.store.finish(event, status, self.clock())
+        self.pending = None
         return True
 
     def run(self) -> None:
         maintenance_at = 0
         while not self.stopped.is_set():
-            now = self.clock()
-            if now >= maintenance_at:
-                self.store.maintain(now)
-                maintenance_at = now + 3600
-            if not self.step():
-                self.stopped.wait(0.25)
+            # Capture before reading work. A commit between claim/deadline/wait
+            # advances this generation, so the waiter cannot miss its wakeup.
+            with self.store.lock:
+                generation = self.store.generation
+            try:
+                now = self.clock()
+                if now >= maintenance_at:
+                    self.store.maintain(now)
+                    maintenance_at = now + 3600
+                if self.step():
+                    continue
+                deadline = self.store.next_deadline()
+                wake_at = min(maintenance_at, deadline) if deadline is not None else maintenance_at
+                timeout = wake_at - self.clock()
+            except (OSError, sqlite3.Error):
+                # A failing store must not kill the sole delivery worker or spin.
+                timeout = 1
+            self.store.wait(generation, self.stopped, timeout)
 
 
 class Server(ThreadingHTTPServer):
@@ -550,10 +647,11 @@ def main():
     try:
         server.serve_forever(poll_interval=0.5)
     finally:
-        worker.stopped.set()
-        thread.join(timeout=7)
+        worker.stop()
+        # The bounded APNs subprocess may still be finishing; never close its DB.
+        thread.join()
         server.server_close()
-        store.db.close()
+        store.close()
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 import Foundation
 
-struct AppDayBoundary: Equatable, Sendable {
+struct AppDayBoundary: Hashable, Sendable {
     nonisolated static let midnight = AppDayBoundary(hour: 0)
 
     let hour: Int

@@ -6,7 +6,7 @@
 
 import Foundation
 
-enum TodoDisplay {
+nonisolated enum TodoDisplay {
     static func title(for todo: Todo) -> String {
         let title = todo.title.trimmingCharacters(in: .whitespacesAndNewlines)
         if !title.isEmpty {

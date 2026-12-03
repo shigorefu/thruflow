@@ -9,10 +9,12 @@ struct IOSFlowRecentRecords {
 }
 
 struct IOSFlowRecentRecordsRevision: Hashable {
-    let sessionCount: Int
-    let latestSessionUpdate: Date?
-    let breakCount: Int
-    let latestBreakUpdate: Date?
+    struct Record: Hashable {
+        let id: UUID
+        let updatedAt: Date
+    }
+    let sessions: [Record]
+    let breaks: [Record]
 }
 
 struct IOSFlowRecentRecordsQuery: View {
@@ -21,8 +23,8 @@ struct IOSFlowRecentRecordsQuery: View {
 
     let onUpdate: (IOSFlowRecentRecords) -> Void
 
-    init(onUpdate: @escaping (IOSFlowRecentRecords) -> Void) {
-        let cutoff = Calendar.current.date(byAdding: .day, value: -16, to: .now) ?? .distantPast
+    init(date: Date, calendar: Calendar, onUpdate: @escaping (IOSFlowRecentRecords) -> Void) {
+        let cutoff = calendar.date(byAdding: .day, value: -16, to: date) ?? .distantPast
         _sessions = Query(
             filter: #Predicate<FlowSession> { $0.startedAt >= cutoff },
             sort: \FlowSession.updatedAt,
@@ -38,10 +40,8 @@ struct IOSFlowRecentRecordsQuery: View {
 
     var body: some View {
         let revision = IOSFlowRecentRecordsRevision(
-            sessionCount: sessions.count,
-            latestSessionUpdate: sessions.first?.updatedAt,
-            breakCount: breaks.count,
-            latestBreakUpdate: breaks.first?.updatedAt
+            sessions: sessions.map { .init(id: $0.id, updatedAt: $0.updatedAt) },
+            breaks: breaks.map { .init(id: $0.id, updatedAt: $0.updatedAt) }
         )
         Color.clear
             .allowsHitTesting(false)

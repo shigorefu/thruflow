@@ -1,4 +1,5 @@
 import http.client
+import io
 import json
 import os
 from pathlib import Path
@@ -6,6 +7,7 @@ import subprocess
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import uuid
@@ -50,7 +52,7 @@ class StoreTests(unittest.TestCase):
         self.store.register(INSTALLATION, SECRET, REGISTRATION, 999)
 
     def tearDown(self):
-        self.store.db.close()
+        self.store.close()
 
     def row(self):
         return self.store.db.execute("SELECT * FROM events").fetchone()
@@ -194,13 +196,13 @@ class StoreTests(unittest.TestCase):
             store.register(INSTALLATION, SECRET, REGISTRATION, 999)
             store.replace(INSTALLATION, SECRET, snapshot([event()]), 999)
             store.claim(1000)
-            store.db.close()
+            store.close()
             store = server.Store(path)
             self.assertIsNotNone(store.claim(1001))
-            store.db.close()
+            store.close()
             store = server.Store(path)
             self.assertIsNone(store.claim(1026))
-            store.db.close()
+            store.close()
 
 
 class ValidationTests(unittest.TestCase):
@@ -296,7 +298,7 @@ class WorkerTests(unittest.TestCase):
         self.now = 1000
 
     def tearDown(self):
-        self.store.db.close()
+        self.store.close()
 
     def test_retry_is_bounded_and_ends_before_local_grace(self):
         apns = FakeAPNs([503] * 10)
@@ -337,24 +339,236 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(apns.sent, [])
 
 
+class SchedulingTests(unittest.TestCase):
+    def setUp(self):
+        self.store = server.Store(":memory:")
+        self.store.register(INSTALLATION, SECRET, REGISTRATION, 999)
+        self.apns = FakeAPNs()
+        self.worker = server.Worker(self.store, self.apns, lambda: 1000)
+
+    def tearDown(self):
+        self.store.close()
+
+    def collect_waits(self, limit=1):
+        waits = []
+        def wait(generation, stopped, timeout):
+            waits.append(timeout)
+            if len(waits) >= limit:
+                self.worker.stop()
+        self.store.wait = wait
+        return waits
+
+    def test_empty_worker_waits_for_maintenance_without_polling(self):
+        waits = self.collect_waits()
+        with patch.object(self.store, "claim", wraps=self.store.claim) as claim:
+            self.worker.run()
+        self.assertEqual(waits, [3600])
+        self.assertEqual(claim.call_count, 1)
+
+    def test_wait_uses_nearest_event_and_retry_deadline(self):
+        self.store.replace(INSTALLATION, SECRET, snapshot([event(1100), event(1050, identifier="earlier")]), 999)
+        self.assertEqual(self.store.next_deadline(), 1050)
+        waits = self.collect_waits()
+        self.worker.run()
+        self.assertEqual(waits, [50])
+        self.store.replace(INSTALLATION, SECRET, snapshot([event(1000)], 2), 1000)
+        self.apns.responses = [503]
+        self.worker.step()
+        self.assertEqual(self.store.next_deadline(), 1001)
+
+    def test_commit_between_empty_claim_and_wait_is_not_lost(self):
+        original_wait = self.store.wait
+        calls = []
+        def wait(generation, stopped, timeout):
+            calls.append(timeout)
+            if len(calls) == 1:
+                self.store.replace(INSTALLATION, SECRET, snapshot([event()]), 1000)
+                # A lost wake would block for an hour here.
+                original_wait(generation, stopped, 0.1)
+            else:
+                self.worker.stop()
+        self.store.wait = wait
+        self.worker.run()
+        self.assertEqual(len(self.apns.sent), 1)
+        self.assertEqual(len(calls), 2)
+
+    def test_sleeping_worker_wakes_for_committed_earlier_schedule_and_stops(self):
+        self.store.replace(INSTALLATION, SECRET, snapshot([event(2000)]), 999)
+        waiting, sent = threading.Event(), threading.Event()
+        original_wait = self.store.wait
+        def wait(*args):
+            waiting.set()
+            original_wait(*args)
+        self.store.wait = wait
+        self.apns.before_send = lambda _: sent.set()
+        thread = threading.Thread(target=self.worker.run)
+        thread.start()
+        try:
+            self.assertTrue(waiting.wait(1))
+            self.store.replace(INSTALLATION, SECRET, snapshot([event()], 2), 1000)
+            self.assertTrue(sent.wait(1))
+        finally:
+            self.worker.stop()
+            thread.join(1)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(len(self.apns.sent), 1)
+
+    def test_only_committed_writes_advance_generation(self):
+        generation = self.store.generation
+        value = snapshot([event()])
+        self.store.replace(INSTALLATION, SECRET, value, 999)
+        self.assertGreater(self.store.generation, generation)
+        generation = self.store.generation
+        self.store.replace(INSTALLATION, SECRET, value, 999)
+        with self.assertRaises(server.RequestError):
+            self.store.replace(INSTALLATION, OTHER_SECRET, snapshot([], 2), 999)
+        self.assertEqual(self.store.generation, generation)
+        self.store.revoke(INSTALLATION, SECRET, 1000)
+        self.assertGreater(self.store.generation, generation)
+
+    def test_token_disable_waits_until_expiry_instead_of_spinning(self):
+        self.store.replace(INSTALLATION, SECRET, snapshot([event(), event(1001, identifier="second")]), 999)
+        self.apns.responses = [410]
+        self.worker.step()
+        self.assertGreater(self.store.next_deadline(), 1026)
+        self.assertAlmostEqual(self.store.next_deadline(), 1026)
+        self.assertIsNone(self.store.claim(1026.001))
+        self.assertIsNone(self.store.next_deadline())
+
+    def test_transient_store_failures_back_off_and_worker_survives(self):
+        for name in ("maintain", "claim", "next_deadline"):
+            with self.subTest(operation=name):
+                self.worker = server.Worker(self.store, self.apns, lambda: 1000)
+                waits = self.collect_waits(2)
+                original = getattr(self.store, name)
+                calls = []
+                def flaky(*args):
+                    calls.append(args)
+                    if len(calls) == 1:
+                        raise server.sqlite3.OperationalError("fixture busy")
+                    return original(*args)
+                with patch.object(self.store, name, side_effect=flaky):
+                    self.worker.run()
+                self.assertEqual(waits, [1, 3600])
+
+    def test_failed_current_lookup_retains_claim_for_next_step(self):
+        self.store.replace(INSTALLATION, SECRET, snapshot([event()]), 999)
+        with patch.object(self.store, "current", side_effect=server.sqlite3.OperationalError("fixture busy")):
+            with self.assertRaises(server.sqlite3.Error):
+                self.worker.step()
+        self.assertTrue(self.worker.step())
+        self.assertEqual(len(self.apns.sent), 1)
+        self.assertEqual(self.store.db.execute("SELECT state FROM events").fetchone()[0], "sent")
+
+    def test_failed_finish_is_retried_without_duplicate_transport(self):
+        self.store.replace(INSTALLATION, SECRET, snapshot([event()]), 999)
+        waits = self.collect_waits(2)
+        original = self.store.finish
+        calls = []
+        def flaky(*args):
+            calls.append(args)
+            if len(calls) == 1:
+                raise server.sqlite3.OperationalError("fixture busy")
+            return original(*args)
+        with patch.object(self.store, "finish", side_effect=flaky):
+            self.worker.run()
+        self.assertEqual(waits, [1, 3600])
+        self.assertEqual(len(self.apns.sent), 1)
+        self.assertEqual(self.store.db.execute("SELECT state FROM events").fetchone()[0], "sent")
+
+    def test_recovered_claim_past_deadline_expires_without_transport(self):
+        self.store.replace(INSTALLATION, SECRET, snapshot([event()]), 999)
+        with patch.object(self.store, "current", side_effect=server.sqlite3.OperationalError("fixture busy")):
+            with self.assertRaises(server.sqlite3.Error):
+                self.worker.step()
+        self.worker.clock = lambda: 1026
+        self.worker.step()
+        self.assertEqual(self.apns.sent, [])
+        self.assertEqual(self.store.db.execute("SELECT state FROM events").fetchone()[0], "expired")
+
+    def test_token_disable_and_delivery_finish_roll_back_together(self):
+        self.store.replace(INSTALLATION, SECRET, snapshot([event()]), 999)
+        self.apns.responses = [410]
+        self.store.db.execute("""CREATE TEMP TRIGGER fail_disable BEFORE UPDATE OF token ON installations
+            BEGIN SELECT RAISE(FAIL, 'fixture busy'); END""")
+        with self.assertRaises(server.sqlite3.Error):
+            self.worker.step()
+        self.assertEqual(self.store.db.execute("SELECT state FROM events").fetchone()[0], "sending")
+        self.assertEqual(self.store.db.execute("SELECT token FROM installations").fetchone()[0], TOKEN)
+        self.store.db.execute("DROP TRIGGER fail_disable")
+        self.worker.step()
+        self.assertEqual(len(self.apns.sent), 1)
+        self.assertEqual(self.store.db.execute("SELECT state FROM events").fetchone()[0], "expired")
+        self.assertEqual(self.store.db.execute("SELECT token FROM installations").fetchone()[0], "")
+
+    def test_second_process_cannot_reset_inflight_event(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = str(Path(temporary) / "queue.sqlite3")
+            store = server.Store(path)
+            try:
+                store.register(INSTALLATION, SECRET, REGISTRATION, 999)
+                store.replace(INSTALLATION, SECRET, snapshot([event()]), 999)
+                claimed = store.claim(1000)
+                result = subprocess.run([__import__("sys").executable, "-c",
+                    "import server,sys; server.Store(sys.argv[1])", path],
+                    cwd=Path(server.__file__).parent, capture_output=True, timeout=3)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(b"already has a service owner", result.stderr)
+                self.assertTrue(store.current(claimed))
+                # Ordinary read-only SQLite inspection remains supported.
+                with server.sqlite3.connect("file:" + path + "?mode=ro", uri=True) as reader:
+                    self.assertEqual(reader.execute("SELECT state FROM events").fetchone()[0], "sending")
+            finally:
+                store.close()
+            reopened = server.Store(path)
+            try:
+                self.assertIsNotNone(reopened.claim(1001))
+            finally:
+                reopened.close()
+
+
 class HTTPTests(unittest.TestCase):
     def setUp(self):
         self.store = server.Store(":memory:")
         self.apns = FakeAPNs(ready=False)
+        self.path = "/v1/installations/" + INSTALLATION
+        self.offline_http = os.environ.get("THRUFLOW_HTTP_TEST_TRANSPORT") == "memory"
+        if self.offline_http:
+            return
         self.http = server.Server(("127.0.0.1", 0), self.store, self.apns)
         self.thread = threading.Thread(target=lambda: self.http.serve_forever(poll_interval=0.01), daemon=True)
         self.thread.start()
-        self.path = "/v1/installations/" + INSTALLATION
 
     def tearDown(self):
+        if self.offline_http:
+            self.store.close()
+            return
         self.http.shutdown()
         self.thread.join(timeout=2)
         self.http.server_close()
-        self.store.db.close()
+        self.store.close()
 
     def request(self, method, path, payload=None, secret=SECRET, raw=None):
-        conn = http.client.HTTPConnection("127.0.0.1", self.http.server_port, timeout=3)
         data = raw if raw is not None else json.dumps(payload).encode() if payload is not None else None
+        if self.offline_http:
+            class MemorySocket:
+                def __init__(self, incoming):
+                    self.incoming, self.outgoing = incoming, bytearray()
+                def makefile(self, mode, *args):
+                    return io.BytesIO(self.incoming)
+                def settimeout(self, timeout):
+                    pass
+                def sendall(self, data):
+                    self.outgoing.extend(data)
+            headers = f"{method} {path} HTTP/1.0\r\nAuthorization: Bearer {secret}\r\nContent-Type: application/json\r\n"
+            if data is not None or method == "PUT":
+                headers += f"Content-Length: {len(data or b'')}\r\n"
+            wire = MemorySocket(headers.encode() + b"\r\n" + (data or b""))
+            server.Handler(wire, ("127.0.0.1", 0), SimpleNamespace(store=self.store, apns=self.apns))
+            response = http.client.HTTPResponse(MemorySocket(bytes(wire.outgoing)))
+            response.begin()
+            return response.status, json.loads(response.read())
+        conn = http.client.HTTPConnection("127.0.0.1", self.http.server_port, timeout=3)
         conn.request(method, path, body=data, headers={"Authorization": "Bearer " + secret, "Content-Type": "application/json"})
         response = conn.getresponse()
         result = response.status, json.loads(response.read())

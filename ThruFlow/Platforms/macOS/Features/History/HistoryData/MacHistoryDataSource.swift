@@ -1,4 +1,6 @@
 #if os(macOS)
+import Combine
+import CoreData
 import SwiftData
 import SwiftUI
 
@@ -24,6 +26,7 @@ struct MacHistoryData {
     let breaks: [FlowBreak]
     let todos: [Todo]
     let areas: [Area]
+    let revision: HistoryDataRevision
 }
 
 struct MacHistoryDataSource: View {
@@ -32,6 +35,8 @@ struct MacHistoryDataSource: View {
     @Query private var breaks: [FlowBreak]
     @Query private var todos: [Todo]
     @Query(sort: \Area.sortIndex) private var areas: [Area]
+
+    @State private var persistenceRevision = 0
 
     let request: MacHistoryRequest
     let onUpdate: (Result<MacHistoryData, Error>) -> Void
@@ -48,16 +53,22 @@ struct MacHistoryDataSource: View {
 
     var body: some View {
         let revision = Revision(
-            sessions: sessions.map { RecordVersion(id: $0.id, updatedAt: $0.updatedAt) },
-            breaks: breaks.map { RecordVersion(id: $0.id, updatedAt: $0.updatedAt) },
-            todos: todos.map { RecordVersion(id: $0.id, updatedAt: $0.updatedAt) },
+            data: HistoryDataRevision(sessions: sessions, breaks: breaks, todos: todos),
             areas: areas.map { RecordVersion(id: $0.id, updatedAt: $0.updatedAt) },
+            persistenceRevision: persistenceRevision,
             failed: loadError != nil
         )
 
         Color.clear
-            .onChange(of: revision, initial: true) { _, _ in
+            .task(id: revision) {
+                guard !Task.isCancelled else { return }
                 onUpdate(Result { try readData() })
+            }
+            .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)
+                .merge(with: NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange))
+                .receive(on: RunLoop.main)) { notification in
+                    guard PersistenceChangeScope.affects(notification, entities: ["FlowSession", "FlowBreak", "FlowSegment", "Todo", "Direction", "Project"]) else { return }
+                    persistenceRevision &+= 1
             }
     }
 
@@ -74,28 +85,26 @@ struct MacHistoryDataSource: View {
             ? []
             : try modelContext.fetch(HistoryPresentationQueries.relatedSessions(for: Array(missingSessionIDs)))
 
+        let loadedSessions = sessions + relatedSessions
+        let loadedTodos = HistoryPresentationQueries.includingLinkedTodos(todos, from: sessions, interval: request.period)
         return MacHistoryData(
-            sessions: sessions + relatedSessions,
+            sessions: loadedSessions,
             breaks: breaks,
-            todos: HistoryPresentationQueries.includingLinkedTodos(
-                todos,
-                from: sessions,
-                interval: request.period
-            ),
-            areas: areas
+            todos: loadedTodos,
+            areas: areas,
+            revision: HistoryDataRevision(sessions: loadedSessions, breaks: breaks, todos: loadedTodos)
         )
     }
 
-    private struct RecordVersion: Equatable {
+    private struct RecordVersion: Hashable {
         let id: UUID
         let updatedAt: Date
     }
 
-    private struct Revision: Equatable {
-        let sessions: [RecordVersion]
-        let breaks: [RecordVersion]
-        let todos: [RecordVersion]
+    private struct Revision: Hashable {
+        let data: HistoryDataRevision
         let areas: [RecordVersion]
+        let persistenceRevision: Int
         let failed: Bool
     }
 }

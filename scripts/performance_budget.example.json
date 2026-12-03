@@ -1,0 +1,6 @@
+{
+  "mean_cpu_percent": 1.0,
+  "peak_sampled_cpu_percent": 2.0,
+  "cpu_seconds": 0.3,
+  "peak_sampled_rss_bytes": 16777216
+}

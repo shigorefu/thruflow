@@ -21,7 +21,8 @@ separate signed-device checks. A successful unsigned build does not verify them.
 Run `ThruFlow Demo` or `ThruFlow iOS Demo` for disposable in-memory sample data.
 The Debug-only `--demo-data` argument disables CloudKit and never seeds normal
 stores. Do not rely on fixed fixture counts; the fixture builders are the source
-of truth. For localized App Store assets, use the dedicated screenshot schemes
+of truth. The Mac demo also uses a fresh preference domain and keeps its timer
+and widget updates inside the demonstration. For localized App Store assets, use the dedicated screenshot schemes
 and instructions in [Release](RELEASE.md#localized-app-store-screenshots).
 
 Onboarding preview schemes use an isolated in-memory container. User-confirmed
@@ -46,17 +47,18 @@ This structure retains normal Release optimization and the existing panel lifecy
 ## Flow synchronization and rendering cadence
 
 The active-session query filters persisted phases and statuses before loading
-models. Foreground entry resolves immediately in the owning context. The
-two-second fallback and store/import notifications share a coalesced background
-read of active-session IDs and runtime versions. When they differ from the
-applied state, or multiple sessions need reconciliation, the owning context
-re-reads before applying the existing conflict rules. Notifications can still
-trigger reconciliation after foreground polling stops.
+models. Launch/foreground entry resolves immediately in the owning context.
+Relevant committed local Flow saves, remote-store events and completed imports
+share a coalesced background read of active-session IDs and runtime versions.
+There is no repeating two-second synchronization fallback. When versions differ
+or multiple sessions require reconciliation, the owning context re-reads before
+applying the existing conflict rules. Observation remains independent of visible
+presentation while the process can run.
 
 The day timeline follows snapshot changes on Mac and iPhone/iPad. Its clock
 updates once per minute until a shown focus endpoint starts moving in overtime,
-then once per second. The Flow shader and the player display have independent
-clocks. The player's one-second presentation updates are scoped to the dial and
+then once per second. The retained Flow renderer and player display have independent
+lifetimes. The player's one-second presentation updates are scoped to the dial and
 live Task progress. Controls observe the focus deadline and player state, and
 Task selection follows the configured app-day boundary. The clock for checking
 timer phase transitions remains separate from rendering.
@@ -71,13 +73,13 @@ outside the per-second timeline closures; those closures consume captured contex
 Dashboard data/command/foreground revisions trigger a day-range read on a
 SwiftData model actor. It returns immutable value records, never models or a
 context. Day aggregates, palettes and timeline projection run away from the UI
-actor. The visible dashboard reuses those values every five seconds for live
-focus totals and stream growth without another database read. Only reference
+actor. The visible dashboard reuses those values at the next meaningful focused
+minute or logical-day boundary for aggregate updates without another database
+read; finer player/timeline/renderer presentation remains independently scoped. Only reference
 rebinding for native editors returns to the owning context. Cancellation and
 request identity discard obsolete results; missing references retain the prior
 snapshot until the owning query catches up. Hidden dashboards suspend this work.
-Existing persistence notifications and synchronization probes continue through
-the background reader.
+Relevant persistence notifications continue through the background reader.
 
 The store has no repeating one-second display clock. It schedules only the next
 semantic deadline: adaptive focus transition or Live Activity overtime boundary.
@@ -95,11 +97,34 @@ countdown refreshes on timer commands and schedules seconds only while its text
 changes with time; a fixed paused or awaiting state has no repeating label task.
 
 
-### 2026-11-28 validation
+### Mac and iOS retained stream presentation
+
+Mac and iOS Flow use the shared `FlowRetainedRibbonSurface` and
+`FlowRetainedRibbonRenderer`: semantic state, size and native scale changes
+prepare retained gradients/masks, while Core Animation
+advances curving drift/rotation/breathing without an application frame callback.
+Requested cadence is 30 idle / 60 active, capped at 30 in Low Power Mode. Native
+visibility freezes local layer time and preserves phase on return; Reduce Motion
+keeps the surface static. Timer/player updates remain independently owned.
+
+Thin AppKit/UIKit hosts adapt native lifecycle and accessibility. iOS gates
+animation by selected route, active scene and viewport; iOS 17 uses measured
+scroll-viewport intersection, while iOS 18+ uses native scroll visibility.
+The empty fallback moves before data loads and credited focus supplies the Area
+palette. Watch retains its Canvas renderer. These presentation changes add no
+timer or persistence schema.
+
+Earlier Mac exact-build native tests and CPU records, including short/excluded
+fixture intervals and signing limits, are in [Performance](PERFORMANCE.md).
+Those historical measurements do not verify this later cross-client extraction.
+Actual FPS, GPU energy, active costs and physical iPhone/iPad behavior require
+their own evidence.
+
+### Historical visibility/projection validation — 2026-11-28
 
 The shared owner and independent macOS and iOS/iPadOS reviewers agreed on the
 common visibility, background-projection and clock-restart contract and the final
-source. The final macOS unit suite passed 621 tests in 62 suites. Both macOS and
+source. That candidate's macOS unit suite passed 621 tests in 62 suites. Both macOS and
 iOS Release builds passed; the iOS build included the embedded Watch app. The
 isolated iOS simulator demo also built and ran on iPhone 17 with iOS 27.2.
 
@@ -133,6 +158,34 @@ synchronous MainActor reread/merge/save so local checkbox commits cannot interle
 and lose a newer UUID command. The full metadata scan and insertion-index
 preparation remain background work; duplicate repair retains its existing history
 reconciliation path and is not claimed to be entirely off the UI actor. Provider
-mapping/decoding and durable Toggl file operations follow the same ownership
-rule. UI configuration metadata and supported native authorization stay with
+mapping and decoding use the same background ownership. UI configuration metadata and supported native authorization stay with
 presentation. See [Connectors](CONNECTORS.md) for action, retry and Watch limits.
+
+
+## Modernization ownership and verification
+
+[Feature development](FEATURE_DEVELOPMENT.md) defines the independent-card
+pattern. [Testing](TESTING.md) defines event/deadline/cancellation regressions;
+[Performance](PERFORMANCE.md) owns comparable Release measurements, source-activity
+inventory, budgets and limits. Historical validation above applies to its named
+candidate and fixture, not every subsequent uncommitted change.
+
+Statistics uses native viewport-triggered card requests and immutable input reuse,
+with a separate export read. Each window keeps partial reports and full snapshots for up to four selections.
+A warm return can satisfy all visible card requests from this cache. `AppRefreshSchedule` owns app-day/focused-minute
+boundaries. Task reminder refill and remote-notification retry are owned by their
+existing application services; they remain independent of visible features.
+
+The seven screen composition boundaries are listed in
+[Architecture](ARCHITECTURE.md#screen-data-and-card-ownership). Flow retains card
+selection and prepared slices per window. Areas prepares active/archive boards
+and project children on data/order changes. History uses one period report for
+summary/breakdowns and visible-only calendar projection. Shared Settings
+preference sections and per-provider connector cards keep native shells and
+existing commands. The iOS 17 split/tab hierarchy stays mounted across width
+changes; the iOS 18+ shell retains its sidebar-adaptable tabs. Onboarding queries
+exist only while the guide needs workspace inspection/editor presentation.
+
+Follow the [lifecycle scenarios](TESTING.md#seven-screen-parity-acceptance) for
+the final diff. A source review, parse or build does not establish those runtime
+outcomes or a performance gain; dated records above remain historical.

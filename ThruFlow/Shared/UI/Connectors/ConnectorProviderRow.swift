@@ -1,5 +1,5 @@
 #if os(macOS) || os(iOS)
-import SwiftData
+import Combine
 import SwiftUI
 
 extension ConnectorProviderID {
@@ -7,7 +7,6 @@ extension ConnectorProviderID {
         switch self {
         case .reminders: String(localized: "Appleリマインダー")
         case .todoist: "Todoist"
-        case .toggl: "Toggl Track"
         }
     }
 
@@ -15,7 +14,6 @@ extension ConnectorProviderID {
         switch self {
         case .reminders: "ConnectorRemindersLogo"
         case .todoist: "ConnectorTodoistLogo"
-        case .toggl: "ConnectorTogglLogo"
         }
     }
 
@@ -25,8 +23,6 @@ extension ConnectorProviderID {
             String(localized: "選んだリストの未完了リマインダーをタスクに取り込みます。")
         case .todoist:
             String(localized: "選んだプロジェクトの未完了タスクを取り込みます。")
-        case .toggl:
-            String(localized: "完了した集中時間をToggl Trackに送信します。")
         }
     }
 }
@@ -53,7 +49,7 @@ struct ConnectorProviderLogo: View {
 
 struct ConnectorProviderRow: View {
     let provider: ConnectorProviderID
-    let connection: ConnectorConnection?
+    let isConnected: Bool
 
     var body: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -62,7 +58,7 @@ struct ConnectorProviderRow: View {
                 Text(provider.connectorTitle)
                     .font(.headline)
                     .fixedSize(horizontal: false, vertical: true)
-                if connection != nil {
+                if isConnected {
                     Label(String(localized: "接続済み"), systemImage: "checkmark.circle.fill")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -72,6 +68,41 @@ struct ConnectorProviderRow: View {
         }
         .padding(.vertical, 6)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Each list row follows its provider. Busy work disables both switches because
+/// authorization, disconnect and import share one serialized operation.
+struct ConnectorProviderCard<Destination: View>: View {
+    let provider: ConnectorProviderID
+    let connectors: ConnectorStore
+    private let destination: () -> Destination
+    @State private var isEnabled: Bool?
+    @State private var isBusy: Bool
+
+    init(provider: ConnectorProviderID, connectors: ConnectorStore, @ViewBuilder destination: @escaping () -> Destination) {
+        self.provider = provider
+        self.connectors = connectors
+        self.destination = destination
+        _isEnabled = State(initialValue: connectors.connection(for: provider)?.isEnabled)
+        _isBusy = State(initialValue: connectors.busyProvider != nil)
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            NavigationLink {
+                destination()
+            } label: {
+                ConnectorProviderRow(provider: provider, isConnected: isEnabled != nil)
+            }
+            .accessibilityIdentifier("connectors.provider.\(provider.rawValue)")
+            ConnectorActivationToggle(provider: provider, connectors: connectors, isEnabled: isEnabled, isBusy: isBusy)
+                .labelsHidden()
+        }
+        .onReceive(connectors.$connections.map { connections in
+            connections.first { $0.provider == provider }?.isEnabled
+        }.removeDuplicates()) { isEnabled = $0 }
+        .onReceive(connectors.$busyProvider.map { $0 != nil }.removeDuplicates()) { isBusy = $0 }
     }
 }
 

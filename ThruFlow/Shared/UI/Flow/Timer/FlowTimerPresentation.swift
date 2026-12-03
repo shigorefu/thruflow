@@ -20,8 +20,9 @@ struct FlowTimerPresentation {
     let footer: String
     var slices: [FlowTimerRingSlice] = []
 
-    func dial(style: FlowTimerPanelStyle) -> FlowTimerDial {
+    func dial(style: FlowTimerPanelStyle, ringAnimationMode: FlowMode? = nil) -> FlowTimerDial {
         FlowTimerDial(progress: progress, tint: tint, eyebrow: eyebrow, timeText: timeText,
-                      footer: footer, style: style.timerStyle, slices: slices)
+                      footer: footer, style: style.timerStyle, slices: slices,
+                      ringAnimationMode: ringAnimationMode)
     }
 }

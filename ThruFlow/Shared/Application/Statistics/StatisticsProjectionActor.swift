@@ -92,7 +92,7 @@ actor StatisticsProjectionActor {
         )
     }
 
-    private func periodInput(
+    func periodInput(
         filter: StatisticsPeriodFilter,
         calendar: Calendar,
         dayBoundary: AppDayBoundary,

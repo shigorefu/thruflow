@@ -9,6 +9,7 @@ import SwiftUI
 import SwiftData
 
 struct MacOSRootView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.calendar) private var calendar
     @Environment(\.appDayBoundary) private var dayBoundary
     @Environment(\.modelContext) private var modelContext
@@ -29,14 +30,16 @@ struct MacOSRootView: View {
     @State private var historyNavigationRevision = 0
     @State private var historyDate: Date?
     @State private var didReconcileFlowProgress = false
-    @State private var flowSnapshotCache: FlowDashboardSnapshot?
-    @State private var flowTodoGroupsCache: FlowDashboardTodoGroups?
+    @State private var flowCards = MacFlowDashboardCards()
     @State private var statisticsCache = StatisticsPresentationCache()
     @State private var statisticsSelection = StatisticsPeriodFilter(
         period: ScreenshotMode.isEnabled() ? .month : .week
     )
 
-    init() {
+    private let connectors: ConnectorStore
+
+    init(connectors: ConnectorStore) {
+        self.connectors = connectors
         let initialSelection: AppSection = switch ScreenshotMode.initialScreen() {
         case .flow: .flow
         case .tasks: .tasks
@@ -151,6 +154,7 @@ struct MacOSRootView: View {
         .onAppear {
             showOnboardingScreenIfNeeded()
         }
+        .trackStatisticsChanges(in: statisticsCache)
         .task(id: onboardingWorkspaceHasUserContent) {
             await resolveOnboardingExperience()
         }
@@ -166,7 +170,7 @@ struct MacOSRootView: View {
         }
         .onOpenURL(perform: openWidgetURL)
         .sheet(isPresented: $showsConnectors) {
-            MacOSConnectorsView()
+            MacOSConnectorsView(connectors: connectors)
         }
         .sheet(item: onboardingPresentationBinding) { presentation in
             MacOSOnboardingSheet(
@@ -193,8 +197,7 @@ struct MacOSRootView: View {
                 isVisible: !onboarding.isPresented,
                 isWindowVisible: isWindowVisible,
                 areas: areas,
-                cachedSnapshot: $flowSnapshotCache,
-                cachedTodoGroups: $flowTodoGroupsCache,
+                cards: flowCards,
                 onOpenTasks: { filter in
                     tasksInitialFilter = filter
                     tasksFilterRevision &+= 1
@@ -207,7 +210,7 @@ struct MacOSRootView: View {
                 initialFilter: tasksInitialFilter,
                 filterRevision: tasksFilterRevision,
                 isVisible: currentSection == .tasks,
-                isWindowVisible: isWindowVisible,
+                isWindowVisible: isWindowVisible && scenePhase == .active,
                 onFirstRows: beginTaskRowReveal
             )
             .macSectionVisibility(currentSection == .tasks)
@@ -217,18 +220,18 @@ struct MacOSRootView: View {
                 initialDate: historyDate ?? dayBoundary.day(containing: .now, calendar: calendar),
                 navigationRevision: historyNavigationRevision,
                 isVisible: currentSection == .history,
-                isWindowVisible: isWindowVisible
+                isWindowVisible: isWindowVisible && scenePhase == .active
             )
             .macSectionVisibility(currentSection == .history)
         }
         if hasVisited(.areas) {
-            AreaListView(isVisible: currentSection == .areas, isWindowVisible: isWindowVisible)
+            AreaListView(isVisible: currentSection == .areas, isWindowVisible: isWindowVisible && scenePhase == .active)
                 .macSectionVisibility(currentSection == .areas)
         }
         if hasVisited(.statistics) {
             StatisticsView(
                 areas: areas,
-                cache: $statisticsCache,
+                cache: statisticsCache,
                 selection: $statisticsSelection,
                 isVisible: currentSection == .statistics,
                 isWindowVisible: isWindowVisible
@@ -346,9 +349,10 @@ private extension View {
 }
 
 #Preview {
-    MacOSRootView()
+    let connectors = ConnectorStore()
+    MacOSRootView(connectors: connectors)
         .environmentObject(ActiveFlowStore())
         .environmentObject(OnboardingStore())
-        .environmentObject(ConnectorStore())
+        .environmentObject(connectors)
         .modelContainer(for: [Area.self, Todo.self, FlowSession.self, FlowSegment.self, FlowBreak.self], inMemory: true)
 }

@@ -2,7 +2,7 @@
 import SwiftUI
 
 struct IOSFlowTimelineView: View {
-    let snapshot: FlowDashboardSnapshot
+    let snapshot: IOSFlowDashboardCards.Timeline
     let isVisible: Bool
     let onOpenHistory: (IOSFlowTimelineSelection) -> Void
 
@@ -11,6 +11,7 @@ struct IOSFlowTimelineView: View {
     @EnvironmentObject private var activeFlowStore: ActiveFlowStore
     @EnvironmentObject private var settings: AppSettings
     @State private var selectedTimelineItem: IOSFlowTimelineSelection?
+    @State private var historyOpenTask: Task<Void, Never>?
     @State private var selectedAnchorX: CGFloat = 0.5
 
     var body: some View {
@@ -22,8 +23,13 @@ struct IOSFlowTimelineView: View {
             timelineContent(now: isVisible ? timeline.date : .now)
         }
         .id(isVisible)
+        .onDisappear { historyOpenTask?.cancel() }
         .onChange(of: isVisible) { _, visible in
-            if !visible { selectedTimelineItem = nil }
+            if !visible {
+                selectedTimelineItem = nil
+                historyOpenTask?.cancel()
+                historyOpenTask = nil
+            }
         }
     }
 
@@ -221,9 +227,10 @@ struct IOSFlowTimelineView: View {
 
     private func openHistory(afterDismissing selection: IOSFlowTimelineSelection) {
         selectedTimelineItem = nil
-        Task { @MainActor in
+        historyOpenTask?.cancel()
+        historyOpenTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(180))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, isVisible else { return }
             onOpenHistory(selection)
         }
     }

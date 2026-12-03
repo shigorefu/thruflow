@@ -35,16 +35,11 @@ struct AreaListView: View {
 
     private var areas: [Area] { data?.areas ?? [] }
 
-    private var visibleAreas: [Area] {
-        areas
-            .filter { !DefaultAreas.isTaskInbox($0) }
-            .filter { showingArchived ? $0.isArchived : !$0.isArchived }
-            .sorted(by: areaSort)
+    private var board: MacAreaBoardSnapshot? {
+        showingArchived ? data?.archivedBoard : data?.activeBoard
     }
 
-    private var areaGroups: [AreaGroup] {
-        AreaGroup.groups(for: visibleAreas, order: areaGroupOrder)
-    }
+    private var visibleAreas: [Area] { board?.areas ?? [] }
 
     private var areaGroupOrder: [AreaType] {
         AreaGroup.order(from: areaGroupOrderRaw)
@@ -57,10 +52,10 @@ struct AreaListView: View {
 
     var body: some View {
         Group {
-            if let data {
+            if let data, let board {
                 AreaBoard(
-                    areaGroups: areaGroups,
-                    visibleAreas: visibleAreas,
+                    areaGroups: board.groups,
+                    visibleAreas: board.areas,
                     projectsByArea: data.projectsByArea,
                     draggedAreaID: $draggedAreaID,
                     dropTargetID: $dropTargetID,
@@ -104,7 +99,7 @@ struct AreaListView: View {
         }
         .background {
             if presentationActive && startsDataSource {
-                MacAreaListDataSource { result in
+                MacAreaListDataSource(order: areaGroupOrder) { result in
                     switch result {
                     case .success(let newData):
                         let wasUncached = data == nil
@@ -224,18 +219,6 @@ struct AreaListView: View {
         }
 
         _ = modelContext.saveReporting(.areaUpdate)
-    }
-
-    private func areaSort(_ lhs: Area, _ rhs: Area) -> Bool {
-        if lhs.sortIndex != rhs.sortIndex {
-            return lhs.sortIndex < rhs.sortIndex
-        }
-
-        if lhs.type != rhs.type {
-            return typeOrder(lhs.type) < typeOrder(rhs.type)
-        }
-
-        return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
     }
 
     private func typeOrder(_ type: AreaType) -> Int {

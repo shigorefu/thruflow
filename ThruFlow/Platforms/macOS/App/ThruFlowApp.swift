@@ -25,12 +25,27 @@ struct ThruFlowApp: App {
 
     private let sharedModelContainer: ModelContainer
     private let appDefaults: UserDefaults
+    private let usesLiveServices: Bool
 
     init() {
         let arguments = ProcessInfo.processInfo.arguments
         let isScreenshotMode = ScreenshotMode.isEnabled(arguments: arguments)
-        let defaults = ScreenshotMode.configuredDefaults(arguments: arguments)
-        let liveActivities: any LiveActivityService = isScreenshotMode
+        let isDemo = AppModelContainerFactory.usesDemoData
+        let usesLiveServices = !isDemo && !isScreenshotMode
+        self.usesLiveServices = usesLiveServices
+        let defaults: UserDefaults
+        if isDemo {
+            let domain = "com.shigorefu.thruflow.demo.preferences"
+            guard let demoDefaults = UserDefaults(suiteName: domain) else {
+                preconditionFailure("Unable to open demo preferences")
+            }
+            demoDefaults.removePersistentDomain(forName: domain)
+            demoDefaults.set(true, forKey: "onboarding.didComplete.v1")
+            defaults = demoDefaults
+        } else {
+            defaults = ScreenshotMode.configuredDefaults(arguments: arguments)
+        }
+        let liveActivities: any LiveActivityService = !usesLiveServices
             ? NoopLiveActivityService()
             : MacOSFlowWidgetService()
 
@@ -38,17 +53,19 @@ struct ThruFlowApp: App {
         sharedModelContainer = AppModelContainerFactory.make()
         _activeFlowStore = StateObject(wrappedValue: ActiveFlowStore(
             defaults: defaults,
-            notifications: isScreenshotMode ? ScreenshotFlowNotificationService() : nil,
+            notifications: usesLiveServices ? nil : ScreenshotFlowNotificationService(),
             liveActivities: liveActivities
         ))
         _settings = StateObject(wrappedValue: AppSettings(defaults: defaults))
         _onboarding = StateObject(wrappedValue: OnboardingStore(defaults: defaults, arguments: arguments))
-        _connectors = StateObject(wrappedValue: ConnectorStore(defaults: defaults))
+        _connectors = StateObject(wrappedValue: ConnectorStore(
+            defaults: defaults, credentials: isDemo ? InMemoryConnectorCredentials() : nil
+        ))
     }
 
     var body: some Scene {
         WindowGroup("ThruFlow", id: MacOSWindowID.main) {
-            MacOSRootView()
+            MacOSRootView(connectors: connectors)
                 .id(onboarding.applicationDataResetRevision)
                 .onboardingJourney(store: onboarding)
                 .persistenceIssuePresenter()
@@ -59,7 +76,9 @@ struct ThruFlowApp: App {
                 .defaultAppStorage(appDefaults)
                 .onAppear {
                     guard !ScreenshotMode.isEnabled() else { return }
-                    connectors.observeUserActions(modelContainer: sharedModelContainer)
+                    if usesLiveServices {
+                        connectors.observeUserActions(modelContainer: sharedModelContainer)
+                    }
                     taskReminders.start(
                         modelContext: sharedModelContainer.mainContext,
                         calendar: settings.effectiveCalendar
@@ -102,8 +121,10 @@ struct ThruFlowApp: App {
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }
-                    if !onboarding.isPresented, !ScreenshotMode.isEnabled() {
+                    if !onboarding.isPresented, usesLiveServices {
                         ProductWidgetSnapshotSyncView()
+                            .environment(\.calendar, settings.effectiveCalendar)
+                            .environment(\.appDayBoundary, settings.dayBoundary)
                         ReviewRequestGate()
                     }
                 }

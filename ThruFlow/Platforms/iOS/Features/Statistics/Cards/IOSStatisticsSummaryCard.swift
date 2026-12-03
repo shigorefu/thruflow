@@ -13,7 +13,7 @@ struct IOSStatisticsSummaryCard: View {
         IOSStatisticsAnalysisCard(
             title: String(localized: "概要"),
             subtitle: compact ? nil : title,
-            systemImage: "chart.bar.xaxis",
+            systemImage: "square.grid.2x2",
             compact: compact,
             accessory: { EmptyView() }
         ) {
@@ -68,7 +68,7 @@ struct IOSStatisticsSummaryCard: View {
             value: "\(summary.flowCount)",
             previousValue: "\(previousSummary.flowCount)",
             systemImage: "water.waves",
-            tint: .blue,
+            tint: .teal,
             compact: compact
         )
         IOSStatisticsMetric(
@@ -76,7 +76,7 @@ struct IOSStatisticsSummaryCard: View {
             value: "\(summary.completedTaskCount)",
             previousValue: "\(previousSummary.completedTaskCount)",
             systemImage: "checkmark.circle",
-            tint: .teal,
+            tint: .green,
             compact: compact
         )
         IOSStatisticsMetric(
@@ -112,7 +112,7 @@ private struct IOSStatisticsMetric: View {
                     .accessibilityHidden(true)
             }
             Text(value)
-                .font(compact ? .headline : isPrimary ? .largeTitle.bold() : .title2.weight(.semibold))
+                .font(compact ? (isPrimary ? .title2.bold() : .title3.weight(.semibold)) : isPrimary ? .largeTitle.bold() : .title3.weight(.semibold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.66)
@@ -121,20 +121,20 @@ private struct IOSStatisticsMetric: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, minHeight: compact ? 45 : 82, maxHeight: .infinity, alignment: .leading)
-        .padding(compact ? 4 : isPrimary ? 16 : 12)
-        .background {
-            RoundedRectangle(cornerRadius: 14)
-                .fill(
-                    LinearGradient(
-                        colors: isPrimary ? [tint.opacity(0.17), tint.opacity(0.045)] : [
-                            Color.primary.opacity(0.045),
-                            Color.primary.opacity(0.025)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
+        .padding(.horizontal, compact ? 8 : 12)
+        .padding(.vertical, compact ? 5 : 10)
+        .frame(maxWidth: .infinity, minHeight: compact ? 58 : 80, maxHeight: .infinity, alignment: .leading)
+        .background(
+            isPrimary ? AnyShapeStyle(LinearGradient(
+                colors: [tint.opacity(0.19), tint.opacity(0.06)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )) : AnyShapeStyle(Color.primary.opacity(0.035)),
+            in: RoundedRectangle(cornerRadius: 11)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 11)
+                .strokeBorder(isPrimary ? tint.opacity(0.25) : Color.primary.opacity(0.055))
+                .allowsHitTesting(false)
         }
         .accessibilityElement(children: .combine)
     }

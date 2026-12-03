@@ -48,7 +48,6 @@ extension TodoistAuthorization: ConnectorAuthorizing {}
 
 @MainActor
 final class ConnectorStore: ObservableObject {
-    let toggl = TogglExportStore()
     @Published private(set) var connections: [ConnectorConnection] = []
     @Published private(set) var sources: [ConnectorProviderID: [ConnectorSource]] = [:]
     @Published private(set) var busyProvider: ConnectorProviderID?
@@ -251,10 +250,6 @@ final class ConnectorStore: ObservableObject {
                 switch request.action {
                 case .taskCompletion:
                     self.requestConfiguredSync(modelContext: modelContainer.mainContext)
-                case .flowHistory:
-                    Task { [weak self] in
-                        await self?.toggl.synchronizeAfterUserAction(modelContainer: modelContainer)
-                    }
                 }
             }
         }
@@ -434,7 +429,6 @@ final class ConnectorStore: ObservableObject {
         switch provider {
         case .reminders: return RemindersConnectorClient()
         case .todoist: return TodoistConnectorClient(accessToken: accessToken ?? "")
-        case .toggl: throw ConnectorStoreError.configuration // Time export uses TogglExportStore.
         }
     }
 

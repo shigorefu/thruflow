@@ -2,10 +2,17 @@
 import SwiftUI
 
 struct IOSFlowTasksCard: View {
-    @Binding var taskFilter: IOSDashboardTaskFilter
+    @Bindable var cards: IOSFlowDashboardCards
 
-    let isLoading: Bool
-    let todos: [Todo]
+    private var isLoading: Bool { cards.todoGroups == nil }
+    private var todos: [Todo] {
+        guard let groups = cards.todoGroups else { return [] }
+        return switch cards.taskFilter {
+        case .task: groups.standard
+        case .habit: groups.habits
+        case .nice: groups.nice
+        }
+    }
     let onAddTask: () -> Void
     let onOpenTasks: () -> Void
     let onEditTodo: (Todo) -> Void
@@ -30,7 +37,7 @@ struct IOSFlowTasksCard: View {
                 .accessibilityLabel(String(localized: "対象タスク"))
             }
 
-            Picker(String(localized: "表示"), selection: $taskFilter) {
+            Picker(String(localized: "表示"), selection: $cards.taskFilter) {
                 ForEach(IOSDashboardTaskFilter.allCases) { filter in
                     Text(filter.title).tag(filter)
                 }

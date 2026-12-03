@@ -4,38 +4,19 @@ import SwiftUI
 
 struct MacOSConnectorsView: View {
     @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var connectors: ConnectorStore
+    let connectors: ConnectorStore
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    Text(String(localized: "タスクの取り込みや集中時間の共有に使うサービスを選べます。"))
+                    Text(String(localized: "タスクを取り込むサービスを選べます。"))
                         .foregroundStyle(.secondary)
                 }
                 Section {
-                    ForEach([ConnectorProviderID.reminders, .todoist, .toggl], id: \.self) { provider in
-                        HStack(spacing: 12) {
-                            NavigationLink {
-                                MacOSConnectorDetailView(provider: provider)
-                            } label: {
-                                if provider == .toggl {
-                                    TogglConnectorRow(store: connectors.toggl)
-                                } else {
-                                    ConnectorProviderRow(
-                                        provider: provider,
-                                        connection: connectors.connection(for: provider)
-                                    )
-                                }
-                            }
-                            .accessibilityIdentifier("connectors.provider.\(provider.rawValue)")
-                            if provider == .toggl {
-                                TogglActivationToggle(store: connectors.toggl)
-                                    .labelsHidden()
-                            } else {
-                                ConnectorActivationToggle(provider: provider)
-                                    .labelsHidden()
-                            }
+                    ForEach([ConnectorProviderID.reminders, .todoist], id: \.self) { provider in
+                        ConnectorProviderCard(provider: provider, connectors: connectors) {
+                            MacOSConnectorDetailView(provider: provider)
                         }
                     }
                 } footer: {
@@ -52,23 +33,17 @@ struct MacOSConnectorsView: View {
                     .accessibilityIdentifier("connectors.done")
             }
         }
-        .task { await connectors.toggl.loadLocalState() }
         .frame(minWidth: 560, idealWidth: 620, minHeight: 480, idealHeight: 650)
     }
 }
 
 private struct MacOSConnectorDetailView: View {
     let provider: ConnectorProviderID
-    @EnvironmentObject private var connectors: ConnectorStore
     @Query(sort: \Area.sortIndex) private var areas: [Area]
 
     var body: some View {
         Form {
-            if provider == .toggl {
-                TogglSetupSections(store: connectors.toggl, areas: areas)
-            } else {
-                ConnectorSetupSections(provider: provider, areas: areas)
-            }
+            ConnectorSetupSections(provider: provider, areas: areas)
         }
         .formStyle(.grouped)
         .navigationTitle(provider.connectorTitle)

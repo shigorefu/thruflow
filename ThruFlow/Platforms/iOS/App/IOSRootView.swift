@@ -1,29 +1,25 @@
+import Combine
+import CoreData
 import SwiftData
 import SwiftUI
 
 struct IOSRootView: View {
-    @Environment(\.appDayBoundary) private var dayBoundary
-    @Environment(\.calendar) private var calendar
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @EnvironmentObject private var activeFlowStore: ActiveFlowStore
     @EnvironmentObject private var onboarding: OnboardingStore
-
-    @Query(sort: \Area.sortIndex) private var onboardingAreas: [Area]
-    @Query private var onboardingTodos: [Todo]
-    @Query private var onboardingFlowSessions: [FlowSession]
-    @Query private var onboardingFlowBreaks: [FlowBreak]
 
     @State private var selection = IOSAppRoute.flow
     @State private var showsSettings = false
     @State private var showsConnectors = false
     @State private var selectedHistoryDate = Date.now
-    @State private var flowSnapshotCache: FlowDashboardSnapshot?
-    @State private var flowTodoGroupsCache: FlowDashboardTodoGroups?
+    @State private var flowCards = IOSFlowDashboardCards()
     @State private var statisticsCache = StatisticsPresentationCache()
     @State private var statisticsSelection = StatisticsPeriodFilter()
+    @State private var tasksPresentation = IOSTasksPresentationState()
+    @State private var compactColumn = NavigationSplitViewColumn.detail
+    let connectors: ConnectorStore
 
-    init() {
+    init(connectors: ConnectorStore) {
+        self.connectors = connectors
         let initialRoute: IOSAppRoute = switch ScreenshotMode.initialScreen() {
         case .flow: .flow
         case .tasks: .tasks
@@ -39,26 +35,6 @@ struct IOSRootView: View {
                 anchorDate: ScreenshotMode.referenceDate
             ))
         }
-
-        var todoDescriptor = FetchDescriptor<Todo>(
-            predicate: #Predicate { $0.deletedAt == nil },
-            sortBy: [SortDescriptor(\Todo.createdAt)]
-        )
-        todoDescriptor.fetchLimit = 1
-        _onboardingTodos = Query(todoDescriptor)
-
-        var sessionDescriptor = FetchDescriptor<FlowSession>(
-            sortBy: [SortDescriptor(\FlowSession.startedAt)]
-        )
-        sessionDescriptor.fetchLimit = 1
-        _onboardingFlowSessions = Query(sessionDescriptor)
-
-        var breakDescriptor = FetchDescriptor<FlowBreak>(
-            predicate: #Predicate { $0.deletedAt == nil },
-            sortBy: [SortDescriptor(\FlowBreak.startedAt)]
-        )
-        breakDescriptor.fetchLimit = 1
-        _onboardingFlowBreaks = Query(breakDescriptor)
     }
 
     private var selectionBinding: Binding<IOSAppRoute> {
@@ -69,32 +45,25 @@ struct IOSRootView: View {
     }
 
     var body: some View {
-        Group {
-            if #available(iOS 18.0, *) {
-                adaptiveTabs
-            } else if horizontalSizeClass == .regular {
-                regularWidthShell
-            } else {
-                compactWidthShell
-            }
-        }
+        IOSAppNavigationLayout(
+            selection: selectionBinding,
+            compactColumn: $compactColumn,
+            openConnectors: { showsConnectors = true },
+            openSettings: { showsSettings = true },
+            destination: { destination(for: $0) }
+        )
         .sheet(isPresented: $showsSettings) {
             NavigationStack {
                 IOSSettingsView()
             }
         }
         .sheet(isPresented: $showsConnectors) {
-            IOSConnectorsView()
+            IOSConnectorsView(connectors: connectors)
         }
-        .sheet(item: onboardingPresentationBinding) { presentation in
-            IOSOnboardingSheet(
-                onboarding: onboarding,
-                presentation: presentation,
-                areas: onboardingAreas,
-                calendar: calendar,
-                dayBoundary: dayBoundary,
-                hasExternalWorkspaceContent: hasExternalOnboardingWorkspaceContent(excludingAreaID:excludingTaskID:)
-            )
+        .background {
+            if onboarding.isPresented {
+                IOSOnboardingWorkspace(onboarding: onboarding)
+            }
         }
         .onOpenURL { url in
             guard url.scheme == "thruflow" else { return }
@@ -112,8 +81,12 @@ struct IOSRootView: View {
         .onAppear {
             showOnboardingScreenIfNeeded()
         }
-        .task(id: onboardingWorkspaceHasUserContent) {
-            await resolveOnboardingExperience()
+        .trackStatisticsChanges(in: statisticsCache)
+        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)
+            .merge(with: NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange))
+            .receive(on: RunLoop.main)) { notification in
+                guard PersistenceChangeScope.affects(notification, entities: ["Todo", "Direction", "Project"]) else { return }
+                tasksPresentation.persistenceRevision &+= 1
         }
         .onChange(of: onboarding.step) { _, _ in
             showOnboardingScreenIfNeeded()
@@ -127,150 +100,9 @@ struct IOSRootView: View {
         }
     }
 
-    @available(iOS 18.0, *)
-    private var adaptiveTabs: some View {
-        // Keep the same destination hierarchy when the system changes between
-        // tabs and sidebar, so feature drafts and presented editors survive.
-        adaptiveTabContent
-            .tabViewStyle(.sidebarAdaptable)
-            .defaultAdaptableTabBarPlacement(ScreenshotMode.isEnabled() ? .tabBar : .sidebar)
-            .tabViewSidebarFooter { sidebarActions }
-            .tint(.accentColor)
-    }
-
-    @available(iOS 18.0, *)
-    @ViewBuilder
-    private var adaptiveTabContent: some View {
-        if #available(iOS 26.0, *) {
-            modernTabs.tabBarMinimizeBehavior(.onScrollDown)
-        } else {
-            modernTabs
-        }
-    }
-
-    @available(iOS 18.0, *)
-    private var modernTabs: some View {
-        TabView(selection: selectionBinding) {
-            ForEach(IOSAppRoute.tabs) { route in
-                Tab(value: route) {
-                    NavigationStack {
-                        tabContent(for: route)
-                    }
-                } label: {
-                    routeLabel(for: route)
-                }
-            }
-        }
-    }
-
-    private var sidebarActions: some View {
-        VStack(spacing: 0) {
-            Button { showsConnectors = true } label: {
-                ConnectorNavigationLabel()
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-            .accessibilityIdentifier("connectors.open")
-
-            Button { showsSettings = true } label: {
-                Label(IOSAppRoute.settings.title, systemImage: IOSAppRoute.settings.systemImage)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-            .accessibilityLabel(IOSAppRoute.settings.title)
-            .accessibilityIdentifier("settings.open")
-        }
-    }
-
-    @ViewBuilder
-    private var compactWidthShell: some View {
-        if #available(iOS 26.0, *) {
-            tabs
-                .tabBarMinimizeBehavior(.onScrollDown)
-        } else {
-            tabs
-        }
-    }
-
-    private var regularWidthShell: some View {
-        NavigationSplitView {
-            List(selection: sidebarSelectionBinding) {
-                ForEach(IOSAppRoute.tabs) { route in
-                    routeLabel(for: route)
-                        .tag(route)
-                }
-            }
-            .navigationTitle(String(localized: "スルフロ"))
-            .navigationSplitViewColumnWidth(min: 220, ideal: 250)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                sidebarActions
-                .background(.bar)
-            }
-        } detail: {
-            NavigationStack {
-                destination(for: selection)
-            }
-        }
-        .navigationSplitViewStyle(.balanced)
-    }
-
-    private var sidebarSelectionBinding: Binding<IOSAppRoute?> {
-        Binding(
-            get: { selection },
-            set: { route in
-                guard let route else { return }
-                selectionBinding.wrappedValue = route
-            }
-        )
-    }
-
-    private var tabs: some View {
-        TabView(selection: selectionBinding) {
-            ForEach(IOSAppRoute.tabs) { route in
-                NavigationStack {
-                    tabContent(for: route)
-                }
-                .tabItem {
-                    routeLabel(for: route)
-                }
-                .tag(route)
-                .accessibilityLabel(route.title)
-            }
-        }
-        .tint(.accentColor)
-    }
-
-    @ViewBuilder
-    private func tabContent(for route: IOSAppRoute) -> some View {
-        let content = destination(for: route)
-        if #available(iOS 26.0, *) {
-            content
-                .toolbarBackgroundVisibility(.hidden, for: .tabBar)
-                .scrollEdgeEffectHidden(true, for: .bottom)
-        } else if #available(iOS 18.0, *) {
-            content.toolbarBackgroundVisibility(.hidden, for: .tabBar)
-        } else {
-            content.toolbarBackground(.hidden, for: .tabBar)
-        }
-    }
-
-    @ViewBuilder
-    private func routeLabel(for route: IOSAppRoute) -> some View {
-        if route == .flow {
-            Label {
-                Text(route.title)
-            } icon: {
-                FlowMenuIcon(width: 22)
-            }
-        } else {
-            Label(route.title, systemImage: route.systemImage)
-        }
+    private func isPresented(_ route: IOSAppRoute) -> Bool {
+        scenePhase == .active && selection == route && !showsSettings && !showsConnectors
+            && onboarding.presentation == nil
     }
 
     @ViewBuilder
@@ -278,28 +110,28 @@ struct IOSRootView: View {
         switch route {
         case .flow:
             IOSFlowView(
-                isVisible: scenePhase == .active && selection == .flow && !onboarding.isPresented,
-                cachedSnapshot: $flowSnapshotCache,
-                cachedTodoGroups: $flowTodoGroupsCache,
+                isVisible: isPresented(.flow) && !onboarding.isPresented,
+                cards: flowCards,
                 open: open
             )
         case .tasks:
-            IOSTasksView(isVisible: scenePhase == .active && selection == .tasks)
+            IOSTasksView(isVisible: isPresented(.tasks),
+                         presentation: tasksPresentation)
         case .history:
-            IOSHistoryView(isVisible: scenePhase == .active && selection == .history, selectedDate: $selectedHistoryDate)
+            IOSHistoryView(isVisible: isPresented(.history), selectedDate: $selectedHistoryDate)
         case .areas:
-            IOSAreasView(isVisible: scenePhase == .active && selection == .areas)
+            IOSAreasView(isVisible: isPresented(.areas))
         case .statistics:
             IOSStatisticsView(
-                isVisible: scenePhase == .active && selection == .statistics,
-                cache: $statisticsCache,
+                isVisible: isPresented(.statistics),
+                cache: statisticsCache,
                 selection: $statisticsSelection
             ) { date in
                 selectedHistoryDate = date
                 selectionBinding.wrappedValue = .history
             }
         case .connectors:
-            IOSConnectorsView()
+            IOSConnectorsView(connectors: connectors)
         case .settings:
             IOSSettingsView()
         }
@@ -313,55 +145,6 @@ struct IOSRootView: View {
         } else {
             selectionBinding.wrappedValue = route
         }
-    }
-
-    private var onboardingPresentationBinding: Binding<OnboardingPresentation?> {
-        Binding(
-            get: { onboarding.presentation },
-            set: { presentation in
-                if presentation == nil {
-                    onboarding.dismissPresentation()
-                }
-            }
-        )
-    }
-
-    private var onboardingWorkspaceHasUserContent: Bool {
-        hasExternalOnboardingWorkspaceContent()
-    }
-
-    private func hasExternalOnboardingWorkspaceContent(
-        excludingAreaID: UUID? = nil,
-        excludingTaskID: UUID? = nil
-    ) -> Bool {
-        OnboardingWorkspaceInspector.inspect(
-            areas: onboardingAreas.filter {
-                $0.id != onboarding.createdAreaID && $0.id != excludingAreaID
-            },
-            todos: onboardingTodos.filter {
-                $0.id != onboarding.createdTaskID && $0.id != excludingTaskID
-            },
-            flowSessions: onboardingFlowSessions,
-            flowBreaks: onboardingFlowBreaks
-        ).hasUserContent
-    }
-
-    private func resolveOnboardingExperience() async {
-        guard onboarding.isPresented else { return }
-
-        if onboardingWorkspaceHasUserContent {
-            onboarding.resolveWorkspace(hasUserContent: true)
-            return
-        }
-
-        if onboarding.launchKind == .firstRun,
-           onboarding.experience == .undecided,
-           AppModelContainerFactory.usesCloudKitForCurrentProcess {
-            await OnboardingWorkspaceSettler.waitForInitialImportOrTimeout()
-            guard !Task.isCancelled else { return }
-        }
-
-        onboarding.resolveWorkspace(hasUserContent: onboardingWorkspaceHasUserContent)
     }
 
     private func showOnboardingScreenIfNeeded() {

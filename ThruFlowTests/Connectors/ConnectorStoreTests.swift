@@ -1,5 +1,6 @@
 import Foundation
 import CoreData
+import LocalAuthentication
 import SwiftData
 import Testing
 @testable import ThruFlow
@@ -9,6 +10,59 @@ import Testing
 struct ConnectorStoreTests {
     nonisolated private static func isOnBackgroundThread() -> Bool {
         !Thread.isMainThread
+    }
+
+    @Test func automaticKeychainPolicyIsScopedToItsTask() async {
+        #expect(ConnectorKeychainInteraction.allowed)
+        await ConnectorKeychainInteraction.$allowed.withValue(false) {
+            #expect(!ConnectorKeychainInteraction.allowed)
+            #expect(ConnectorKeychainInteraction.context(allowed: ConnectorKeychainInteraction.allowed).interactionNotAllowed)
+            await Task.yield()
+            #expect(!ConnectorKeychainInteraction.allowed)
+        }
+        #expect(ConnectorKeychainInteraction.allowed)
+        #expect(!ConnectorKeychainInteraction.context(allowed: true).interactionNotAllowed)
+    }
+
+    @Test(arguments: [ConnectorProviderID.reminders, .todoist])
+    func committedCheckboxStillDeliversAndAcknowledgesImporterCommands(provider: ConnectorProviderID) async throws {
+        let fixture = try makeFixture()
+        defer { fixture.client.onCompletion = nil; fixture.cleanUp() }
+        let container = try makeContainer()
+        let context = container.mainContext
+        let area = Area(name: "Work", type: .neutral)
+        context.insert(area)
+        try context.save()
+        switch provider {
+        case .reminders: await fixture.store.connectReminders()
+        case .todoist: await fixture.store.connectTodoist(apiToken: "token")
+        }
+        try fixture.store.configure(provider: provider, sourceIDs: ["list-a"], areaID: area.id)
+        fixture.client.currentTasks = [ConnectorTask(id: "task-a", sourceID: "list-a", title: "Imported")]
+        await fixture.store.synchronize(provider: provider, modelContext: context)
+        let todo = try #require(context.fetch(FetchDescriptor<Todo>()).first)
+        todo.setCompleted(true)
+        try context.save()
+        let change = try #require(todo.externalTaskLink?.completionChanges?.first)
+        fixture.client.onCompletion = { #expect(!ConnectorKeychainInteraction.allowed) }
+        fixture.store.observeUserActions(modelContainer: container)
+
+        // An action from another store must not deliver this store's pending work.
+        let unrelated = try makeContainer()
+        ConnectorUserActionCenter.taskCompletionCommitted(todoIDs: [todo.id], modelContext: unrelated.mainContext)
+        await fixture.store.waitForUserRequests()
+        #expect(fixture.client.sentChanges.isEmpty)
+
+        ConnectorUserActionCenter.taskCompletionCommitted(todoIDs: [todo.id], modelContext: context)
+        await fixture.store.waitForUserRequests()
+        let saved = try #require(ModelContext(container).fetch(FetchDescriptor<Todo>()).first)
+        #expect(fixture.client.sentChanges == [change])
+        #expect(saved.isCompleted)
+        #expect(saved.externalTaskLink?.provider == provider)
+        #expect(saved.externalTaskLink?.completionChanges?.isEmpty == true)
+        #expect(saved.externalTaskLink?.acknowledgedCompletionIDs?.contains(change.id) == true)
+        #expect(fixture.store.errorMessage == nil)
+        #expect(ConnectorKeychainInteraction.allowed)
     }
 
     @Test func explicitActionWaitsForBusySourceReadInsteadOfBeingDropped() async throws {

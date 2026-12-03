@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import ThruFlow
 
@@ -25,4 +26,22 @@ struct AreaGroupOrderTests {
     @Test func encodingNormalizesIncompleteOrder() {
         #expect(AreaGroupOrder.encode([.nice]) == "nice,neutral,habit")
     }
+
+#if os(macOS)
+    @MainActor @Test func boardPreservesColumnOrderIncludingEmptyAndArchivedGroups() {
+        let alpha = Area(name: "Alpha", type: .neutral, sortIndex: 1)
+        let beta = Area(name: "Beta", type: .neutral, sortIndex: 1)
+        let habit = Area(name: "Habit", type: .habit, sortIndex: 1)
+        let archived = Area(name: "Archived", type: .nice, sortIndex: 0, archivedAt: .now)
+        let order: [AreaType] = [.habit, .nice, .neutral]
+
+        let data = MacAreaListData(
+            areas: [beta, DefaultAreas.makeTaskInbox(), archived, habit, alpha], projects: [], order: order
+        )
+        #expect(data.activeBoard.groups.map(\.type) == order)
+        #expect(data.activeBoard.groups.map { $0.areas.map(\.id) } == [[habit.id], [], [alpha.id, beta.id]])
+        #expect(data.activeBoard.areas.map(\.id) == [habit.id, alpha.id, beta.id])
+        #expect(data.archivedBoard.areas.map(\.id) == [archived.id])
+    }
+#endif
 }

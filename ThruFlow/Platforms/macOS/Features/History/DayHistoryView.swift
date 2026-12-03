@@ -4,6 +4,7 @@
 //
 //
 
+import Combine
 import SwiftData
 import SwiftUI
 
@@ -19,7 +20,9 @@ struct DayHistoryView: View {
     private let isWindowVisible: Bool
     private var presentationActive: Bool { isVisible && isWindowVisible }
     @State private var startsDataSource = false
+    @State private var calendarReferenceDate = Date.now
     @State private var dataCache: [MacHistoryCacheEntry] = []
+    @State private var projectionCache: [MacHistoryProjectionResult] = []
     @State private var failedRequest: MacHistoryRequest?
     @State private var reportReveal = 0
 
@@ -41,12 +44,6 @@ struct DayHistoryView: View {
     @State private var taskArea: Area?
 
     private let onClose: (() -> Void)?
-    private var builder: DayHistoryBuilder {
-        DayHistoryBuilder(calendar: calendar, dayBoundary: dayBoundary)
-    }
-    private var searchBuilder: DatabaseSearchBuilder {
-        DatabaseSearchBuilder(calendar: calendar)
-    }
 
     private var isSearching: Bool {
         DatabaseSearchQuery(text: searchText).isActive
@@ -76,13 +73,48 @@ struct DayHistoryView: View {
     private var todos: [Todo] { currentData?.todos ?? [] }
     private var areas: [Area] { currentData?.areas ?? [] }
 
-    private var globalCalendarSearchItems: [HistoryCalendarItem] {
-        searchBuilder.historyCalendarItems(
-            query: searchText,
-            sessions: sessions,
-            breaks: breaks
+    private var reportInput: HistoryReportInput {
+        HistoryReportInput(interval: periodInterval, calendar: calendar,
+                           dayBoundaryHour: dayBoundary.hour, searchText: searchText)
+    }
+
+    private var projectionKey: MacHistoryProjectionKey? {
+        guard let currentData else { return nil }
+        return MacHistoryProjectionKey(
+            input: reportInput,
+            revision: currentData.revision,
+            referenceDate: selectedMode == .calendar && HistoryCalendarRefreshPolicy.needsReferenceDate(
+                breaks: breaks, interval: isSearching ? nil : periodInterval
+            ) ? calendarReferenceDate : nil,
+            includesCalendar: selectedMode == .calendar,
+            includesAggregates: selectedMode != .calendar || (!isSearching && selectedRange == .day),
+            includesWeeklySections: !isSearching && selectedMode == .tasks && selectedRange == .week
         )
-        .filter { visibleCalendarKinds.contains($0.kind) }
+    }
+
+    private var exactProjection: MacHistoryProjectionResult? {
+        projectionCache.first { $0.key == projectionKey }
+    }
+
+    private var currentProjection: MacHistoryProjectionResult? {
+        exactProjection ?? projectionKey.flatMap { key in
+            projectionCache.first { $0.key.matchesContent(of: key) }
+        }
+    }
+
+    private var nextCalendarRefresh: Date? {
+        guard presentationActive, selectedMode == .calendar, !isSearching, selectedRange != .month else { return nil }
+        return HistoryCalendarRefreshPolicy.nextRefresh(
+            items: currentProjection?.calendarItems ?? [], visibleKinds: visibleCalendarKinds, after: calendarReferenceDate
+        )
+    }
+
+    private var runsCalendarClock: Bool { nextCalendarRefresh != nil }
+
+    private var hasLoadedPresentation: Bool { currentData != nil && currentProjection != nil }
+
+    private var globalCalendarSearchItems: [HistoryCalendarItem] {
+        (currentProjection?.calendarItems ?? []).filter { visibleCalendarKinds.contains($0.kind) }
     }
 
     init(
@@ -100,20 +132,13 @@ struct DayHistoryView: View {
         self.onClose = onClose
     }
 
-    private var snapshot: DayHistorySnapshot {
-        if isSearching {
-            return searchBuilder.historySnapshot(
-                query: searchText,
-                sessions: sessions,
-                todos: todos
-            )
-        }
-        return builder.build(
-            interval: periodInterval,
-            sessions: sessions,
-            todos: todos
-        )
+    private var periodReport: HistoryPeriodReport {
+        currentProjection?.report ?? HistoryPeriodReport(snapshot: DayHistorySnapshot(
+            date: periodInterval.start, interval: periodInterval, flows: [], completedTasks: [], relevantTodos: []
+        ))
     }
+
+    private var snapshot: DayHistorySnapshot { periodReport.snapshot }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -177,6 +202,14 @@ struct DayHistoryView: View {
                     }
                 }
                 .id(requested)
+                if exactProjection == nil, let key = projectionKey, let data = currentData {
+                    MacHistoryProjection(key: key, data: data, retainedReport: currentProjection?.report) { projection in
+                        guard presentationActive, projection.key == projectionKey else { return }
+                        projectionCache.removeAll { $0.key == projection.key }
+                        projectionCache.insert(projection, at: 0)
+                        if projectionCache.count > 4 { projectionCache.removeLast() }
+                    }
+                }
             }
         }
         .task(id: presentationActive) {
@@ -188,9 +221,41 @@ struct DayHistoryView: View {
             guard !Task.isCancelled else { return }
             startsDataSource = true
         }
+        .task(id: runsCalendarClock) {
+            guard runsCalendarClock else { return }
+            while !Task.isCancelled, let deadline = nextCalendarRefresh {
+                do { try await Task.sleep(for: .seconds(max(0.01, deadline.timeIntervalSinceNow))) }
+                catch { return }
+                guard !Task.isCancelled, presentationActive else { return }
+                calendarReferenceDate = .now
+            }
+        }
+        .onChange(of: presentationActive, initial: true) { _, visible in
+            if visible { calendarReferenceDate = .now }
+        }
+        .onChange(of: runsCalendarClock) { _, running in
+            if running { calendarReferenceDate = .now }
+        }
+        .onChange(of: reportInput) { _, _ in
+            if presentationActive { calendarReferenceDate = .now }
+        }
+        .onChange(of: selectedMode) { _, _ in
+            if presentationActive { calendarReferenceDate = .now }
+        }
+        .onChange(of: visibleCalendarKinds) { old, new in
+            if presentationActive, selectedMode == .calendar, !old.contains(.rest), new.contains(.rest) {
+                calendarReferenceDate = .now
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)
+            .merge(with: NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange))
+            .receive(on: RunLoop.main)) { _ in
+                if presentationActive { calendarReferenceDate = .now }
+        }
         .onChange(of: isSearching) { _, isSearching in
             if !isSearching {
                 dataCache.removeAll { $0.request.period == nil }
+                projectionCache.removeAll { $0.key.input.isSearching }
             }
         }
         .onChange(of: navigationRevision) { _, _ in
@@ -291,33 +356,10 @@ struct DayHistoryView: View {
         }
     }
 
-    private var summary: some View {
-        LazyVGrid(columns: [
-            GridItem(.flexible(), spacing: 10),
-            GridItem(.flexible(), spacing: 10)
-        ], spacing: 10) {
-            HistorySummaryTile(
-                title: String(localized: "集中"),
-                value: durationText(snapshot.totalFocusSeconds),
-                systemImage: "timer"
-            )
-            HistorySummaryTile(
-                title: String(localized: "ブロック"),
-                value: BlockUnit.displayText(forFocusedSeconds: snapshot.totalFocusSeconds),
-                systemImage: "square.stack.3d.up"
-            )
-            HistorySummaryTile(
-                title: String(localized: "集中回数"),
-                value: "\(snapshot.flowCount)",
-                systemImage: "waveform.path.ecg"
-            )
-        }
-    }
-
     @ViewBuilder
     private var modeContent: some View {
         if isSearching {
-            if currentData != nil {
+            if hasLoadedPresentation {
                 globalSearchContent
             } else {
                 loadStatus
@@ -329,23 +371,25 @@ struct DayHistoryView: View {
                     selectedDate: $selectedDate,
                     range: $selectedRange,
                     sessions: sessions,
-                    breaks: breaks,
-                    hasLoaded: currentData != nil,
+                    calendarItems: currentProjection?.calendarItems ?? [],
+                    hasLoaded: hasLoadedPresentation,
                     loadFailed: failedRequest == request,
                     reportReveal: reportReveal,
                     visibleKinds: $visibleCalendarKinds,
                     sidebarTitle: dateTitle,
                     sidebarHeader: AnyView(historyToolbar),
-                    sidebarSummary: selectedRange == .day && currentData != nil
-                        ? AnyView(daySidebarSummary)
+                    sidebarSummary: selectedRange == .day && hasLoadedPresentation
+                        ? AnyView(daySidebarSummary(periodReport))
                         : nil,
                     onAddRecord: presentHistoryRecord
                 )
                 .productContentFade(on: selectedRange)
             case .tasks:
-                aggregateWorkspace { tasksContent }
+                let report = periodReport
+                aggregateWorkspace(report) { tasksContent(report) }
             case .areas:
-                aggregateWorkspace { areasContent }
+                let report = periodReport
+                aggregateWorkspace(report) { areasContent(report) }
             }
         }
     }
@@ -366,10 +410,11 @@ struct DayHistoryView: View {
     private var globalSearchContent: some View {
         switch selectedMode {
         case .calendar:
-            if globalCalendarSearchItems.isEmpty {
+            let results = globalCalendarSearchItems
+            if results.isEmpty {
                 ContentUnavailableView.search(text: searchText)
             } else {
-                List(globalCalendarSearchItems) { item in
+                List(results) { item in
                     Button {
                         openGlobalHistoryItem(item)
                     } label: {
@@ -382,19 +427,21 @@ struct DayHistoryView: View {
                 .scrollContentBackground(.hidden)
             }
         case .tasks:
+            let report = periodReport
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    summary
-                    tasksContent
+                    MacHistoryPeriodSummary(snapshot: report.snapshot)
+                    tasksContent(report)
                 }
                 .frame(maxWidth: 920, alignment: .leading)
                 .padding(16)
             }
         case .areas:
+            let report = periodReport
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    summary
-                    areasContent
+                    MacHistoryPeriodSummary(snapshot: report.snapshot)
+                    areasContent(report)
                 }
                 .frame(maxWidth: 920, alignment: .leading)
                 .padding(16)
@@ -402,7 +449,7 @@ struct DayHistoryView: View {
         }
     }
 
-    private func aggregateWorkspace<Content: View>(@ViewBuilder content: @escaping () -> Content) -> some View {
+    private func aggregateWorkspace<Content: View>(_ report: HistoryPeriodReport, @ViewBuilder content: @escaping () -> Content) -> some View {
         GeometryReader { geometry in
             if geometry.size.width >= 900 {
                 HStack(spacing: 0) {
@@ -411,7 +458,7 @@ struct DayHistoryView: View {
 
                     Divider()
 
-                    aggregateInspector
+                    aggregateInspector(report)
                         .frame(
                             width: MacCalendarSidebarLayout.width(
                                 for: dateTitle,
@@ -425,8 +472,8 @@ struct DayHistoryView: View {
                     VStack(alignment: .leading, spacing: 18) {
                         historyToolbar
                         aggregatePeriodPicker
-                        if currentData != nil {
-                            summary
+                        if hasLoadedPresentation {
+                            MacHistoryPeriodSummary(snapshot: report.snapshot)
                             content()
                                 .productContentFade(on: reportReveal)
                         } else {
@@ -441,7 +488,7 @@ struct DayHistoryView: View {
 
     private func aggregateList<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         ScrollView {
-            if currentData != nil {
+            if hasLoadedPresentation {
                 content()
                     .productContentFade(on: reportReveal)
                     .frame(maxWidth: 920, alignment: .leading)
@@ -452,7 +499,7 @@ struct DayHistoryView: View {
         }
     }
 
-    private var aggregateInspector: some View {
+    private func aggregateInspector(_ report: HistoryPeriodReport) -> some View {
         VStack(spacing: 0) {
             historyToolbar
 
@@ -464,10 +511,10 @@ struct DayHistoryView: View {
             Divider()
 
             VStack(alignment: .leading, spacing: 12) {
-                if currentData != nil {
+                if hasLoadedPresentation {
                     Text(periodSummaryTitle)
                         .font(.headline)
-                    summary
+                    MacHistoryPeriodSummary(snapshot: report.snapshot)
                 }
             }
             .padding(16)
@@ -477,83 +524,38 @@ struct DayHistoryView: View {
         .background(Color.secondary.opacity(0.035))
     }
 
-    private var daySidebarSummary: some View {
+    private func daySidebarSummary(_ report: HistoryPeriodReport) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(String(localized: "この日の記録"))
                 .font(.headline)
-            summary
+            MacHistoryPeriodSummary(snapshot: report.snapshot)
         }
     }
 
-    private var tasksContent: some View {
-        LazyVStack(alignment: .leading, spacing: 12) {
-            Text(String(localized: "タスク別"))
-                .font(.headline)
-
-            if !isSearching, selectedRange == .week, !weeklyTaskSections.isEmpty {
-                ForEach(weeklyTaskSections) { section in
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(taskSectionTitle(section.date))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(calendar.isDateInToday(section.date) ? Color.accentColor : Color.secondary)
-                            .padding(.top, 6)
-
-                        taskRows(
-                            filteredTasks(in: section.snapshot),
-                            snapshot: section.snapshot,
-                            expansionPrefix: section.id,
-                            allowsGroupedCheckboxToggle: true
-                        )
-                    }
-                }
-            } else if filteredTaskSummaries.isEmpty {
-                emptyState
-            } else {
-                taskRows(
-                    filteredTaskSummaries,
-                    snapshot: snapshot,
-                    expansionPrefix: "range",
-                    allowsGroupedCheckboxToggle: selectedRange == .day
-                )
-            }
-        }
-    }
-
-    private var areasContent: some View {
-        LazyVStack(alignment: .leading, spacing: 12) {
-            Text(String(localized: "方向別"))
-                .font(.headline)
-
-            if filteredAreaSummaries.isEmpty {
-                emptyState
-            } else {
-                ForEach(filteredAreaSummaries) { area in
-                    HistoryExpandableAreaRow(
-                        area: area,
-                        tasks: tasks(for: area),
-                        isExpanded: expandedAreaIDs.contains(area.id),
-                        onToggleExpansion: { toggleAreaExpansion(area.id) },
-                        onToggleCheckbox: toggleCheckbox,
-                        onEditTask: { todo in editingTodo = todo },
-                        areaOnlyFlows: snapshot.flows.filter {
-                            $0.areaID == area.areaID && $0.todoID == nil
-                        },
-                        onEditFlow: { flow in inspectedFlow = flow },
-                        onAddTask: { taskArea = self.area(withID: area.areaID) }
-                    )
-                }
-            }
-        }
-    }
-
-    private var emptyState: some View {
-        ContentUnavailableView(
-            String(localized: "記録なし"),
-            systemImage: "clock.arrow.circlepath",
-            description: Text(String(localized: "この期間には集中記録もタスクもありません。"))
+    private func tasksContent(_ report: HistoryPeriodReport) -> some View {
+        MacHistoryTaskBreakdown(
+            report: report,
+            weeklySections: weeklyTaskSections,
+            visibleTypes: visibleTaskTypes,
+            isDay: selectedRange == .day,
+            expandedIDs: $expandedTaskIDs,
+            onToggleCheckbox: toggleCheckbox,
+            onEdit: { editingTodo = $0 },
+            onEditFlow: { inspectedFlow = $0 },
+            onAddFlow: { presentManualFlow(for: $0) }
         )
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 40)
+    }
+
+    private func areasContent(_ report: HistoryPeriodReport) -> some View {
+        MacHistoryAreaBreakdown(
+            report: report,
+            visibleTypes: visibleAreaTypes,
+            expandedIDs: $expandedAreaIDs,
+            onToggleCheckbox: toggleCheckbox,
+            onEdit: { editingTodo = $0 },
+            onEditFlow: { inspectedFlow = $0 },
+            onAddTask: { taskArea = area(withID: $0) }
+        )
     }
 
     private var dateTitle: String {
@@ -590,12 +592,6 @@ struct DayHistoryView: View {
         return formatter
     }
 
-    private func durationText(_ seconds: Int) -> String {
-        let minutes = max(0, seconds) / 60
-        if minutes < 60 { return String(localized: "\(minutes)分") }
-        return String(localized: "\(minutes / 60)時間\(minutes % 60)分")
-    }
-
     @ViewBuilder
     private var aggregatePeriodPicker: some View {
         let indicatorSource = HistoryMiniCalendarIndicatorSource.filteredFlowHistory(
@@ -630,34 +626,11 @@ struct DayHistoryView: View {
     }
 
     private var weeklyTaskSections: [HistoryTaskDaySection] {
-        guard !isSearching, selectedRange == .week else { return [] }
-        let interval = selectedRange.interval(
-            containing: selectedDate,
-            calendar: calendar,
-            dayBoundary: dayBoundary
-        )
-        return (0..<7).compactMap { offset in
-            guard let date = calendar.date(byAdding: .day, value: offset, to: interval.start) else { return nil }
-            let daySnapshot = builder.build(
-                date: date,
-                sessions: sessions,
-                todos: todos
-            )
-            guard !filteredTasks(in: daySnapshot).isEmpty else { return nil }
-            return HistoryTaskDaySection(date: date, snapshot: daySnapshot)
+        (currentProjection?.weeklySections ?? []).compactMap { section in
+            let tasks = section.tasks.filter { visibleTaskTypes.contains($0.areaType) }
+            guard !tasks.isEmpty else { return nil }
+            return HistoryTaskDaySection(date: section.date, snapshot: section.snapshot, tasks: tasks)
         }
-    }
-
-    private var filteredTaskSummaries: [DayHistoryTaskSummary] {
-        filteredTasks(in: snapshot)
-    }
-
-    private var filteredAreaSummaries: [DayHistoryAreaSummary] {
-        snapshot.areaSummaries.filter { visibleAreaTypes.contains($0.areaType) }
-    }
-
-    private func filteredTasks(in snapshot: DayHistorySnapshot) -> [DayHistoryTaskSummary] {
-        snapshot.taskSummaries.filter { visibleTaskTypes.contains($0.areaType) }
     }
 
     private func moveHistoryPeriod(by value: Int) {
@@ -673,59 +646,6 @@ struct DayHistoryView: View {
         selectedRange = .day
         selectedMode = .calendar
         searchText = ""
-    }
-
-    @ViewBuilder
-    private func taskRows(
-        _ tasks: [DayHistoryTaskSummary],
-        snapshot: DayHistorySnapshot,
-        expansionPrefix: String,
-        allowsGroupedCheckboxToggle: Bool
-    ) -> some View {
-        ForEach(tasks) { task in
-            let expansionID = "\(expansionPrefix)-\(task.id)"
-            HistoryExpandableTaskRow(
-                task: task,
-                flows: flows(for: task, in: snapshot),
-                isExpanded: expandedTaskIDs.contains(expansionID),
-                onToggleExpansion: { toggleTaskExpansion(expansionID) },
-                onToggleCheckbox: task.todos.count == 1 || allowsGroupedCheckboxToggle
-                    ? { toggleCheckbox(task) }
-                    : nil,
-                onEdit: { todo in editingTodo = todo },
-                onEditFlow: { flow in inspectedFlow = flow },
-                onAddFlow: { todo in presentManualFlow(for: todo) }
-            )
-        }
-    }
-
-    private func flows(for task: DayHistoryTaskSummary, in snapshot: DayHistorySnapshot) -> [DayHistoryFlow] {
-        return snapshot.flows.filter { flow in
-            if let todoID = flow.todoID, !task.linkedTodoIDs.isEmpty {
-                return task.linkedTodoIDs.contains(todoID)
-            }
-            return flow.todoID == nil && flow.areaID == task.areaID
-        }
-    }
-
-    private func tasks(for area: DayHistoryAreaSummary) -> [DayHistoryTaskSummary] {
-        snapshot.taskSummaries.filter { $0.areaID == area.areaID && $0.todo != nil }
-    }
-
-    private func toggleTaskExpansion(_ id: String) {
-        withAnimation(.snappy(duration: 0.2)) {
-            if expandedTaskIDs.remove(id) == nil { expandedTaskIDs.insert(id) }
-        }
-    }
-
-    private func toggleAreaExpansion(_ id: UUID) {
-        withAnimation(.snappy(duration: 0.2)) {
-            if expandedAreaIDs.remove(id) == nil { expandedAreaIDs.insert(id) }
-        }
-    }
-
-    private func taskSectionTitle(_ date: Date) -> String {
-        date.formatted(.dateTime.locale(locale).month().day().weekday(.wide))
     }
 
     private func toggleCheckbox(_ task: DayHistoryTaskSummary) {
@@ -778,13 +698,6 @@ private struct HistoryManualFlowRequest: Identifiable {
     let id = UUID()
     let todo: Todo
     let startedAt: Date
-}
-
-private struct HistoryTaskDaySection: Identifiable {
-    let date: Date
-    let snapshot: DayHistorySnapshot
-
-    var id: String { date.ISO8601Format() }
 }
 
 #Preview {

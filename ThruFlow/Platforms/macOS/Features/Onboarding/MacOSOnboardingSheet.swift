@@ -48,6 +48,7 @@ struct MacOSOnboardingSheet: View {
 
                     QuickTodoCreationPopover(
                         areas: activeOnboardingAreas,
+                        defaultSuggestionAreaID: DefaultAreas.existingTaskInbox(in: areas)?.id,
                         scheduledDate: dayBoundary.day(containing: .now, calendar: calendar),
                         showsQuickInputLegend: true,
                         initialDraft: onboardingTaskDraft(area: area)

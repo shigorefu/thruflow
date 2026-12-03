@@ -45,14 +45,16 @@ struct IOSHistoryItemDetail: View {
             focusSeconds: item.durationSeconds
         ))
         _memo = State(initialValue: session?.result ?? selectedTodo?.notes ?? "")
+        let breakEnd = item.flowBreak?.resolvedEndAt(referenceDate: .now) ?? item.endedAt
+        let breakSeconds = max(0, Int(breakEnd.timeIntervalSince(item.startedAt)))
         _breakStartAt = State(initialValue: item.startedAt)
         _breakDurationMinutes = State(
             initialValue: max(
                 FlowBreakEditor.minimumDurationMinutes,
-                item.durationSeconds / 60
+                breakSeconds / 60
             )
         )
-        _breakEndAt = State(initialValue: item.endedAt)
+        _breakEndAt = State(initialValue: breakEnd)
         _breakEditError = State(initialValue: nil)
     }
 
@@ -434,15 +436,9 @@ struct IOSHistoryItemDetail: View {
     }
 
     private func performHistoryMutation(_ mutation: () throws -> Void) -> Bool {
-        let sessionID = item.session?.id
         do {
             try mutation()
             guard modelContext.saveReporting(.historyUpdate) else { return false }
-            if let sessionID {
-                ConnectorUserActionCenter.flowHistoryCommitted(
-                    sessionIDs: [sessionID], modelContext: modelContext
-                )
-            }
             return true
         } catch {
             modelContext.rollback()

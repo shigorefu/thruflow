@@ -5,6 +5,26 @@ import UserNotifications
 
 @MainActor
 struct NotificationDeliveryRuntimeTests {
+    @Test func failedEnrollmentCreatesOneRetryAndSuccessOrDisableClearsIt() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        fixture.transport.ready = false
+        fixture.runtime.registerDeviceToken(Data([1]), environment: "production")
+        await fixture.runtime.waitUntilIdle()
+        #expect(fixture.runtime.retryDeadline != nil)
+        #expect(fixture.transport.enrollmentCount == 1)
+        fixture.transport.ready = true
+        fixture.runtime.registerDeviceToken(Data([1]), environment: "production")
+        await fixture.runtime.waitUntilIdle()
+        #expect(fixture.runtime.retryDeadline == nil)
+        fixture.transport.ready = false
+        fixture.runtime.registerDeviceToken(Data([1]), environment: "production")
+        await fixture.runtime.waitUntilIdle()
+        #expect(fixture.runtime.retryDeadline != nil)
+        fixture.runtime.setRemoteEnabled(false)
+        #expect(fixture.runtime.retryDeadline == nil)
+    }
+
     @Test func noServerReadinessKeepsOriginalLocalDeadlineAndPrivateTextLocal() async throws {
         let fixture = Fixture()
         defer { fixture.clean() }

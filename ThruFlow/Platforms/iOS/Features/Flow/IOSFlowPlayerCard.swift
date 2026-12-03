@@ -1,6 +1,41 @@
 #if os(iOS)
 import SwiftUI
 
+/// Keeps viewport changes local to the player; commands remain workspace-owned.
+struct IOSFlowPlayerSection: View {
+    @Environment(\.calendar) private var calendar
+    @Environment(\.appDayBoundary) private var dayBoundary
+    @EnvironmentObject private var activeFlowStore: ActiveFlowStore
+    @State private var exposed = false
+    let cards: IOSFlowDashboardCards
+    let isVisible: Bool
+    let onOpenContextPicker: () -> Void
+    let onEditTodo: (Todo) -> Void
+    let onToggleTodoCompletion: (Todo) -> Void
+    let onSelectMode: (FlowMode) -> Void
+    let onTransportAction: (FlowTimerPanelAction) -> Void
+
+    var body: some View {
+        IOSFlowPlayerCard(
+            isVisible: isVisible && exposed,
+            wallClockRevision: cards.wallClockRevision,
+            selectedTodo: cards.selectedTodo,
+            selectedArea: cards.selectedArea,
+            tint: activeFlowStore.isBreakPhase ? .secondary : Color(hex: cards.selectedArea?.colorHex ?? "#007AFF"),
+            onOpenContextPicker: onOpenContextPicker,
+            onEditTodo: onEditTodo,
+            onToggleTodoCompletion: onToggleTodoCompletion,
+            onSelectMode: onSelectMode,
+            onTransportAction: onTransportAction,
+            onAppDayChange: { date in
+                let day = dayBoundary.day(containing: date, calendar: calendar)
+                if cards.requestedAppDay != day { cards.requestedAppDay = day }
+            }
+        )
+        .onIOSFlowViewportChange { exposed = $0 }
+    }
+}
+
 struct IOSFlowPlayerCard: View {
     @Environment(\.appDayBoundary) private var dayBoundary
     @Environment(\.calendar) private var calendar

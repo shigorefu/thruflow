@@ -140,7 +140,8 @@ final class NotificationDeliveryRuntime: ObservableObject {
     private var environment: String?
     private var needsSync = false
     private var synchronization: Task<Void, Never>?
-    private var retryTimer: Timer?
+    private var retryTask: Task<Void, Never>?
+    private(set) var retryDeadline: Date?
     private var operations: [@MainActor () async -> Void] = []
     private var localWorker: Task<Void, Never>?
     private var presentationDelegate: RemoteNotificationPresentationDelegate?
@@ -188,7 +189,6 @@ final class NotificationDeliveryRuntime: ObservableObject {
             let delegate = RemoteNotificationPresentationDelegate(runtime: self)
             presentationDelegate = delegate
             UNUserNotificationCenter.current().delegate = delegate
-            if remoteEnabled { startRetryTimer() }
         }
         Task { [weak self] in await self?.reconcileDeliveredNotifications() }
     }
@@ -204,8 +204,9 @@ final class NotificationDeliveryRuntime: ObservableObject {
         synchronization?.cancel()
         synchronization = nil
         needsSync = false
-        retryTimer?.invalidate()
-        retryTimer = nil
+        retryTask?.cancel()
+        retryTask = nil
+        retryDeadline = nil
         registered = false
         token = nil
         environment = nil
@@ -220,7 +221,6 @@ final class NotificationDeliveryRuntime: ObservableObject {
                 transport = try? HTTPRemoteNotificationTransport(endpoint: endpoint, rotateIdentity: true)
             }
             start()
-            if systemHooks { startRetryTimer() }
         } else {
             restoreLocalDeadlines()
             let existing: (any RemoteNotificationTransport)?
@@ -255,10 +255,17 @@ final class NotificationDeliveryRuntime: ObservableObject {
         defaults.set(pendingRevocations, forKey: Self.pendingRevocationsKey)
     }
 
-    private func startRetryTimer() {
-        retryTimer?.invalidate()
-        retryTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.scheduleSynchronization() }
+    private func scheduleRetry() {
+        guard enabled(), remoteEnabled, started, registered, transport != nil else { return }
+        retryDeadline = now().addingTimeInterval(60)
+        guard systemHooks, retryTask == nil else { return }
+        retryTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(60)) }
+            catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.retryTask = nil
+            self.retryDeadline = nil
+            self.scheduleSynchronization()
         }
     }
 
@@ -297,6 +304,9 @@ final class NotificationDeliveryRuntime: ObservableObject {
     }
 
     func registrationFailed() {
+        retryTask?.cancel()
+        retryTask = nil
+        retryDeadline = nil
         registered = false
         token = nil
         for event in snapshot.events where deferred.contains(event.version) && event.fireAt > now().timeIntervalSince1970 {
@@ -474,6 +484,9 @@ final class NotificationDeliveryRuntime: ObservableObject {
     private func scheduleSynchronization() {
         guard enabled(), remoteEnabled, started, registered, transport != nil else { return }
         needsSync = true
+        retryTask?.cancel()
+        retryTask = nil
+        retryDeadline = nil
         guard synchronization == nil else { return }
         let currentGeneration = generation
         synchronization = Task { [weak self] in
@@ -489,7 +502,8 @@ final class NotificationDeliveryRuntime: ObservableObject {
         guard enabled(), remoteEnabled, generation == expectedGeneration, registered, let token, let environment, let transport else { return }
         do {
             let enrollment = try await transport.enroll(token: token, environment: environment)
-            guard enrollment.ready, registered, remoteEnabled, generation == expectedGeneration, !Task.isCancelled else { return }
+            guard registered, remoteEnabled, generation == expectedGeneration, !Task.isCancelled else { return }
+            guard enrollment.ready else { scheduleRetry(); return }
             if snapshot.revision <= enrollment.revision {
                 snapshot.revision = enrollment.revision + 1
                 persist()
@@ -500,7 +514,9 @@ final class NotificationDeliveryRuntime: ObservableObject {
             // Let the backend complete its bounded APNs retry window after the original deadline.
             let outgoing = snapshot.events.filter { $0.fireAt + 25 > now().timeIntervalSince1970 && !hasReceipt($0.version) }
             let sent = RemoteNotificationSnapshot(revision: snapshot.revision, events: outgoing.map(\.publicPayload))
-            guard try await transport.replace(sent), registered, remoteEnabled, generation == expectedGeneration, !Task.isCancelled else { return }
+            let accepted = try await transport.replace(sent)
+            guard registered, remoteEnabled, generation == expectedGeneration, !Task.isCancelled else { return }
+            guard accepted else { scheduleRetry(); return }
             for sentEvent in sent.events {
                 guard let event = snapshot.events.first(where: { $0.version == sentEvent.version }),
                       !hasReceipt(event.version), !deferred.contains(event.version),
@@ -510,7 +526,8 @@ final class NotificationDeliveryRuntime: ObservableObject {
             }
             persist()
         } catch {
-            // Offline/auth/readiness errors keep the local fallback. The minute retry is app-lifetime only.
+            // Keep the local fallback, and retry only this outstanding failed operation.
+            if generation == expectedGeneration, !Task.isCancelled { scheduleRetry() }
         }
     }
     private func reconcileDeliveredNotifications() async {

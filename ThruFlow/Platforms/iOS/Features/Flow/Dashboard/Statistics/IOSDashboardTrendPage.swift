@@ -2,29 +2,11 @@
 import SwiftUI
 
 struct IOSDashboardTrendPage: View {
-    let snapshot: FlowDashboardSnapshot
-    let records: IOSFlowRecentRecords
-    let todos: [Todo]
-    let calendar: Calendar
-    let dayBoundary: AppDayBoundary
-
-    private var statisticsBuilder: DashboardStatisticsBuilder {
-        DashboardStatisticsBuilder(calendar: calendar, dayBoundary: dayBoundary)
-    }
+    let trend: IOSFlowDashboardCards.Trend
 
     var body: some View {
-        let days = statisticsBuilder.days(
-            count: 7,
-            endingOn: snapshot.date,
-            sessions: records.sessions,
-            breaks: records.breaks
-        )
-        let comparison = statisticsBuilder.comparison(
-            on: snapshot.date,
-            sessions: records.sessions,
-            breaks: records.breaks,
-            todos: todos
-        )
+        let days = trend.days
+        let comparison = trend.comparison
 
         VStack(alignment: .leading, spacing: 12) {
             Text(String(localized: "7日"))

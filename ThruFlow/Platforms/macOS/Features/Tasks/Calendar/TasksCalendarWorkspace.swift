@@ -69,21 +69,16 @@ struct TasksCalendarWorkspace<Content: View>: View {
     @ViewBuilder
     private var taskPeriodPicker: some View {
         switch calendarRange {
-        case .oneDay:
-            HistoryMiniCalendar(
-                selectedDate: $selectedDate,
-                indicatorSource: .tasks(taskFilter),
-                taskSnapshot: snapshot,
-                onDropPayload: onDropPayload
-            )
-        case .sevenDays:
-            HistoryMiniCalendar(
-                selectedDate: $selectedDate,
-                selectionMode: .week,
-                indicatorSource: .tasks(taskFilter),
-                taskSnapshot: snapshot,
-                onDropPayload: onDropPayload
-            )
+        case .oneDay, .sevenDays:
+            if let snapshot {
+                HistoryMiniCalendar(
+                    selectedDate: $selectedDate,
+                    selectionMode: calendarRange == .sevenDays ? .week : .day,
+                    indicatorSource: .tasks(taskFilter),
+                    taskSnapshot: snapshot,
+                    onDropPayload: onDropPayload
+                )
+            }
         case .month:
             HistoryYearMonthPicker(selectedDate: $selectedDate)
         }

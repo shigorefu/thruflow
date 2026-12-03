@@ -32,8 +32,9 @@ struct MessengerTodoComposer: View {
     @Binding var hashtags: [String]
 
     let areas: [Area]
+    let defaultSuggestionAreaID: UUID?
     let validationMessage: String?
-    var suggestionTodos: [Todo]?
+    var suggestionHistory: MacTaskSuggestionHistory?
     var allowsSubmission = true
     var allowsDateSelection = true
     var showsOuterBackground = true
@@ -61,54 +62,59 @@ struct MessengerTodoComposer: View {
     }
 
     var body: some View {
+        let suggestions = activeAutocompleteSuggestions
+        let suggestionIDs = suggestions.map(\.id)
+        let showsLegend = allowsQuickInputLegend && showsQuickInputLegend && isFocused && hasComposerContent
         composerSurface
-        .background {
-            if suggestionTodos == nil && isFocused {
-                MacComposerSuggestionSource(todos: $focusedSuggestionTodos)
-            }
-        }
-        .animation(.snappy(duration: 0.22), value: hasComposerContent)
-        .animation(.snappy(duration: 0.18), value: activeAutocompleteSuggestions.map(\.id))
-        .padding(.horizontal, showsOuterBackground ? 12 : 0)
-        .padding(.vertical, showsOuterBackground ? 8 : 0)
-        .background {
-            if showsOuterBackground {
-                Rectangle().fill(.bar)
-            }
-        }
-        .background {
-            TaskComposerSuggestionPanel(isPresented: !activeAutocompleteSuggestions.isEmpty ||
-                (allowsQuickInputLegend && showsQuickInputLegend && isFocused && hasComposerContent), showsBelow: suggestionsBelow) {
-                if !activeAutocompleteSuggestions.isEmpty {
-                    autocompleteSuggestions(activeAutocompleteSuggestions)
-                } else {
-                    quickInputLegend.frame(width: 360)
+            .background {
+                if suggestionHistory == nil && isFocused {
+                    MacComposerSuggestionSource(todos: $focusedSuggestionTodos)
                 }
             }
-        }
-        .taskTimingDefaults(timeMinutes: $timeMinutes, reminderEnabled: $reminderEnabled)
-        .onChange(of: volume) { _, newValue in
-            updateExistingInlineToken(
-                .measurement(newValue.measurement, newValue.plannedAmount)
-            )
-        }
-        .onChange(of: selectedAreaID) { _, newValue in
-            if selectedProject?.area?.id != newValue { selectedProject = nil }
-            updateExistingInlineToken(newValue.map(TaskComposerInlineToken.area), id: "area")
-        }
-        .onChange(of: priority) { _, newValue in
-            updateExistingInlineToken(.priority(newValue, isRoomIfPossible))
-        }
-        .onChange(of: isRoomIfPossible) { _, newValue in
-            updateExistingInlineToken(.priority(priority, newValue))
-        }
-        .onChange(of: dateOption) { _, newValue in
-            updateExistingInlineToken(.date(newValue))
-            clearTimingIfUndated()
-        }
-        .onChange(of: activeAutocompleteSuggestions.map(\.id)) { _, _ in
-            selectedAutocompleteSuggestionID = nil
-        }
+            .animation(.snappy(duration: 0.22), value: hasComposerContent)
+            .animation(.snappy(duration: 0.18), value: suggestionIDs)
+            .padding(.horizontal, showsOuterBackground ? 12 : 0)
+            .padding(.vertical, showsOuterBackground ? 8 : 0)
+            .background {
+                if showsOuterBackground {
+                    Rectangle().fill(.bar)
+                }
+            }
+            .background {
+                if !suggestions.isEmpty || showsLegend {
+                    TaskComposerSuggestionPanel(isPresented: true, showsBelow: suggestionsBelow) {
+                        if suggestions.isEmpty {
+                            MacQuickInputLegend { showsQuickInputLegend = false }
+                                .frame(width: 360)
+                        } else {
+                            autocompleteSuggestions(suggestions)
+                        }
+                    }
+                }
+            }
+            .taskTimingDefaults(timeMinutes: $timeMinutes, reminderEnabled: $reminderEnabled)
+            .onChange(of: volume) { _, newValue in
+                updateExistingInlineToken(
+                    .measurement(newValue.measurement, newValue.plannedAmount)
+                )
+            }
+            .onChange(of: selectedAreaID) { _, newValue in
+                if selectedProject?.area?.id != newValue { selectedProject = nil }
+                updateExistingInlineToken(newValue.map(TaskComposerInlineToken.area), id: "area")
+            }
+            .onChange(of: priority) { _, newValue in
+                updateExistingInlineToken(.priority(newValue, isRoomIfPossible))
+            }
+            .onChange(of: isRoomIfPossible) { _, newValue in
+                updateExistingInlineToken(.priority(priority, newValue))
+            }
+            .onChange(of: dateOption) { _, newValue in
+                updateExistingInlineToken(.date(newValue))
+                clearTimingIfUndated()
+            }
+            .onChange(of: suggestionIDs) { _, _ in
+                selectedAutocompleteSuggestionID = nil
+            }
     }
 
     private var composerSurface: some View {
@@ -334,7 +340,7 @@ struct MessengerTodoComposer: View {
     }
 
     private var availableSuggestionTodos: [Todo] {
-        suggestionTodos?.sorted { $0.updatedAt > $1.updatedAt } ?? focusedSuggestionTodos
+        suggestionHistory?.recentTodos ?? focusedSuggestionTodos
     }
 
     private var activeAutocompleteSuggestions: [TaskComposerAutocompleteSuggestion] {
@@ -343,7 +349,10 @@ struct MessengerTodoComposer: View {
             return autocompleteSuggestionItems(for: autocompleteToken)
         }
         return TaskTitleSuggestionBuilder()
-            .suggestions(query: title, todos: availableSuggestionTodos)
+            .suggestions(
+                query: title, todos: availableSuggestionTodos,
+                areaID: selectedAreaID ?? defaultSuggestionAreaID
+            )
             .map { suggestion in
                 TaskComposerAutocompleteSuggestion(
                     id: "title:\(suggestion.id)",
@@ -368,63 +377,6 @@ struct MessengerTodoComposer: View {
         .accessibilityIdentifier("task.composer.submit")
         .disabled(!canSubmit)
         .opacity(canSubmit ? 1 : 0.45)
-    }
-
-    private var quickInputLegend: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack {
-                Label(String(localized: "ショートカットを使えます"), systemImage: "command")
-                    .font(.caption.weight(.semibold))
-                Spacer(minLength: 0)
-                Button {
-                    showsQuickInputLegend = false
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.caption.weight(.semibold))
-                }
-                .buttonStyle(.plain)
-                .help(String(localized: "クイック入力のヒントを非表示"))
-            }
-
-            Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 6) {
-                GridRow {
-                    legendItem(shortcut: "[ ]", label: String(localized: "チェック"))
-                    legendItem(shortcut: "@", label: String(localized: "分野"))
-                    legendItem(shortcut: "!", label: String(localized: "優先度"))
-                }
-
-                GridRow {
-                    legendItem(shortcut: "[1b]", label: String(localized: "1ブロック"))
-                    legendItem(shortcut: "/", label: String(localized: "日付"))
-                    legendItem(shortcut: "#", label: String(localized: "タグ"))
-                }
-
-                GridRow {
-                    legendItem(shortcut: "[25m]", label: String(localized: "25分"))
-                    legendItem(shortcut: "9:00", label: String(localized: "時刻"))
-                }
-            }
-        }
-        .foregroundStyle(.secondary)
-        .padding(10)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
-        .overlay {
-            RoundedRectangle(cornerRadius: 9)
-                .strokeBorder(Color.primary.opacity(0.1))
-        }
-    }
-
-    @ViewBuilder
-    private func legendItem(shortcut: String, label: String) -> some View {
-        HStack(spacing: 7) {
-            Text(verbatim: shortcut)
-                .font(.caption.monospaced().weight(.semibold))
-                .foregroundStyle(.primary)
-                .frame(minWidth: 30, alignment: .leading)
-            Text(label)
-                .font(.caption)
-                .lineLimit(1)
-        }
     }
 
     @ViewBuilder

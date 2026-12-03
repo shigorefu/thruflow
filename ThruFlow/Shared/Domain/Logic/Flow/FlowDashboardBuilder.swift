@@ -214,8 +214,7 @@ struct FlowTimelineRange: Equatable {
     }
 }
 
-@MainActor
-struct FlowDashboardTodoSorter {
+nonisolated struct FlowDashboardTodoSorter {
     func sorted(_ todos: [Todo]) -> [Todo] {
         todos.sorted { lhs, rhs in
             if lhs.isCompleted != rhs.isCompleted {

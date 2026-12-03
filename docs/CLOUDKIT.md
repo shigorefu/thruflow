@@ -187,11 +187,9 @@ provisioning profiles for the app and each embedded extension. These signing
 assets stay outside the repository and must be checked in Xcode and App Store
 Connect as part of every release gate.
 
-Toggl Track export adds the optional String `FlowSession.recordingDeviceID`.
-Before releasing it, deploy that additive field through the normal Development
-and Production schema gates. Legacy nil values are retained; do not backfill
-ownership. Tokens and the export outbox are device-local. Two-device verification
-must confirm that only the Flow's originating device exports its completed record.
+The former Toggl integration added the optional String `FlowSession.recordingDeviceID`.
+Version 1.5.1 retains the deployed field for compatibility with existing devices.
+New sessions use the nil default. Removing the exporter changes application code only.
 
 ### 1.3.1 Habit occurrence field
 
@@ -482,3 +480,16 @@ processed builds, including Watch inside the iOS package. The maintainer reports
 that application checks are complete; no new independent physical-device sync
 or notification check is claimed for the rebuilt binary. Documentation-only
 follow-ups do not change this candidate source or justify another upload.
+
+
+## 1.5.1 modernization inspection attempt — 2026-11-28
+
+A read-only schema export for the existing Production container was attempted
+while validating the 1.5.1 modernization. `cktool` could not read its authentication
+token from Keychain (error `-50`), so no live schema was retrieved or compared.
+The web CloudKit Console redirected to Apple login and did not expose the schema.
+No persisted model/schema changes, store resets or CloudKit record mutations are
+part of the modernization. Earlier schema evidence remains historical. The live
+Production gate and actual Mac/iPhone exchange are unverified for this candidate;
+retry with available authenticated access before distribution. See
+[Release](RELEASE.md#151-modernization-validation--2026-11-28).

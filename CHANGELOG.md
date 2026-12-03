@@ -5,16 +5,32 @@ Release dates below record GitHub publication in Asia/Tokyo (JST).
 
 ## [Unreleased 1.5.1]
 
-Candidate version **1.5.1**, build **17**. This is a local build candidate;
-publication, upload and App Review submission are not claimed.
+Candidate version **1.5.1**, build **17**, on the development branch.
+App Store publication is tracked separately in [Release](docs/RELEASE.md).
 
+- Limit Task title suggestions to the selected Area across Mac, iPhone, iPad and Watch.
+- Flow on Mac, iPhone and iPad uses the custom optimized Metal shader for moving
+  ribbons, colour and glow.
 - Suspend hidden and minimized Flow presentation work while preserving timer
   elapsed time, editor drafts and immediate restore/pause/resume catch-up.
 - Resolve selected Task context outside timer ticks and calculate dashboard
   projections in the background from reusable immutable inputs.
-- Run connector delivery only after explicit relevant actions, with background
-  provider processing, coalesced requests and lazy durable Toggl file access.
-  Preserve newer checkbox commands and uncertain-export retry safeguards.
+- Apple Reminders and Todoist deliver pending checkbox changes after relevant actions.
+- Removed Toggl Track from Mac, iPhone and iPad, including automatic focus export.
+- The Tasks screen reuses its calendar and Statistics reopens previously loaded cards on Mac and iOS.
+  A relevant save, remote change or new logical day refreshes the affected presentation.
+- Mac, iPhone and iPad Flow share shader-driven ribbon motion on Play and adopt earned
+  Area colours after the first credited minute. Watch keeps its existing presentation.
+- Retain iOS screen selections and drafts across adaptive navigation; suspend
+  covered/offscreen presentation while the timer continues.
+- Reuse prepared History summaries and Area/Task breakdowns, ordered Area groups,
+  section-owned Settings and per-provider connector rows without changing history
+  or import behavior. Live rest displays catch up when revisited.
+- Aligned Connectors and Settings with the other iPad sidebar items. Loaded
+  Statistics charts stay visible beneath both sheets.
+- Load Statistics cards when requested and reuse report inputs; replace recurring
+  housekeeping with relevant data events and semantic deadlines. Resource gains
+  and signed-device behavior require the separate validation record.
 - Match the Mac Flow Task/Area picker to the 320-point Task editing popup width.
 - Use the normal Mac Xcode Run scheme with Release configuration and Production
   CloudKit. Explicit Debug builds retain Development CloudKit; persisted schema
@@ -37,7 +53,7 @@ Proposed localized App Store notes are in [the release draft](docs/releases/1.5.
 - Prefer server notification delivery on Mac and iOS with an on-device safety
   notification. A per-device switch restores local scheduling without changing
   iCloud or connectors. Actual signed-device delivery remains unverified; see
-  [release preparation](docs/RELEASE.md#preparing-150-build-16--2026-11-24).
+  [release preparation](docs/RELEASE.md#local-validation).
 
 ## [1.4.1] - 2026-11-12
 

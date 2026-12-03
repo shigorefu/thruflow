@@ -2,6 +2,188 @@
 
 This document is the operational checklist for ThruFlow releases. Product scope remains in [`ROADMAP.md`](ROADMAP.md), and CloudKit details remain in [`CLOUDKIT.md`](CLOUDKIT.md).
 
+## 1.5.1 Mac, iPhone and iPad feature architecture — 2026-12-01
+
+The seven feature entry points, their data owners and update rules are described
+in the [screen ownership table](ARCHITECTURE.md#screen-data-and-card-ownership).
+The Mac and mobile reviews covered shared timer commands, History period and
+live-rest projections, the retained ribbon renderer, Settings preferences and
+provider rows. The phone keeps its tab bar and native sheets. The tablet keeps
+its adaptable sidebar and multi-column layouts. Watch keeps its Canvas stream.
+
+The signed Mac Release passed Build and Analyze with zero errors and zero
+compiler or analyzer warnings. Its executable SHA-256 was
+`571386887a9e977d8034442166392a81b0d12636340b37240c4a913580244498`. Strict
+deep signature verification passed and the signed CloudKit environment was
+Production. The persistence schema and version 1.5.1 (17) are unchanged.
+
+The full Mac Demo suite passed all 734 tests, with zero failures and zero
+skips. Xcode recorded two runner warnings during this action: a debugger ended
+with signal 9 during app relaunch and Xcode could not collect coverage profiles
+from the app container. The project tooling passed 33 tests and the notification
+server passed 40. Architecture checks, the platform review map and the
+five-language catalog also passed.
+
+The same signed Mac executable then opened the local Production store.
+Flow, Tasks, History, Areas, Statistics, Settings and Connectors displayed their
+contents. The weekly charts remained available after closing Settings. Both
+provider detail screens opened. No test record was added during this pass.
+
+The generic iOS Release build and Analyze action also recorded zero errors
+and zero compiler or analyzer warnings. The iPhone executable SHA-256 was
+`9f5c181fd9d83c4e41de4da7d09102fc51b4bd89a3037942f36dec53f1683f72`. The
+unsigned iOS product contains the Watch app and both iOS extensions.
+
+On the iPhone 17 simulator, all five tabs and both sheets opened from their
+normal entry points. An unsaved `Qa1` task, the December Statistics period
+and the empty Archives selection survived round trips. The newly started rest
+showed 00:00, then 02:12 after visiting other tabs. Opening its editor showed
+08:00–08:02. Settings closed with its native Done button. Reminders and Todoist
+each opened the correct provider-specific connection screen. Two pre-minute
+frames and the first earned Area colour are documented alongside the
+[optimized simulator comparison](PERFORMANCE.md#iphone-flow-and-tab-switching--2026-12-01).
+
+On the 11-inch iPad Pro (M5) simulator in landscape, Flow used two columns,
+History showed six focus records across a seven-day timeline, and Areas showed
+three columns including an empty group. The selected Tasks date survived a
+round trip through Statistics. The populated weekly report showed 2 h 54 min.
+Its charts stayed visible underneath the Settings and Connectors sheets and
+the selected sidebar destination survived both dismissals. Both provider detail
+screens opened. The Settings reset confirmation was cancelled in Demo.
+
+Matching 2× iPad screenshots show that the Connectors and Settings glyphs moved
+36 pixels (18 pt) left. Their centers now match the Statistics glyph within
+half a pixel. The action rows are spaced 44 pt apart. The iPhone and iPad ran
+iOS/iPadOS 27.2. The iOS 17 navigation fallback received source and compilation
+checks only.
+
+## 1.5.1 navigation, Flow and connector validation — 2026-12-01
+
+Version 1.5.1 (17) was exercised in Mac Demo and then on a signed Mac Release
+with the local Production store. The sidebar checks cover Flow, Tasks, History,
+Areas, Statistics, Settings and Connectors. A Tasks draft and the Statistics
+period survived a trip to another screen. The saved three-minute focus session
+was still present. Release process measurements and the first-minute Flow color
+check are recorded in [Performance](PERFORMANCE.md#mac-sidebar-switching--2026-12-01).
+
+Both Xcode Release builds and both Analyze actions completed with zero errors
+and zero compiler or analyzer warnings. The macOS executable passed strict deep signature verification
+and carries the Production CloudKit entitlement. Its SHA-256 is
+`140fb1b0618c1a89d596d1d75c6cfd34d86a5b902e6426d9ee30d7ed9a451914`. The
+unsigned generic iOS build includes the Watch app and its extensions.
+
+The full Mac Demo test action passed 725 tests with zero failures or skips.
+Xcode recorded two test-runner warnings. A debugger session ended with signal
+9 during app relaunch and Xcode could not collect coverage profiles from the
+private app container. The architecture checks and platform review map passed,
+along with 33 project tooling tests and 40 notification-server tests.
+
+| Mobile Demo destination | Checks performed in Xcode 27.2 |
+| --- | --- |
+| iPhone 17 simulator, portrait | Opened all five tabs and Settings. Entered a draft with the keyboard and returned to it on the selected day after visiting Statistics. Checked the monthly report. On the final build, the Connectors sheet showed exactly Apple Reminders and Todoist, and each detail screen displayed its connection button. |
+| 11-inch iPad Pro (M5) simulator, landscape | Checked the sidebar, two-column Flow and wide Statistics cards. The selected Tasks date survived a round trip. Opened the Connectors sheet and checked its two provider choices. |
+
+Mac, iPhone and iPad expose Apple Reminders and Todoist. New focus sessions have
+no export to Toggl. Legacy time entries and the optional recording-device field
+are preserved. The final Mac and iOS application binaries, five localization
+tables per platform and compiled asset catalogs were checked for the retired
+connector. Both catalogs contain only Reminders and Todoist provider artwork.
+The verification also covered navigation and injected connector tests.
+The macOS and iOS reviews agreed on card ownership, calendar invalidation and
+shared widget publication. The Mac retains its keyboard suggestion panel,
+the phone its tabs, and the iPad its sidebar. All five supported languages
+were checked for affected connector copy. The final catalog contained 721 keys
+with all supported translations and no stale entries.
+
+Live provider authorization, physical-device sync, placement of a signed
+widget on a user's device and App Store distribution were outside this check.
+
+## 1.5.1 modernization validation — 2026-11-28
+
+This work remains on the maintainer-selected `1.5.1` branch and retains version
+1.5.1 (17). The starting source is `26539954b69a648494926c6721d1fac62c38a330`;
+integration `41223a9` incorporates the existing 1.5.1 candidate `a24fb94` before
+further scoped scheduling/card work. The earlier candidate evidence below is
+historical; it does not verify the final modernization diff.
+
+The selected Mac renderer/ring implementation is source `f2ea63c`. Its signed
+Release executable SHA-256 is
+`737cd2318f0fd732228f7a659ff56c0773a278f373bb7c6bb596f0ba893b5538`,
+with Production CloudKit. The final native suite passed 699 tests, 0 failures,
+0 skipped; 33 portable checks passed. Actual foreground Flow with a stopped timer
+measured 0.026037% process CPU over 38.9983 seconds; hidden Flow measured
+0.011189% over 16.0180 seconds. Mode selection and continued countdown were
+checked on an exact-source disposable fixture, without starting a real user
+timer; frame-by-frame easing was not verified. After real-app relaunch, timer
+context initially defaulted and the original Habit/Task was manually reselected.
+The exact-source fixture measured moving idle at 0.13895% over 22.0000 seconds
+and active Standard at 2.88164% over only 4.0002 eligible seconds. The active
+observation is exploratory; focus loss excluded the rest, and hidden running-timer
+capture yielded no eligible intervals or mean. Retained transform changes were
+observed; actual compositor FPS, GPU energy and sustained active/hidden-running
+cost remain unverified. A longer repeat was unavailable after automatic Mac lock.
+
+The native Mac app launched. Team/Production entitlement, 1,859 code-page hashes,
+metadata seals and CMS signature were verified; the sandbox could not verify the
+full trust chain (`CSSMERR_TP_NOT_TRUSTED`). No notarization is claimed. iPhone
+renderer work is deferred. See
+[Performance](PERFORMANCE.md#selected-mac-renderer--2026-11-28).
+
+The following earlier modernization evidence applies to its named sources and
+binaries, preceding the selected Mac renderer/ring implementation.
+
+The modernization replaces recurring application housekeeping with relevant
+persistence events and semantic deadlines, defers unrequested Statistics cards,
+and adds reproducible sampling and feature-development guidance. The owner map,
+lifecycle and retained work are recorded in [Architecture](ARCHITECTURE.md) and
+[Performance](PERFORMANCE.md). Verification results must identify the exact source
+and executable; the initial design acceptance is not release acceptance.
+
+Earlier confirmed modernization checks: the actual native macOS Xcode host completed
+687 tests with 0 failures and 0 skipped. Code coverage is unavailable because
+profile extraction/merge was denied; earlier cancelled runs are not counted as
+passes. The portable script suite passed 33 tests after the Mach-tick sampler correction and the notification backend
+suite passed 40 tests using the explicit in-memory HTTP transport adapter.
+Default socket tests could not bind localhost in the sandbox (`EPERM`), so live
+HTTP socket behavior is unverified. The signed macOS Release build and signature
+were checked;
+its actual CloudKit environment is Production and its APNs entitlement is
+**development**. The generic iOS Release build passed, including the embedded
+Watch app. Native macOS inspection checked existing local History and weekly
+aggregates, preserving the user's store. These checks establish neither live
+Production push delivery nor physical-device synchronization.
+
+The native 687-test run and iOS Release build used source `c4ba332`. The signed
+macOS executable was built from `c075eb8`; `c4ba332` adds only a test change, so
+app sources match. Its SHA-256 is
+`2fd0512df899699615c3e1b62e3649fd58008acef388b55b8ba396bf0cd62151`.
+
+The earlier native result bundle is
+`/tmp/thruflow-151-native-tests-final.xcresult`; raw local artifacts are retained
+by the verification operator. [Performance](PERFORMANCE.md) separates current
+measurements from the older running Production process and supplemental headless probes.
+
+The native Production comparison used locally built bundles launched from
+temporary QA directories on the existing local store. It measured foreground
+idle Flow at 30.266% before / 33.3503% candidate, visible weekly Statistics at
+0.132% / 0.02329%, and hidden Flow at 0.000% (Activity Monitor resolution) /
+0.11314%. These are one run per scenario with different counter precision and
+durations; no statistically supported improvement or regression is claimed.
+That earlier shader candidate exceeds the provisional 5% target. Static/hidden observations
+are below their nominal guides; active-timer, 60 FPS, GPU/energy and physical-device
+budgets are not established. Exact hashes, durations, CPU units, state qualification
+and local evidence paths are recorded in
+[Performance](PERFORMANCE.md#earlier-native-production-comparison--2026-11-28).
+
+The current machine was independently identified as Apple M4 with 16 GB memory,
+running macOS 27.2.1. A read-only Production CloudKit schema export was attempted
+but failed to read the authentication token from Keychain (`-50`). The web
+CloudKit Console also redirected to Apple login, so it provided no schema
+inspection. No schema
+change is requested and no records/stores were reset. Live Production readiness
+and real cross-device exchange therefore remain unverified for this work. No
+publication, merge, upload or deployment is recorded for this work.
+
 ## Local 1.5.1 (17) candidate — 2026-11-28
 
 The maintainer requested version `1.5.1`, build `17`, and a local commit of the
@@ -18,7 +200,7 @@ Development CloudKit. No persisted schema or data-reset operation is introduced.
 See the current [Changelog](../CHANGELOG.md) and
 [technical validation](TECHNICAL_PLAN.md).
 
-The unchanged implementation baseline passed 634 macOS unit tests in 63 suites
+The November 28 implementation baseline passed 634 macOS unit tests in 63 suites
 before the metadata bump. The final signed universal macOS Release build passed,
 including strict deep code-signature verification. The main app, Live Activity/
 widget extension and notification extension all report `1.5.1` / `17`; the main
@@ -27,10 +209,10 @@ build also passed;
 the main app, embedded Watch app and both extensions all report `1.5.1` / `17`.
 Both client source reviews and the five-locale localization review agreed.
 
-The normal Production app's open-Flow idle measurement was approximately 24.0%
+The November 28 Production baseline's open-Flow idle measurement was approximately 24.0%
 of one CPU core before and 24.6% after, each over 15 seconds. These observations
-do not establish a material CPU improvement. Native Mac local Connectors/Toggl
-screens were checked without importing or sending real provider data; native iOS
+do not establish a material CPU improvement. The then-current Mac connector screens, including the former Toggl integration,
+were checked without importing or sending real provider data; native iOS
 connector behavior remains unverified for this candidate. No upload, live-provider
 delivery or cross-device exchange is established. The live Production CloudKit
 schema was not reinspected for this local candidate; prior dated schema evidence
