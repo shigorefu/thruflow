@@ -56,7 +56,14 @@ struct ThruFlowApp: App {
             notifications: usesLiveServices ? nil : ScreenshotFlowNotificationService(),
             liveActivities: liveActivities
         ))
-        _settings = StateObject(wrappedValue: AppSettings(defaults: defaults))
+        let settings = AppSettings(defaults: defaults)
+        _settings = StateObject(wrappedValue: settings)
+        if !ScreenshotMode.isEnabled(), !AppModelContainerFactory.usesDemoData,
+           ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
+           !ProcessInfo.processInfo.arguments.contains("--uitesting") {
+            DotsWidgetSnapshotCoordinator.shared.start(container: sharedModelContainer,
+                calendar: settings.effectiveCalendar, dayBoundary: settings.dayBoundary)
+        }
         _onboarding = StateObject(wrappedValue: OnboardingStore(defaults: defaults, arguments: arguments))
         _connectors = StateObject(wrappedValue: ConnectorStore(
             defaults: defaults, credentials: isDemo ? InMemoryConnectorCredentials() : nil

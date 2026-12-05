@@ -13,10 +13,8 @@ struct ProductWidgetSnapshotSyncView: View {
     @State private var revisions = ProductWidgetSnapshotRevisions()
     @State private var clock = Date.now
     @State private var tasksRunner = ProductWidgetSnapshotRequestRunner()
-    @State private var dotsRunner = ProductWidgetSnapshotRequestRunner()
 
     private var tasksRequest: ProductWidgetSnapshotRequest { request(revision: revisions.tasks) }
-    private var dotsRequest: ProductWidgetSnapshotRequest { request(revision: revisions.dots) }
 
     private func request(revision: Int) -> ProductWidgetSnapshotRequest {
         ProductWidgetSnapshotRequest(calendar: calendar, dayBoundary: dayBoundary,
@@ -42,20 +40,12 @@ struct ProductWidgetSnapshotSyncView: View {
                     WidgetCenter.shared.reloadTimelines(ofKind: ProductWidgetSnapshotStore.tasksWidgetKind)
                 }
             }
-            .task(id: dotsRequest) {
+            .onAppear {
                 guard !ScreenshotMode.isEnabled(), !AppModelContainerFactory.usesDemoData else { return }
-                let request = dotsRequest
-                let container = modelContext.container
-                await dotsRunner.run {
-                    try await ProductWidgetProjectionActor.dots(container: container, now: .now,
-                        calendar: request.calendar, dayBoundary: request.dayBoundary)
-                } publish: { snapshot in
-                    guard request == dotsRequest, !Task.isCancelled else { return }
-                    var snapshot = snapshot
-                    snapshot.generatedAt = .now
-                    ProductWidgetSnapshotStore().saveDots(snapshot)
-                    WidgetCenter.shared.reloadTimelines(ofKind: ProductWidgetSnapshotStore.dotsWidgetKind)
-                }
+                DotsWidgetSnapshotCoordinator.shared.advanceDay()
+            }
+            .onChange(of: clock) { _, now in
+                DotsWidgetSnapshotCoordinator.shared.advanceDay(now: now)
             }
             .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)
                 .merge(with: NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange))
@@ -66,12 +56,12 @@ struct ProductWidgetSnapshotSyncView: View {
                 .merge(with: NotificationCenter.default.publisher(for: .NSSystemClockDidChange))
                 .merge(with: NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange))) { _ in
                     clock = .now
-                    revisions.refreshAll()
+                    revisions.refreshTasks()
                 }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
                     clock = .now
-                    revisions.refreshAll()
+                    revisions.refreshTasks()
                 }
             }
             .task(id: ProductWidgetDaySchedule(active: scenePhase == .active, calendar: calendar,

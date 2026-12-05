@@ -51,6 +51,9 @@ struct FlowStreamSurface: View, Equatable {
     @State private var animationClock = FlowAnimationClock()
     @State private var impulseStartedAt: Date?
     @State private var reactionState = FlowStreamReactionState()
+#if os(macOS)
+    @State private var metalRenderingFailed = false
+#endif
 
     init(
         blocks: Double,
@@ -113,6 +116,65 @@ struct FlowStreamSurface: View, Equatable {
 #else
         let isPaused = animationIsPaused
         // Resolve layout size outside the per-frame subtree.
+        Group {
+#if os(macOS)
+            if !metalRenderingFailed, let resources = MacFlowMetalResources.shared {
+                MacFlowMetalStream(
+                    resources: resources, state: state, appearance: appearance,
+                    colors: colors, previousColors: previousColors, background: background,
+                    isActive: isActive, mode: mode, breakStyle: breakStyle,
+                    paused: isPaused, renderingEnabled: isRenderingEnabled,
+                    lowPower: lowPower, dark: colorScheme == .dark,
+                    reduceMotion: reduceMotion, paletteTransition: paletteTransition,
+                    reactionState: reactionState, impulseStartedAt: impulseStartedAt,
+                    clock: animationClock,
+                    label: String(localized: "今日のFlow", locale: locale),
+                    value: Self.accessibilityValue(progress: state.progress, flowCount: flowCount,
+                                                   breakStyle: breakStyle, locale: locale),
+                    onFailure: { metalRenderingFailed = true }
+                )
+            } else {
+                swiftUIStream(state: state, colors: colors, previousColors: previousColors,
+                              appearance: appearance, background: background, isPaused: isPaused)
+            }
+#else
+            swiftUIStream(state: state, colors: colors, previousColors: previousColors,
+                          appearance: appearance, background: background, isPaused: isPaused)
+#endif
+        }
+        .task(id: paletteRequest) { await updatePalette() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
+        .onChange(of: completedHalfBlocks) { oldValue, newValue in
+            guard newValue > oldValue else { return }
+            impulseStartedAt = .now
+        }
+        .onAppear {
+            animationClock.suspend()
+            synchronizeBreakInteraction()
+        }
+        .onChange(of: animationIsPaused) { _, _ in
+            animationClock.suspend()
+        }
+        .onDisappear {
+            animationClock.suspend()
+        }
+        .onChange(of: breakInteraction?.sequence) { _, _ in
+            synchronizeBreakInteraction()
+        }
+        .onChange(of: breakStyle) { _, newValue in
+            guard newValue == .none else { return }
+            reactionState.clearConfirmedBreak()
+        }
+#endif
+    }
+
+#if !os(watchOS)
+    private func swiftUIStream(
+        state: FlowVisualState, colors: [Color], previousColors: [Color],
+        appearance: DailyFlowAppearance, background: Color, isPaused: Bool
+    ) -> some View {
         GeometryReader { proxy in
             TimelineView(.animation(
                 minimumInterval: FlowRenderCadence.frameInterval(isActive: isActive, lowPower: lowPower),
@@ -166,38 +228,13 @@ struct FlowStreamSurface: View, Equatable {
                     .compositingGroup()
             }
         }
-        .task(id: paletteRequest) { await updatePalette() }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(String(localized: "今日のFlow", locale: locale))
         .accessibilityValue(Self.accessibilityValue(progress: state.progress, flowCount: flowCount, breakStyle: breakStyle, locale: locale))
         .accessibilityAddTraits(.isImage)
         .accessibilityIdentifier("flow.stream")
-        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
-            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
-        }
-        .onChange(of: completedHalfBlocks) { oldValue, newValue in
-            guard newValue > oldValue else { return }
-            impulseStartedAt = .now
-        }
-        .onAppear {
-            animationClock.suspend()
-            synchronizeBreakInteraction()
-        }
-        .onChange(of: animationIsPaused) { _, _ in
-            animationClock.suspend()
-        }
-        .onDisappear {
-            animationClock.suspend()
-        }
-        .onChange(of: breakInteraction?.sequence) { _, _ in
-            synchronizeBreakInteraction()
-        }
-        .onChange(of: breakStyle) { _, newValue in
-            guard newValue == .none else { return }
-            reactionState.clearConfirmedBreak()
-        }
-#endif
     }
+#endif
 
 #if os(watchOS)
     private func watchSurface(

@@ -107,6 +107,10 @@ struct WatchFlowDashboardView: View {
     private func prepareToday() {
         let today = dayBoundary.day(containing: .now, calendar: calendar)
         do {
+            if let inbox = try DefaultAreas.bootstrapIfNoActiveArea(modelContext: modelContext),
+               activeFlowStore.timerState == nil, activeFlowStore.selectedAreaID == nil {
+                activeFlowStore.configure(area: inbox, todo: nil)
+            }
             _ = try HabitTodoMaterializer(
                 calendar: calendar,
                 dayBoundary: dayBoundary

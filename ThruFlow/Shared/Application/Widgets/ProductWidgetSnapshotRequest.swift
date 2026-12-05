@@ -11,16 +11,13 @@ struct ProductWidgetSnapshotRequest: Hashable {
 @MainActor
 struct ProductWidgetSnapshotRevisions {
     private(set) var tasks = 0
-    private(set) var dots = 0
 
-    mutating func refreshAll() {
+    mutating func refreshTasks() {
         tasks &+= 1
-        dots &+= 1
     }
 
     mutating func recordChange(_ notification: Notification) {
         if PersistenceChangeScope.affects(notification, entities: ["Todo", "Direction", "Project"]) { tasks &+= 1 }
-        if PersistenceChangeScope.affects(notification, entities: ["FlowSession", "FlowSegment", "Direction"]) { dots &+= 1 }
     }
 }
 

@@ -224,17 +224,17 @@ struct ProductWidgetSnapshotTests {
             Notification(name: ModelContext.didSave, userInfo: [ModelContext.NotificationKey.updatedIdentifiers.rawValue: identifiers])
         }
         revisions.recordChange(saved([todo.persistentModelID]))
-        #expect(revisions.tasks == 1 && revisions.dots == 0)
+        #expect(revisions.tasks == 1)
         revisions.recordChange(saved([project.persistentModelID]))
-        #expect(revisions.tasks == 2 && revisions.dots == 0)
+        #expect(revisions.tasks == 2)
         revisions.recordChange(saved([]))
-        #expect(revisions.tasks == 2 && revisions.dots == 0)
+        #expect(revisions.tasks == 2)
         revisions.recordChange(saved([area.persistentModelID]))
-        #expect(revisions.tasks == 3 && revisions.dots == 1)
+        #expect(revisions.tasks == 3)
         revisions.recordChange(Notification(name: .NSPersistentStoreRemoteChange))
-        #expect(revisions.tasks == 4 && revisions.dots == 2)
+        #expect(revisions.tasks == 4)
         revisions.recordChange(Notification(name: ModelContext.didSave))
-        #expect(revisions.tasks == 5 && revisions.dots == 3)
+        #expect(revisions.tasks == 5)
     }
 
     @Test func supersededAndCancelledLoadsCannotPublishEvenWhenLoadIgnoresCancellation() async {

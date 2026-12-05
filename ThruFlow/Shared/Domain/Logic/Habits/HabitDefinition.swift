@@ -27,7 +27,7 @@ nonisolated struct HabitDefinition {
         return max(0, project.map { $0.habitSettings?.minimumRestDays ?? 0 } ?? (area.minimumRestDays ?? 0))
     }
     var weekdayMask: Int? { project.map { $0.habitSettings?.weekdayMask } ?? area.weekdayMask }
-    @MainActor var isActive: Bool {
+    var isActive: Bool {
         guard !area.isArchived, !DefaultAreas.isTaskInbox(area) else { return false }
         if let project { return !project.isCompleted && project.habitSettings?.isEnabled == true }
         return area.type == .habit && area.hasGoal

@@ -493,3 +493,13 @@ part of the modernization. Earlier schema evidence remains historical. The live
 Production gate and actual Mac/iPhone exchange are unverified for this candidate;
 retry with available authenticated access before distribution. See
 [Release](RELEASE.md#151-modernization-validation--2026-11-28).
+
+## Active timer scheduling verification — 2026-12-04
+
+The change separates processing of ingested timer state from general local
+maintenance. Stored record types, fields and indexes are unchanged. A
+read-only export of the live Production schema for team `BR727PS795` and
+container `iCloud.com.shigorefu.thruflow` could not proceed because
+`cktool` had no management token. The signed Mac run and the separate-context
+regression exercise different parts of the flow; neither verifies the live
+schema or the transport latency between physical devices.

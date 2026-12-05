@@ -4,6 +4,7 @@
 //
 //
 
+import os
 import AppKit
 import Combine
 import SwiftData
@@ -953,6 +954,7 @@ struct FlowMiniPlayerView: View {
     private func handlePrimaryAction() {
         switch activeFlowStore.phase {
         case .idle, .configured, .completed:
+            FlowPerformanceSignposts.signposter.emitEvent("MacFlowStartPressed")
             let area = resolvedStartArea()
             let todo = selectedTodo
 

@@ -4,6 +4,7 @@
 //
 //
 
+import os
 import Foundation
 import Combine
 import CoreData
@@ -23,7 +24,6 @@ struct FlowTaskSwitchRequest: Identifiable {
 @MainActor
 final class ActiveFlowStore: ObservableObject {
     private static let forgottenTimerReminderSeconds = 60 * 60
-    private static let persistenceReconciliationInterval: TimeInterval = 30
 
     @Published var selectedAreaID: UUID?
     @Published var selectedTodoID: UUID?
@@ -60,16 +60,30 @@ final class ActiveFlowStore: ObservableObject {
     private var firingRuntimeDeadline: Date?
     private var synchronizationTask: Task<Void, Never>?
     private var pendingSynchronizationDate: Date?
-    private var pendingPersistenceRepair = false
+    private var maintenanceTask: Task<Void, Never>?
+    private var pendingMaintenanceDate: Date?
+    private let maintenanceDelay: Duration
+    private var didRequestInitialMaintenance = false
+    private var pendingMaintenanceContextRefresh = false
+    private let runMaintenance: @Sendable (ModelContainer, Date) async throws -> Bool
     private var persistenceChangeObservers: Set<AnyCancellable> = []
     private var runtimeClockObservers: Set<AnyCancellable> = []
     private var lastAppliedRuntimeVersion: FlowRuntimeVersion?
     private var lastPublishedLiveActivityWasOvertime: Bool?
-    private var lastPersistenceReconciliationAt: Date?
     private var nextFlowBreakInteractionSequence: UInt64 = 0
     private let saveModeChange: @MainActor (ModelContext) throws -> Void
     private var pendingModeChange: PendingModeChange?
     private var modeCommitTask: Task<Void, Never>?
+    private var modeOnlyDashboardRevision: (sessionID: UUID, saved: FlowRuntimeVersion, baseline: Date)?
+
+    /// A plan-only commit does not alter the dashboard's recorded day input.
+    func dashboardDataUpdatedAt(for session: FlowSession) -> Date {
+        if let revision = modeOnlyDashboardRevision,
+           session.id == revision.sessionID, session.runtimeVersion == revision.saved {
+            return revision.baseline
+        }
+        return session.updatedAt
+    }
 
     private struct PendingModeChange {
         let originalMode: FlowMode
@@ -85,13 +99,19 @@ final class ActiveFlowStore: ObservableObject {
         notifications: FlowNotificationService? = nil,
         liveActivities: (any LiveActivityService)? = nil,
         persistenceNotificationCenter: NotificationCenter = .default,
-        saveModeChange: @escaping @MainActor (ModelContext) throws -> Void = { try $0.save() }
+        saveModeChange: @escaping @MainActor (ModelContext) throws -> Void = { try $0.save() },
+        maintenanceDelay: Duration = .seconds(60),
+        runMaintenance: @escaping @Sendable (ModelContainer, Date) async throws -> Bool = { container, now in
+            try await FlowPersistenceMaintenanceActor.run(container: container, now: now)
+        }
     ) {
         self.defaults = defaults
         self.notifications = notifications ?? LocalFlowNotificationService(center: RoutedFlowUserNotificationCenter())
         self.liveActivities = liveActivities ?? NoopLiveActivityService()
         self.persistenceNotificationCenter = persistenceNotificationCenter
         self.saveModeChange = saveModeChange
+        self.runMaintenance = runMaintenance
+        self.maintenanceDelay = maintenanceDelay
         selectedAreaID = defaults.uuid(forKey: "flow.selectedDirectionID")
         selectedTodoID = defaults.uuid(forKey: "flow.selectedTodoID")
         selectedMode = defaults.flowMode(forKey: "flow.selectedMode") ?? .twentyFiveFive
@@ -202,6 +222,9 @@ final class ActiveFlowStore: ObservableObject {
     }
 
     func start(area: Area, todo: Todo?, modelContext: ModelContext, now: Date = .now) {
+        let signposter = FlowPerformanceSignposts.signposter
+        let interval = signposter.beginInterval("ActiveFlowStart", id: signposter.makeSignpostID())
+        defer { signposter.endInterval("ActiveFlowStart", interval) }
         timerModelContext = modelContext
         guard flushPendingModeChange() else { return }
         stateBeforeResultPrompt = nil
@@ -247,7 +270,10 @@ final class ActiveFlowStore: ObservableObject {
         timerState = state
         didApplyProgress = false
         persistConfiguration()
-        guard modelContext.saveReporting(.flowStart) else {
+        let saved = signposter.withIntervalSignpost("ActiveFlowStartSave", id: signposter.makeSignpostID()) {
+            modelContext.saveReporting(.flowStart)
+        }
+        guard saved else {
             activeSession = nil
             timerState = nil
             didApplyProgress = false
@@ -448,8 +474,11 @@ final class ActiveFlowStore: ObservableObject {
     func beginSynchronization(modelContext: ModelContext, now: Date = .now) {
         timerModelContext = modelContext
         observePersistenceChangesIfNeeded(modelContext: modelContext)
-        lastPersistenceReconciliationAt = nil
         synchronizeFromPersistence(modelContext: modelContext, now: now)
+        if !didRequestInitialMaintenance {
+            didRequestInitialMaintenance = true
+            requestMaintenance(modelContext: modelContext, now: now)
+        }
         refresh(modelContext: modelContext, now: now)
         refreshLiveActivityTimeBoundary(now: now)
     }
@@ -491,7 +520,7 @@ final class ActiveFlowStore: ObservableObject {
     }
 
     private func requestSynchronization(modelContext: ModelContext, now: Date, repairPersistence: Bool = true) {
-        pendingPersistenceRepair = pendingPersistenceRepair || repairPersistence
+        if repairPersistence { requestMaintenance(modelContext: modelContext, now: now) }
         pendingSynchronizationDate = max(pendingSynchronizationDate ?? now, now)
         guard synchronizationTask == nil else { return }
         synchronizationTask = Task { [weak self] in
@@ -509,15 +538,6 @@ final class ActiveFlowStore: ObservableObject {
             if let modeCommitTask { await modeCommitTask.value }
             guard pendingModeChange == nil, let now = pendingSynchronizationDate else { continue }
             pendingSynchronizationDate = nil
-            let repairsPersistence = pendingPersistenceRepair
-            pendingPersistenceRepair = false
-
-            if repairsPersistence {
-                // Each completed import is authoritative; a previous import's
-                // repair must not suppress a newer burst now that polling is gone.
-                lastPersistenceReconciliationAt = nil
-                reconcilePersistenceIfNeeded(modelContext: modelContext, now: now)
-            }
             if modelContext.hasChanges {
                 resolvePersistedRuntime(modelContext: modelContext, now: now)
                 continue
@@ -533,7 +553,7 @@ final class ActiveFlowStore: ObservableObject {
                 continue
             }
 
-            if !modelContext.hasChanges, let candidates {
+            if !pendingMaintenanceContextRefresh, !modelContext.hasChanges, let candidates {
                 if candidates.isEmpty && timerState == nil { continue }
                 if candidates.count == 1, let candidate = candidates.first,
                    candidate.id == activeSession?.id,
@@ -553,11 +573,13 @@ final class ActiveFlowStore: ObservableObject {
         // Do not let save/import reconciliation interrupt the ring animation
         // or adopt the durable state while the new mode is still optimistic.
         guard pendingModeChange == nil else { return }
-        reconcilePersistenceIfNeeded(modelContext: modelContext, now: now)
         resolvePersistedRuntime(modelContext: modelContext, now: now)
     }
 
     private func resolvePersistedRuntime(modelContext: ModelContext, now: Date) {
+        let signposter = FlowPerformanceSignposts.signposter
+        let interval = signposter.beginInterval("ActiveFlowFastSync")
+        defer { signposter.endInterval("ActiveFlowFastSync", interval) }
         let resolution: ActiveFlowSyncResolution
         do {
             resolution = try syncCoordinator.resolve(modelContext: modelContext)
@@ -578,13 +600,24 @@ final class ActiveFlowStore: ObservableObject {
 
         guard let canonicalSession = resolution.canonicalSession,
               var synchronizedState = canonicalSession.reconstructableTimerState else {
+            pendingMaintenanceContextRefresh = false
             clearSynchronizedRuntimeIfNeeded()
             return
         }
 
-        let version = canonicalSession.runtimeVersion
-        guard canonicalSession.id != activeSession?.id ||
-                version != lastAppliedRuntimeVersion else {
+        let requiresRuntimeAdoption = canonicalSession.id != activeSession?.id ||
+            canonicalSession.runtimeVersion != lastAppliedRuntimeVersion
+        if pendingMaintenanceContextRefresh {
+            pendingMaintenanceContextRefresh = false
+            activeSession = canonicalSession
+            selectedAreaID = canonicalSession.area?.id
+            selectedTodoID = canonicalSession.todo?.id
+            persistConfiguration()
+            objectWillChange.send()
+            synchronizeLiveActivity(now: now)
+        }
+
+        guard requiresRuntimeAdoption else {
             return
         }
 
@@ -608,19 +641,34 @@ final class ActiveFlowStore: ObservableObject {
         )
     }
 
-    private func reconcilePersistenceIfNeeded(modelContext: ModelContext, now: Date) {
-        if let lastPersistenceReconciliationAt,
-           now.timeIntervalSince(lastPersistenceReconciliationAt) < Self.persistenceReconciliationInterval {
-            return
-        }
-
-        do {
-            try DefaultAreaReconciler().reconcile(modelContext: modelContext, now: now)
-            try OrphanTodoReconciler().reconcile(modelContext: modelContext, now: now)
-            try ConnectorTaskImporter().reconcileDuplicates(modelContext: modelContext, now: now)
-            lastPersistenceReconciliationAt = now
-        } catch {
-            PersistenceIssueCenter.shared.log(error, operation: .flowSynchronization)
+    private func requestMaintenance(modelContext: ModelContext, now: Date) {
+        pendingMaintenanceDate = max(pendingMaintenanceDate ?? now, now)
+        guard maintenanceTask == nil else { return }
+        let delay = maintenanceDelay
+        maintenanceTask = Task { [weak self, weak modelContext] in
+            defer { self?.maintenanceTask = nil }
+            while true {
+                // One deadline anchored to the first event; later events do not postpone it.
+                do { try await Task.sleep(for: delay) } catch { return }
+                guard let self, let modelContext, let date = self.pendingMaintenanceDate else { return }
+                self.pendingMaintenanceDate = nil
+                do {
+                    let changed = try await self.runMaintenance(modelContext.container, date)
+                    if changed {
+                        // Relationships can change without a runtime revision.
+                        self.pendingMaintenanceContextRefresh = true
+                        self.requestSynchronization(modelContext: modelContext, now: .now, repairPersistence: false)
+                    }
+                } catch {
+                    PersistenceIssueCenter.shared.log(error, operation: .flowSynchronization)
+                    // An earlier independent stage may already have committed repairs.
+                    self.pendingMaintenanceContextRefresh = true
+                    self.requestSynchronization(modelContext: modelContext, now: .now, repairPersistence: false)
+                    // A failed pass is retried on the next real event, never an idle loop.
+                    self.didRequestInitialMaintenance = false
+                }
+                if self.pendingMaintenanceDate == nil { return }
+            }
         }
     }
 
@@ -894,6 +942,8 @@ final class ActiveFlowStore: ObservableObject {
                 }
                 return false
             }
+            let isModeOnlySave = !pending.modelContext.hasChanges
+            let dashboardBaseline = dashboardDataUpdatedAt(for: session)
             let originalMode = session.mode
             let originalEnd = session.plannedEndAt
             let originalFocusDuration = session.plannedFocusDurationSeconds
@@ -905,7 +955,14 @@ final class ActiveFlowStore: ObservableObject {
             session.plannedBreakDurationSeconds = state.plannedBreakDurationSeconds
             session.recordRuntimeMutation(now: pending.changedAt)
             do {
-                try saveModeChange(pending.modelContext)
+                if isModeOnlySave {
+                    try FlowModeOnlySaveScope.shared.saving(
+                        context: pending.modelContext, session: session.persistentModelID
+                    ) { try saveModeChange(pending.modelContext) }
+                    modeOnlyDashboardRevision = (session.id, session.runtimeVersion, dashboardBaseline)
+                } else {
+                    try saveModeChange(pending.modelContext)
+                }
             } catch {
                 // Restore only our fields; another editor may have unsaved work
                 // in this same context. A whole-context rollback would lose it.
@@ -1289,6 +1346,9 @@ final class ActiveFlowStore: ObservableObject {
     }
 
     private func replaceNotifications(for state: FlowTimerState) {
+        let signposter = FlowPerformanceSignposts.signposter
+        let interval = signposter.beginInterval("FlowNotificationScheduling", id: signposter.makeSignpostID())
+        defer { signposter.endInterval("FlowNotificationScheduling", interval) }
         notifications.cancelPendingFlowNotifications()
         scheduleNotifications(for: state)
     }

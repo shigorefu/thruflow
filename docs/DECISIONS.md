@@ -2086,3 +2086,101 @@ provided in `Flow-optimized.zip`. This replaces the earlier retained-renderer
 selection. The supplied shader is used verbatim. The dashboard continues
 to own visibility, timer state and credited Area colours. Watch renders the
 Canvas branch of the same surface.
+
+
+### 2026-12-04 — Native Metal submission for the Mac Flow stream
+
+The Mac Flow stream uses a MetalKit host to avoid per-frame SwiftUI view-graph
+and display-list submission. The original `flowStream` function remains intact;
+a vertex/fragment adapter calls it with the same inputs. The iOS SwiftUI host
+and Watch Canvas presentation retain their existing behavior.
+
+The native host preserves active/idle/Low Power cadence, phase continuity,
+visibility/Reduce Motion suspension, palette sweeps, break reactions and mode
+easing. Native accessibility exposes one image with the existing localized
+label/value. Initialization and runtime GPU failures select the original SwiftUI
+renderer. The native pipeline explicitly links the stitchable function.
+
+Offscreen comparisons established nonlinear sRGB uniforms and an unorm render
+target as the matching working space for the existing SwiftUI color effect;
+linear uniforms plus an sRGB render target altered the shader's color mixing.
+Regression tests cover pipeline availability and pixel correspondence. These
+checks do not establish mounted-display frame pacing, energy or CPU gains;
+actual measurement evidence belongs in [Performance](PERFORMANCE.md).
+
+### 2026-12-04 — Build the full Flow Dots history once per app launch
+
+Mac and iPhone/iPad schedule one background read of the 180-day history at
+process launch. Opening another scene or returning to the foreground reuses
+the cached snapshot. Starting an empty Flow session adds no focused time and
+does not invalidate Dots.
+
+While the process is running, coalesce changes to credited focus for about a
+minute and update the affected logical days. A date move can affect both its
+old and new day. Keep the last published snapshot available while work is
+pending. Events that would require a full scan, including unclassified remote
+imports, are reconciled on the next launch. This updates the Dots scheduling
+rules in D-025 and the 2026-12-01 widget decision.
+
+### 2026-12-04 — Decouple active timer adoption from general persistence repair
+
+Keep local timer commands and remote runtime adoption responsive while
+checking the Inbox, orphan or duplicate Tasks, and connector links in a
+separate background job. The runtime path keeps its short import-burst
+coalescing delay. Maintenance gets one deadline roughly a minute after the
+first eligible request. Events arriving during an active pass may require a
+trailing pass. The app has no periodic idle maintenance timer.
+
+Scan candidate records in pages of 32. Rest for at least 25 ms after a page
+and scale the rest to 15 times the preceding synchronous work duration. This
+limits how densely the checker schedules work. Wait one second before a
+confirmed repair. Match orphan Tasks against only the history referencing
+their IDs, retaining the complete history path for an actual Habit conflict.
+Use the canonical atomic
+repair when a candidate needs it so linked history, progress and stable
+identifiers remain consistent. A large confirmed repair can still take more
+work than a healthy-store check. Store notifications can arrive after a local
+command; identify their source when interpreting an individual trace.
+
+
+### 2026-12-05 — Immediate Mac timeline plan and anchored bar changes
+
+Accepted: the Mac dashboard projects the active endpoint from live command state,
+independent of the cached recorded-day input. Plan-only timer changes do not
+restart that input load. A clean-context mode commit is classified synchronously
+by exact save context and changed identifiers, before notification delivery moves
+to the main run loop. Only that known save and its exact successful runtime
+revision reuse the prior input revision. Dirty, mixed, unknown and remote saves,
+real history changes and day rollover keep normal invalidation.
+
+A fresh active focus plan uses a presentation-only shell with the real session
+and segment identities until the recorded projection includes it. It adds no
+credited time and observes the same app-day exclusion as the loaded projection.
+
+The Mac timeline advances its date with a visibility-scoped semantic deadline task
+using the existing minute/overtime schedule. Its visual tree is outside
+`TimelineView`: an isolated native host confirmed that a minute-cadence
+`TimelineView` left the insertion transition invisible after its expected end,
+while the same view rendered correctly without that wrapper. Mode, phase,
+visibility and planned-end preference changes restart only the date task.
+
+Mac series and session bars use a one-second left-anchored width/reveal transition
+for creation, growth, shortening and removal. Reduce Motion applies immediately.
+The iOS presentation, timer engine, credited time and persisted schema stay the
+same. Runtime verification is recorded separately from source review.
+
+
+Mac renders the decorative bars in a retained Core Animation layer tree. Each
+bar has its own local bounds and a position on the track. Its recorded and
+planned portions have independent round ends. Changes animate from the visible
+width, including when a second command interrupts the first. SwiftUI owns the
+accessible hit regions and popovers. Removal retains the last painted extent
+while it contracts to zero.
+
+Mac and iOS/iPadOS source reviewers agreed on this scoped contract. A 30 FPS
+capture of the running isolated Mac Demo verified insertion, extension,
+shortening and removal: the left edge stayed at 4 pixels while widths changed
+0 → 65 → 269 → 65 → 0 over approximately one second per action. This is Mac
+presentation evidence; iPhone/iPad runtime behavior was not changed or visually
+verified by this check. The date task derives each deadline from the current
+wall clock so a long system sleep does not replay missed presentation ticks.

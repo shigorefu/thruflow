@@ -156,6 +156,12 @@ Each platform owns its composition root:
   process can run. There is no two-second synchronization poll. Observation
   remains installed independently of visible presentation so a remote stop can
   cancel obsolete local notifications without reopening the Flow screen.
+  Runtime adoption reads the active-session candidates independently of general
+  data maintenance. The app coalesces maintenance requests on a separate
+  one-minute deadline. A background model actor checks for repair candidates
+  in paced batches. Confirmed anomalies use the domain's existing atomic
+  repair rules. Commits that change the active session's relationships trigger
+  an owning-context refresh, including when its timer revision is unchanged.
 - `AppSettings` owns typed local preferences and derives the effective
   `Calendar`, `Locale`, and `AppDayBoundary`. Platform composition roots inject
   those values into their scene environments; settings never enter SwiftData.
@@ -296,8 +302,9 @@ native OAuth release checks.
   - Connectors, Settings and Onboarding each use one native arrangement across
     widths. Add a distinct device layout when an interaction requires it.
 - The Mac and iOS Flow views pass dashboard state and viewport visibility to
-  `FlowStreamSurface`. Its SwiftUI timeline supplies phase, growth, break
-  reactions and the weighted Area palette to `FlowStreamShader.metal`.
+  `FlowStreamSurface`. Mac MetalKit callbacks and the iOS SwiftUI timeline
+  supply phase, growth, break reactions and the weighted Area palette to
+  `FlowStreamShader.metal`.
   The shader from `Flow-optimized.zip` skips unused branches at the ends of
   the growth transition and samples the previous palette only during a sweep.
   The first credited minute supplies Area colours even before the first half Block.
@@ -524,16 +531,20 @@ Home Screen and macOS desktop widgets are read-only projections delivered throug
   days, and Large `9 × 10` for 90 days. Every family fills its content area
   without calendar-alignment placeholders.
 
-`ProductWidgetSnapshotSyncView` listens for committed changes in the Mac and
-iOS hosts. A Task or Project change refreshes the Tasks widget. A Flow session
-or segment change refreshes Dots. Area changes and unclassified remote imports
-refresh both. Each widget coalesces requests independently. Activation, clock
-changes and the configured day boundary also refresh the snapshots.
-`ProductWidgetProjectionActor` reads the scheduled day for Tasks and 180 logical
-days for Dots on a utility task. It includes recent segments of older sessions
-and credits a legacy session without segments on its start day. A current
-request publishes its immutable snapshot to the App Group and reloads its own
-widget kind. Demo and screenshot schemes keep their fixtures out of the App Group.
+The Tasks widget refreshes from scoped saves, activation and calendar changes.
+Its utility query reads one scheduled day. Flow Dots reads its 180-day window
+once per app launch at background priority. During the process lifetime it
+coalesces changes to credited focus and updates the affected logical days.
+Starting a timer, opening a window or returning to the foreground does not
+trigger a full Dots read. A broad change with unknown affected dates is
+reconciled at the next launch. Area recolouring and changes to time zone or
+logical-day settings likewise take effect for Dots on the next launch. An
+explicit data reset clears the published Dots grid immediately.
+
+Dots credits each segment on its own start day (including segments of older
+sessions) and a legacy session without segments on the session's start day.
+The app publishes snapshots to the App Group and reloads the matching widget.
+Demo and screenshot schemes keep their fixtures out of the App Group.
 The Widget Extension decodes these snapshots. Widget taps deep-link to Flow,
 Tasks or Statistics. The
 App Group capability must be provisioned for the iOS app, macOS app, and the
@@ -765,11 +776,20 @@ power and interaction behavior require a separate device check.
 
 
 The Watch target reuses `ActiveFlowStore`, SwiftData models, domain builders,
-Task progress controls, and `FlowVisualState`. Mac and iOS share a retained Core
-Animation compositor with native hosts. watchOS uses
-a `Canvas` renderer because SwiftUI
-`ShaderLibrary` and `colorEffect` are unavailable there; both renderers consume
-the same palette, daily seed, growth, speed, and mode parameters. The Watch
+Task progress controls, and `FlowVisualState`. Mac and iOS use the same
+`flowStream` Metal function. On Mac, `MacFlowMetalStream` submits frames through
+MetalKit without rebuilding a SwiftUI display list each frame. The native host
+uses the existing 30/60 FPS policy, shared phase clock, palette and reaction
+projections, window/viewport eligibility and Reduce Motion. Mode changes retain
+0.8-second ease-in-out interpolation. It resolves nonlinear sRGB colors to an
+unorm target, matching the original SwiftUI shader's working space; an offscreen
+pixel regression covers light/dark, reveal and backing-scale variants. Pipeline
+initialization or GPU failure selects the original SwiftUI path. The native
+image owns the same localized accessibility label/value as that fallback.
+iOS retains its SwiftUI `TimelineView`/`colorEffect` host. watchOS uses a `Canvas`
+renderer because SwiftUI `ShaderLibrary` and `colorEffect` are unavailable there.
+All hosts consume the same palette, daily seed, growth, speed, and mode parameters.
+Runtime measurements and their limits belong in [Performance](PERFORMANCE.md). The Watch
 Tasks page creates new records through a platform form composed of system
 pickers and steppers; it inserts the same shared `Todo` model without adding a
 second task-creation service or watch-only business rules.

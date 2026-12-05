@@ -1,5 +1,249 @@
 # Performance
 
+## Investigating a Mac timer-start spike
+
+With the signed Release app open on Flow and its timer stopped, run the
+following from the repository root. Use a new output path for each recording.
+Press Start after Instruments reports that recording has begun.
+
+```sh
+python3 scripts/profile_mac_flow_start.py /tmp/flow-start.trace --pid "$(pgrep -x ThruFlow)" --seconds 20
+```
+
+Use the PID of the intended executable if several copies are open. The same
+command without `--pid` analyzes an existing trace. Open the trace in
+Instruments to inspect the call tree, filtered to the first two seconds after
+`MacFlowStartPressed`. The report lists executing frames and the closest
+symbolized ThruFlow caller in each sampled stack. Signpost intervals report
+elapsed time, which can include waiting. The first-frame marker is emitted
+after command-buffer submission. GPU completion and display presentation
+are outside that measurement.
+
+In the signed Mac app, `DotsFullProjection` marks the launch-time Dots
+database read and `DotsIncrementalProjection` marks a read for changed days.
+Capture after launch work has settled to separate it from pressing Start.
+Starting a fresh session should produce no Dots read of its own. For the
+incremental path, finish a session with credited time and capture past the
+one-minute coalescing delay.
+
+For repeatable CPU measurements, run the following **separately** from
+Instruments, builds and tests, on an unlocked Mac desktop:
+
+```sh
+python3 scripts/run_mac_startup_benchmark.py --output /tmp/flow-start-cpu.json
+```
+
+The diagnostic Release build uses a separate bundle identifier and the
+in-memory demo fixture. Each repetition launches a fresh process, starts
+the timer through its real button, and measures process CPU from Mach
+counters. Compare the median CPU seconds in the first two seconds, maximum
+rolling one-second CPU within the first five seconds, and average CPU over
+seconds 5–30. Keep the machine, visible window size, power state and fixture
+constant across revisions. Record several baseline runs to establish normal
+variation before choosing a regression threshold. Production captures include
+the user's store and live services. The demo uses no-op widget and
+notification delivery, so its startup numbers cannot quantify the Production
+widget cost. Use the signed app trace to investigate that path.
+
+Compare two completed reports with the same diagnostic configuration:
+
+```sh
+python3 scripts/run_mac_startup_benchmark.py --compare /tmp/baseline.json /tmp/candidate.json
+```
+
+The comparison prints the median and difference for each metric. Adding
+`--margin METRIC=DELTA` turns an explicitly chosen allowable increase into
+an exit-status check. Keep the raw reports for checking individual runs.
+
+On 2026-12-04, three fresh launches of the diagnostic fixture on the M4
+produced 0.323, 0.307, and 0.331 CPU-seconds in the first two seconds. The
+median rolling one-second peak was 20.67% and median steady CPU was 9.69%.
+These figures establish a local reference for this fixture.
+
+## Mac Flow window CPU investigation — 2026-12-04
+
+The baseline was commit `9fa373b`, built with the normal signed `ThruFlow`
+Release scheme in Xcode 27.2 and launched with the existing Production store.
+The MacBook Air M4 (16 GB, macOS 27.2.1, AC power) showed the Japanese Flow
+screen in a 1,417 × 923 point window. With Play available and the timer
+stopped, the application used **28.53% mean process CPU** over 26.08 seconds.
+The highest sampling interval was 30.24%. Intervals required the same
+foreground window at both endpoints. CPU is cumulative user plus system time
+as a percentage of one core.
+
+A separate stack sample on this process showed the stream's SwiftUI animation
+timeline entering view-graph updates, display-list rendering and Core Animation
+commits. These paths ran between countdown ticks and also with the timer
+stopped. The Mac presentation now submits the existing ribbon shader from a
+MetalKit view. SwiftUI supplies changes to the palette, mode, timer phase and
+visibility. The frame callback updates motion and reaction inputs directly.
+
+### Signed Production measurements with the display unlocked
+
+The signed Release executable `dfed65d408d8` used the Production CloudKit
+entitlement and existing store on the same M4. The four measurements used
+one process and the same 1,138 × 579 point window. CPU is derived from
+kernel process counters. The window stayed in front throughout each reported
+interval. Each steady-state sample began after a five-second settling period.
+
+| Timer state | Screen | Measured seconds | Mean CPU | Highest approximately one-second interval |
+| --- | --- | ---: | ---: | ---: |
+| Running | Flow | 60.80 | 10.80% | 20.02% |
+| Running | Tasks | 30.33 | 3.73% | 5.54% |
+| Stopped after saving | Flow | 30.37 | 4.04% | 4.45% |
+| Stopped after saving | Tasks | 30.42 | 0.007% | 0.05% |
+
+Switching to Tasks lowered CPU with either timer state. On Tasks, running the
+timer added about 3.73 percentage points compared with the stopped state.
+The earlier 28.53% baseline used a different window size and a stopped timer,
+so an exact before/after improvement for active Production use is unmeasured.
+
+In a separate seven-second stack sample with Tasks selected and the timer
+running, the app evaluated `MacOSFlowMenuBarLabel.menuTitle(now:)`. AppKit
+updated the status item and redrew its snapshot (`NSStatusItem` and
+`NSStatusBarButtonCell`). No native ribbon draw appeared in that sample.
+This identifies work outside Flow without assigning the entire 3.73% to it.
+
+An additional check kept the timer running on Flow and used a 1,138 × 469
+point window for both samples. At the top of the dashboard the whole 215
+point ribbon was visible and CPU averaged 11.10% over 20.72 seconds.
+Scrolled to the bottom, the ribbon had zero intersection with the viewport
+and CPU averaged 5.14% over 30.35 seconds. Scrolling also changes the
+visibility of neighboring dashboard content, so the 5.96 point difference
+includes that content. The original scroll position and window size were
+restored after the two measurements.
+
+A separate capture started before one press of Play on Flow. Process CPU
+averaged 4.01% over the preceding two seconds, 88.93% in the first second
+after Play, 35.24% in the second and 11.94% in the third. It averaged
+11.64% at 5–10 seconds and 11.60% at 20–30 seconds. The sampler targeted
+50 ms intervals and bracketed the accessibility press. The 250 ms peak in
+the first five seconds was about 119% of one core. These timings establish
+the duration of this start burst.
+
+A subsequent Time Profiler recording on the signed, instrumented Production
+Release (executable SHA-256 prefix `7a568e8b8b03`) captured a fresh Start on
+the same Mac. The store start interval took 37 ms, including 13 ms in the save.
+Notification scheduling returned after 6 ms, with asynchronous system callbacks
+continuing afterward. The first active frame was submitted 110 ms after Start.
+
+Of 986 sampled process stacks in the two seconds after the button press,
+267 (27.1%) included `ProductWidgetProjectionActor.dotsSnapshot`, which read
+session status and segments. Another 148 (15.0%) included
+`ActiveFlowStore.reconcilePersistenceIfNeeded`. The Metal draw method
+appeared in 21 (2.1%). These inclusive stack frequencies can overlap. They
+identify widget data projection and persistence reconciliation as candidates
+for a paired optimization experiment. The CPU percentages above come from a
+separate, unprofiled start.
+
+After changing Dots scheduling, a signed Production Release on the same Mac
+(executable SHA-256 prefix `5d6fc0ef3964`) emitted one
+`DotsFullProjection` at process launch (698 ms elapsed). Start was pressed
+9.8 seconds later. There was no Dots projection between Start and Stop
+66 seconds later. Of 1,310 sampled stacks in the two seconds after Start,
+491 (37.5%) included `ActiveFlowStore.reconcilePersistenceIfNeeded`.
+A second trace of the same process showed one `DotsIncrementalProjection`
+after the credited session, approximately 60 seconds after Stop. It took
+5.1 ms elapsed. The two traces verify when the Dots work ran; the remaining
+persistence work was observed independently of it.
+
+In a separate unprofiled run of the signed build with the date-jump guard,
+the 1,138 × 579 window was foreground and exposed at both endpoints. Mean
+process CPU was 16.85% in the preceding two seconds, 54.48% in the first
+second after Start, 33.55% in the second, 10.05% in the third, and 10.11%
+over seconds 5–30. The earlier start measured 88.93% in its first second,
+with a 4.01% pre-start baseline. Each is one real-store observation under
+different background load. A repeatable CPU reduction cannot be inferred
+from that difference. The tested interval ended with the timer stopped.
+
+A separate optimized 800 × 220 point synthetic stream fixture ran with a fixed
+three-colour palette, one Block and four past sessions. With the screen locked
+and the window failing the visibility check, the original active stream still
+executed 924 phase callbacks and averaged 6.64% process CPU in 15 seconds.
+The native host executed zero callbacks and averaged 0.04% in the corresponding
+interval. This comparison covers suspension of a hidden presentation.
+
+On the M4, native offscreen images differed from the original SwiftUI shader
+output by at most 1/255 per colour channel across both appearances, three
+stages of palette reveal and two backing scales. The pipeline and pixel tests
+passed. The final Mac suite reported 687 tests passed and one mounted
+accessibility test failed. The same accessibility lookup failed on the
+unmodified baseline while the desktop was locked. The iOS Release build,
+including the embedded Watch app, passed.
+
+### Mac timeline mode changes — 2026-12-05
+
+A native macOS reproduction showed an inserted bar still invisible after
+1.5 seconds inside a minute-scheduled SwiftUI TimelineView. Moving the bar
+outside the clock container restored interpolation. A capture of the actual
+Mac Demo window then exercised Start, Short → Deep, Deep → Short and Discard
+in one session. ScreenCaptureKit sampled the timeline region at 30 fps.
+
+In the sampled row, the blue bar grew from zero to 65 pixels, extended to
+269, contracted to 65, and disappeared. The visible left edge stayed at the
+same x coordinate throughout. Zoom, scale and window length affect pixel
+counts. These observations verify movement on this fixture. They do not
+measure process CPU or establish a frame-time threshold for Production data.
+The local recording is in `DerivedData/QA/FlowTimeline-Dec05/timeline.gif`.
+
+A follow-up at a nonzero bar origin exposed a clipped short bar and a square
+moving edge in the original renderer. The final native renderer was exercised
+in the optimized Release configuration with in-memory Demo fixture hooks.
+ScreenCaptureKit requested 60 fps and delivered 618 samples in the four-action
+run. The detected left edge stayed at x=145 while widths changed
+0 → 64 → 267 → 64 → 0 pixels. Across the middle of each transition, the outer
+edges at a row near the top were inset by a median of 4–5 pixels on the left
+and 4 on the right relative to the center row. The largest single-frame movement
+was 8 pixels. The longest interval between measured edge changes in the middle
+of each movement was 19.3, 18.7, 20.1 and 19.2 ms, respectively. The local
+movie preserves the sample timestamps in
+`DerivedData/QA/FlowTimeline-Dec05/rounded-timeline.mp4`.
+
+### Active timer synchronization and background maintenance
+
+A paired signed Release capture on the same M4 and local Production store
+compared the Dots-only change with the paced persistence implementation.
+The 1,138 × 579 window was fully exposed during each Start interval.
+Each column describes one observed interaction. Timing starts at the Start
+signpost. Frame submission is measured before presentation.
+
+| Start metric | Before | Paced |
+| --- | ---: | ---: |
+| Mean process CPU, first second | 51.51% | 46.13% |
+| Mean process CPU, second second | 34.50% | 18.03% |
+| First active frame submitted | 124.67 ms | 96.95 ms |
+| Longest matched frame lifetime (8 frames each) | 176.27 ms | 96.21 ms |
+| Longest attributable hitch | 80.03 ms | 50.00 ms |
+
+The earlier implementation sampled persistence reconciliation in 154 of 865
+stacks in the first two seconds. In the paced build, the background maintenance
+signpost began 40.14 seconds after Start (about one minute after launch).
+Today's Habit materialization remained on 162 of 657 sampled stacks after
+Start, with progress reconciliation on 136. Stack counts overlap. Process CPU
+averaged 8.41% while Flow remained visible during seconds 5–30. The window
+lost exposure around second 40, preventing a comparable foreground measurement
+for the later active maintenance interval.
+
+Separate recordings with the timer stopped captured the same launch maintenance
+before and after introducing adaptive pauses. Its elapsed duration changed
+from 0.257 to 6.076 seconds, the highest adjacent or overlapping one-second
+process CPU from 20.31% to 13.49%, and process CPU time within the interval
+from 0.167 to 0.644 seconds. The longer interval also includes ordinary app
+work. These real-store samples measure peak smoothing, without establishing
+a reduction in total energy or CPU cost. A separate-context test applied a
+remote pause in 44.32 ms while maintenance was blocked. This measures local
+notification handling. Network delivery and physical devices were not tested.
+
+On Tasks with the timer stopped, the final executable averaged 0.073% CPU
+over 20.57 seconds, with a highest interval of 0.46%. The window was exposed
+but inactive throughout this separate control sample.
+
+The local traces and 50 ms CPU samples are in
+`DerivedData/QA/FlowSync-Dec04`. Use `scripts/profile_mac_flow_start.py` for
+the first two seconds and inspect `ActiveFlowFastProbe`, `ActiveFlowFastSync`
+and `FlowPersistenceMaintenance` separately in Instruments.
+
+
 ## Custom Metal stream — 2026-12-03
 
 A standalone Mac window ran the production Flow view with the imported shader

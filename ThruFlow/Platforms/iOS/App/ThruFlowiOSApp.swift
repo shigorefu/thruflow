@@ -66,7 +66,14 @@ struct ThruFlowiOSApp: App {
         self.appDefaults = defaults
         self.isScreenshotMode = isScreenshotMode
         _activeFlowStore = StateObject(wrappedValue: activeFlowStore)
-        _settings = StateObject(wrappedValue: AppSettings(defaults: defaults))
+        let settings = AppSettings(defaults: defaults)
+        _settings = StateObject(wrappedValue: settings)
+        if !ScreenshotMode.isEnabled(), !AppModelContainerFactory.usesDemoData,
+           ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
+           !ProcessInfo.processInfo.arguments.contains("--uitesting") {
+            DotsWidgetSnapshotCoordinator.shared.start(container: modelContainer,
+                calendar: settings.effectiveCalendar, dayBoundary: settings.dayBoundary)
+        }
         _onboarding = StateObject(wrappedValue: OnboardingStore(defaults: defaults))
         if !isScreenshotMode {
             AppDependencyManager.shared.add(dependency: liveActivityControl)

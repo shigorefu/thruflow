@@ -503,3 +503,29 @@ static half4 revealMix(half4 legacyValue, half4 dailyValue, float reveal) {
 
     return half4(half3(clamp(composited, float3(0.0), float3(1.0))), half(1.0));
 }
+
+
+// Native Mac entry points reuse the exact SwiftUI stitchable shader above.
+// Each float4 slot corresponds to one explicit flowStream argument.
+vertex float4 flowStreamVertex(uint vertexID [[vertex_id]]) {
+    constexpr float2 vertices[] = { float2(-1, -1), float2(3, -1), float2(-1, 3) };
+    return float4(vertices[vertexID], 0, 1);
+}
+
+fragment half4 flowStreamFragment(
+    float4 position [[position]], constant float4 *u [[buffer(0)]]
+) {
+    float2 point = position.xy * u[0].xy / max(u[0].zw, float2(1));
+    return flowStream(
+        point, half4(0), u[0].xy,
+        u[1].x, u[2].x, u[3].x, u[4].x, u[5].x,
+        u[6].x, u[7].x, u[8].x, u[9].x, u[10].x,
+        u[11].x, u[12].x, u[13].x, u[14].x, u[15].x,
+        u[16].x, u[17].x, u[18].x, u[19].x,
+        half4(u[20]), half4(u[21]), half4(u[22]), half4(u[23]),
+        half4(u[24]), half4(u[25]), half4(u[26]),
+        half4(u[27]), half4(u[28]), half4(u[29]), half4(u[30]),
+        half4(u[31]), half4(u[32]), half4(u[33]),
+        u[34].x, half4(u[35]), u[36].x
+    );
+}

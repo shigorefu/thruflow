@@ -1,7 +1,7 @@
 import Foundation
 import SwiftData
 
-struct OrphanTodoReconciliationResult: Equatable {
+nonisolated struct OrphanTodoReconciliationResult: Equatable {
     let reconnectedFromHistoryCount: Int
     let reconnectedFromHabitTemplateCount: Int
     let reconciledHabitDuplicates: Bool
@@ -11,8 +11,7 @@ struct OrphanTodoReconciliationResult: Equatable {
     }
 }
 
-@MainActor
-struct OrphanTodoReconciler {
+nonisolated struct OrphanTodoReconciler {
     var calendar: Calendar = .current
 
     @discardableResult
@@ -32,11 +31,8 @@ struct OrphanTodoReconciler {
         let areas: [Area]
         if orphanTodos.isEmpty { areas = [] }
         else { areas = try modelContext.fetch(FetchDescriptor<Area>()) }
-        let sessions = try modelContext.fetch(FetchDescriptor<FlowSession>())
-        let segments = try modelContext.fetch(FetchDescriptor<FlowSegment>())
-        let historyAreas = historyAreaIndex(
-            orphanIDs: Set(orphanTodos.map(\.id)), sessions: sessions, segments: segments
-        )
+        let orphanIDs = Set(orphanTodos.map(\.id))
+        let historyAreas = try historyAreaIndex(orphanIDs: orphanIDs, modelContext: modelContext)
         let planner = RequiredTodoPlanner(calendar: calendar)
 
         var historyCount = 0
@@ -76,6 +72,10 @@ struct OrphanTodoReconciler {
         // from the original full collection's identity check.
         var reconciledHabitDuplicates = false
         if habitReconciler.hasDuplicateOccurrences(in: todos) {
+            // Canonical Habit preference depends on all occurrence history. Only
+            // an actual collision, including one introduced above, needs it.
+            let sessions = try modelContext.fetch(FetchDescriptor<FlowSession>())
+            let segments = try modelContext.fetch(FetchDescriptor<FlowSegment>())
             let habitReconciliation = habitReconciler.reconcile(
                 todos: todos, sessions: sessions, segments: segments, now: now
             )
@@ -109,8 +109,8 @@ struct OrphanTodoReconciler {
     /// Build only requested orphan entries; a second distinct Area stays
     /// conflicting even if later history repeats the first Area.
     private func historyAreaIndex(
-        orphanIDs: Set<UUID>, sessions: [FlowSession], segments: [FlowSegment]
-    ) -> [UUID: HistoryArea] {
+        orphanIDs: Set<UUID>, modelContext: ModelContext
+    ) throws -> [UUID: HistoryArea] {
         guard !orphanIDs.isEmpty else { return [:] }
         var result: [UUID: HistoryArea] = [:]
         func include(todoID: UUID, area: Area?) {
@@ -126,13 +126,24 @@ struct OrphanTodoReconciler {
                 result[todoID] = .unique(area)
             }
         }
-        for session in sessions {
-            guard let id = session.todo?.id, orphanIDs.contains(id) else { continue }
-            include(todoID: id, area: session.area)
-        }
-        for segment in segments {
-            guard let id = segment.todo?.id, orphanIDs.contains(id) else { continue }
-            include(todoID: id, area: segment.area)
+        let identifiers = Array(orphanIDs)
+        let batchSize = 32
+        for offset in stride(from: 0, to: identifiers.count, by: batchSize) {
+            let batch = Array(identifiers[offset..<min(offset + batchSize, identifiers.count)])
+            let sessions = try modelContext.fetch(FetchDescriptor<FlowSession>(predicate: #Predicate {
+                $0.todo.flatMap { batch.contains($0.id) } ?? false
+            }))
+            for session in sessions {
+                guard let id = session.todo?.id else { continue }
+                include(todoID: id, area: session.area)
+            }
+            let segments = try modelContext.fetch(FetchDescriptor<FlowSegment>(predicate: #Predicate {
+                $0.todo.flatMap { batch.contains($0.id) } ?? false
+            }))
+            for segment in segments {
+                guard let id = segment.todo?.id else { continue }
+                include(todoID: id, area: segment.area)
+            }
         }
         return result
     }

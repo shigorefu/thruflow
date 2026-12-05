@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import Metal
 import QuartzCore
 import SwiftUI
 import Testing
@@ -7,6 +8,13 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct FlowRetainedRibbonTests {
+    @Test func nativeMetalPipelineLoadsWhenADeviceIsAvailable() throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { return }
+        // Resource failure otherwise selects a working SwiftUI fallback, which
+        // can mask a broken native shader entry point or visible-function link.
+        _ = try #require(MacFlowMetalResources.shared)
+    }
+
     @Test func accessibilityReflectsCreditedFocusBeforeTheFirstHalfBlock() {
         for identifier in ["ja", "en", "ru", "zh-Hans", "zh-Hant"] {
             let locale = Locale(identifier: identifier)
@@ -41,8 +49,8 @@ struct FlowRetainedRibbonTests {
         window.contentView = host
         window.orderFront(nil)
         defer { window.close() }
-        // Exercise the production SwiftUI shader host, including runtime locale
-        // changes, rather than requiring the superseded native ribbon NSView.
+        // Exercise the selected production shader host, including runtime locale
+        // changes, rather than requiring the superseded ribbon NSView.
         for identifier in ["en", "ja", "ru", "zh-Hans", "zh-Hant"] {
             let locale = Locale(identifier: identifier)
             let cases: [(Int, FlowStreamBreakStyle, String)] = [

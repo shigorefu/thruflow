@@ -124,6 +124,18 @@ navigation stacks inside the split-view detail across compact/regular changes.
 On iPad, Connectors and Settings align with the other sidebar items and open
 sheets over the selected screen. The selected destination stays highlighted.
 
+On Mac, today's timeline reads the live timer plan independently of its loaded
+recorded-day snapshot. Selecting a focus mode updates the active endpoint
+immediately; a clean mode-only persistence commit reuses that snapshot. Ordinary
+history edits, mixed saves, remote changes and day rollover still refresh it.
+A fresh focus plan appears immediately with the real session identity before
+its first credited minute; this presentation does not add focused time.
+Timeline bars grow or retract from their left edge over one second, including
+insertion and removal. Both the elapsed fill and the planned extent retain rounded
+ends during motion. Adjacent elapsed segments share a straight color boundary.
+Rapid mode changes continue from the current visible width. Reduce Motion
+applies these changes immediately.
+
 ## History
 
 History contains focus records, Task summaries and Area summaries. Calendar

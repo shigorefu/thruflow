@@ -59,7 +59,11 @@ struct FlowDashboardData: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)
                 .merge(with: NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange))
-                .receive(on: RunLoop.main)) { notification in
+                .map { notification in
+                    (notification, FlowModeOnlySaveScope.shared.contains(notification))
+                }
+                .receive(on: RunLoop.main)) { notification, isModeOnlySave in
+                guard !isModeOnlySave else { return }
                 guard PersistenceChangeScope.affects(notification, entities: [
                     "FlowSession", "FlowSegment", "FlowBreak", "Todo", "Direction", "Project"
                 ]) else { return }
@@ -98,13 +102,13 @@ struct FlowDashboardData: View {
     private var snapshotRefreshID: FlowDashboardRefreshID {
         FlowDashboardRefreshID(
             sessionCount: sessions.count,
-            latestSessionUpdate: sessions.first?.updatedAt,
+            latestSessionUpdate: sessions.prefix(2).map { activeFlowStore.dashboardDataUpdatedAt(for: $0) }.max(),
             breakCount: flowBreaks.count,
             latestBreakUpdate: flowBreaks.first?.updatedAt,
             areaCount: areas.count,
             latestAreaUpdate: areas.first?.updatedAt,
             activeSessionID: activeFlowStore.activeSession?.id,
-            timerState: activeFlowStore.timerState,
+            timerState: MacFlowDashboardRuntimeRevision(activeFlowStore.timerState),
             todos: todoGroupsRefreshID,
             calendar: calendar,
             dayBoundaryHour: dayBoundary.hour,
@@ -244,7 +248,7 @@ private struct FlowDashboardRefreshID: Equatable {
     let areaCount: Int
     let latestAreaUpdate: Date?
     let activeSessionID: UUID?
-    let timerState: FlowTimerState?
+    let timerState: MacFlowDashboardRuntimeRevision
     let todos: FlowDashboardTodoRefreshID
     let calendar: Calendar
     let dayBoundaryHour: Int
@@ -279,5 +283,19 @@ private struct FlowDashboardHabitPreparationID: Hashable {
     let latestAreaUpdate: Date?
     let todos: FlowDashboardTodoRefreshID
     let projectRevisions: [FlowDashboardProjectHabitRevision]
+}
+
+/// Recorded input changes with elapsed anchors and phases, not the focus plan.
+struct MacFlowDashboardRuntimeRevision: Equatable {
+    private let state: FlowTimerState?
+
+    init(_ state: FlowTimerState?) {
+        var normalized = state
+        normalized?.mode = .twentyFiveFive
+        normalized?.plannedEndAt = .distantPast
+        normalized?.plannedFocusDurationSeconds = 0
+        normalized?.plannedBreakDurationSeconds = 0
+        self.state = normalized
+    }
 }
 #endif

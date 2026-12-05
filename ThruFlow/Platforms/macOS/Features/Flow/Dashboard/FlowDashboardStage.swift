@@ -143,19 +143,38 @@ private struct FlowTimelineCard: View {
     @State private var hoveredItem: TimelineItem?
     @State private var selectedItem: TimelineItem?
     @State private var inspectedSegment: FlowDashboardSegment?
+    @State private var timelineDate = Date.now
 
     var body: some View {
         Group {
             if let timeline = cards.timeline {
-                TimelineView(FlowDashboardTimelineSchedule(
-                    isVisible: isVisible && isInViewport, showsPlannedEnd: settings.showsTimelinePlannedEnd,
-                    timerState: activeFlowStore.timerState
-                )) { tick in
-                    FlowDashboardTimeline(snapshot: timeline, now: tick.date,
-                                          hoveredTimelineItem: $hoveredItem, selectedTimelineItem: $selectedItem,
-                                          onInspectSegment: { inspectedSegment = $0 })
-                }
-                .id(isVisible && isInViewport)
+                FlowDashboardTimeline(snapshot: timeline, now: timelineDate,
+                                      hoveredTimelineItem: $hoveredItem, selectedTimelineItem: $selectedItem,
+                                      onInspectSegment: { inspectedSegment = $0 })
+                    .task(id: TimelineClockID(isVisible: isVisible && isInViewport,
+                                             showsPlannedEnd: settings.showsTimelinePlannedEnd,
+                                             timerState: activeFlowStore.timerState)) {
+                        let schedule = FlowDashboardTimelineSchedule(
+                            isVisible: isVisible && isInViewport,
+                            showsPlannedEnd: settings.showsTimelinePlannedEnd,
+                            timerState: activeFlowStore.timerState
+                        )
+                        // Keep the visual tree outside TimelineView: its minute
+                        // cadence also throttles insertion/width animations.
+                        do {
+                            timelineDate = .now
+                            while !Task.isCancelled {
+                                // Derive the next deadline from the current wall
+                                // clock after a long sleep; never replay missed ticks.
+                                var deadlines = schedule.entries(from: .now, mode: .normal).makeIterator()
+                                _ = deadlines.next()
+                                guard let deadline = deadlines.next() else { return }
+                                try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+                                guard !Task.isCancelled else { return }
+                                timelineDate = .now
+                            }
+                        } catch { }
+                    }
             } else {
                 FlowDashboardLoadingView()
             }
@@ -169,6 +188,12 @@ private struct FlowTimelineCard: View {
             if !selected { inspectedSegment = nil }
         }
     }
+}
+
+private struct TimelineClockID: Equatable {
+    let isVisible: Bool
+    let showsPlannedEnd: Bool
+    let timerState: FlowTimerState?
 }
 
 func focusText(_ seconds: Int) -> String {

@@ -1,3 +1,4 @@
+import os
 import Foundation
 import Combine
 import LocalAuthentication
@@ -80,7 +81,12 @@ private final class SystemNotificationDeliveryCenter: NotificationDeliveryCenter
     private let center = UNUserNotificationCenter.current()
     func pending() async -> [UNNotificationRequest] { await center.pendingNotificationRequests() }
     func delivered() async -> [UNNotificationRequest] { await center.deliveredNotifications().map(\.request) }
-    func add(_ request: UNNotificationRequest) async throws { try await center.add(request) }
+    func add(_ request: UNNotificationRequest) async throws {
+        let signposter = FlowPerformanceSignposts.signposter
+        let interval = signposter.beginInterval("FlowNotificationSystemAdd", id: signposter.makeSignpostID())
+        defer { signposter.endInterval("FlowNotificationSystemAdd", interval) }
+        try await center.add(request)
+    }
     func removePending(_ identifiers: [String]) { center.removePendingNotificationRequests(withIdentifiers: identifiers) }
     func removeDelivered(_ identifiers: [String]) { center.removeDeliveredNotifications(withIdentifiers: identifiers) }
 }
