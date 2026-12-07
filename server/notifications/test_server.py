@@ -700,6 +700,99 @@ class LiveActivityTests(unittest.TestCase):
                 migrated.close()
 
 
+class FlowModeTests(unittest.TestCase):
+    def setUp(self):
+        self.store = server.Store(":memory:")
+        self.addCleanup(self.store.close)
+        self.mac = str(uuid.uuid4())
+        self.store.register(self.mac, SECRET, REGISTRATION, 990)
+        self.store.register(INSTALLATION, OTHER_SECRET, dict(REGISTRATION, platform="iOS"), 990)
+        self.registration = live_event(1100, channel="e" * 64, remainingSeconds=70, progress=0.2,
+            runtime={"updatedAt": 990 - server.REFERENCE_DATE_OFFSET, "revision": 1, "mutationID": str(uuid.uuid4())})
+        self.mode = {key: self.registration[key] for key in server.MODE_FIELDS}
+        self.mode.update(modeRawValue="fiftyTen", plannedEndAt=2000 - server.REFERENCE_DATE_OFFSET,
+            runtime={"updatedAt": 995 - server.REFERENCE_DATE_OFFSET, "revision": 2, "mutationID": str(uuid.uuid4())})
+
+    def subscribe(self, registration=None, revision=1):
+        self.store.replace_live_activity(INSTALLATION, OTHER_SECRET,
+                                         live_snapshot(registration or self.registration, revision), 995)
+
+    def publish(self, mode=None, now=996):
+        return self.store.publish_mode(self.mac, SECRET, mode or self.mode, now)
+
+    def test_remote_mode_replaces_boundary_and_stale_retry(self):
+        self.subscribe()
+        self.assertEqual(self.publish(), 2)
+        pending = self.store.claim(996)
+        state = server.live_activity_payload(pending, 996)["aps"]
+        self.assertEqual(state["stale-date"], 2001)
+        self.assertEqual(state["content-state"]["updateVersion"], self.registration["version"])
+        self.assertEqual(state["content-state"]["modeRawValue"], "fiftyTen")
+        self.assertEqual(state["content-state"]["runtime"], self.mode["runtime"])
+        self.assertEqual(state["content-state"]["taskTitle"], "")
+        self.assertFalse(state["content-state"]["isBoundaryUpdate"])
+        self.store.finish(pending, 200, 996)
+        self.publish()
+        self.publish(dict(self.mode, runtime=self.registration["runtime"]))
+        self.assertIsNone(self.store.claim(1100))
+        revised = self.store.claim(2001)
+        self.assertTrue(server.live_activity_payload(revised, 2001)["aps"]["content-state"]["isBoundaryUpdate"])
+        self.assertEqual(revised["token"], self.registration["token"])
+
+    def test_same_second_changes_have_ordered_apns_timestamps(self):
+        self.subscribe()
+        self.publish()
+        first = self.store.claim(996)
+        self.store.finish(first, 200, 996.1)
+        self.publish(dict(self.mode, modeRawValue="sprint", runtime=dict(self.mode["runtime"], revision=3)), 996.2)
+        self.publish(dict(self.mode, modeRawValue="adaptive", runtime=dict(self.mode["runtime"], revision=4)), 996.3)
+        # The queued intermediate state was never delivered, but replacing it
+        # must still preserve the later timestamp reserved after the first send.
+        self.assertIsNone(self.store.claim(996.9))
+        final = self.store.claim(997)
+        self.assertEqual(server.live_activity_payload(final, 997)["aps"]["content-state"]["modeRawValue"], "adaptive")
+
+    def test_late_registration_rotation_and_adaptive_cancellation(self):
+        self.publish(dict(self.mode, modeRawValue="adaptive"))
+        self.subscribe()
+        pending = self.store.claim(996)
+        self.assertNotIn("stale-date", server.live_activity_payload(pending, 996)["aps"])
+        self.subscribe(dict(self.registration, token="f"*64, version=str(uuid.uuid4())), revision=2)
+        self.assertFalse(self.store.current(pending))
+        rotated = self.store.claim(997)
+        self.assertEqual(rotated["token"], "f"*64)
+        self.store.finish(rotated, 200, 997)
+        self.assertIsNone(self.store.claim(4000))
+        self.store.replace_live_activity(INSTALLATION, OTHER_SECRET, live_snapshot(None, 3), 997)
+        self.assertIsNone(self.store.db.execute("SELECT 1 FROM flow_channels WHERE receiver=1").fetchone())
+
+    def test_wrong_channel_and_session_cannot_reach_activity(self):
+        self.subscribe()
+        self.publish(dict(self.mode, channel="f"*64))
+        self.assertIsNone(self.store.claim(996))
+        higher = dict(self.mode["runtime"], revision=3)
+        self.publish(dict(self.mode, sessionID=str(uuid.uuid4()), runtime=higher))
+        self.assertIsNone(self.store.claim(996))
+        with self.assertRaises(server.RequestError):
+            self.store.publish_mode(INSTALLATION, OTHER_SECRET, self.mode, 996)
+        with self.assertRaises(server.RequestError):
+            self.store.publish_mode(self.mac, OTHER_SECRET, self.mode, 996)
+        with self.assertRaises(server.RequestError):
+            self.publish(dict(self.mode, taskTitle="private"))
+        with self.assertRaises(server.RequestError):
+            self.publish(dict(self.mode, channel=self.mode["sessionID"]))
+        self.store.revoke(INSTALLATION, OTHER_SECRET, 999)
+        self.assertIsNone(self.store.claim(2000))
+
+    def test_local_newer_snapshot_does_not_regress_to_remote_mode(self):
+        self.publish()
+        newer = dict(self.mode["runtime"], revision=3)
+        self.subscribe(dict(self.registration, runtime=newer))
+        self.assertIsNone(self.store.claim(1000))
+        due = self.store.claim(1100)
+        self.assertEqual(server.live_activity_payload(due, 1100)["aps"]["content-state"]["runtime"], newer)
+
+
 class HTTPTests(unittest.TestCase):
     def setUp(self):
         self.store = server.Store(":memory:")
@@ -750,7 +843,7 @@ class HTTPTests(unittest.TestCase):
 
     def test_readiness_false_registers_but_never_acknowledges_schedule(self):
         self.assertEqual(self.request("GET", "/health"), (200, {"ready": False}))
-        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": False, "revision": 0, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
+        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": False, "revision": 0, "flowModeSupported": True, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
         status, body = self.request("PUT", self.path + "/schedule", snapshot([]))
         self.assertEqual((status, body["error"]), (503, "provider_unavailable"))
         self.assertIsNone(self.store.db.execute("SELECT revision FROM installations").fetchone()[0])
@@ -763,14 +856,14 @@ class HTTPTests(unittest.TestCase):
 
     def test_validated_snapshot_ack_revision_idempotence_and_cancel(self):
         self.apns.ready = True
-        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": True, "revision": 0, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
+        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": True, "revision": 0, "flowModeSupported": True, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
         value = snapshot([event(fire_at=time.time() + 10)])
         self.assertEqual(self.request("PUT", self.path + "/schedule", value), (200, {"accepted": True, "revision": 1}))
         self.assertEqual(self.request("PUT", self.path + "/schedule", value)[0], 200)
         self.assertEqual(self.request("PUT", self.path + "/schedule", snapshot([]))[0], 409)
         self.assertEqual(self.request("PUT", self.path + "/schedule", snapshot([], 2))[0], 200)
         self.assertEqual(self.store.db.execute("SELECT state FROM events").fetchone()[0], "cancelled")
-        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": True, "revision": 2, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
+        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": True, "revision": 2, "flowModeSupported": True, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
 
     def test_delete_revokes_existing_and_pre_enrollment_identity_without_readiness(self):
         self.request("PUT", self.path, REGISTRATION)

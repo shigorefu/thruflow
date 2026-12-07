@@ -21,6 +21,9 @@ nonisolated struct FlowActivityAttributes: ActivityAttributes {
         var updateVersion: UUID? = nil
         var isBoundaryUpdate: Bool? = nil
 
+        var runtime: FlowActivityRuntimeStamp? = nil
+        var isRemoteModeUpdate: Bool? = nil
+
         enum CodingKeys: String, CodingKey {
             case taskEmoji
             case taskTitle
@@ -38,6 +41,8 @@ nonisolated struct FlowActivityAttributes: ActivityAttributes {
             case updatedAt
             case updateVersion
             case isBoundaryUpdate
+            case runtime
+            case isRemoteModeUpdate
         }
 
         var timerRange: ClosedRange<Date> {
@@ -112,7 +117,8 @@ extension FlowLiveActivityContent {
             plannedEndAt: plannedEndAt,
             remainingSeconds: remainingSeconds,
             progress: progress,
-            updatedAt: updatedAt
+            updatedAt: updatedAt,
+            runtime: runtime
         )
     }
 }
@@ -155,7 +161,7 @@ extension FlowActivityAttributes.ContentState {
         snapshot: FlowActivityPresentationSnapshot? = FlowActivityPresentationSnapshotStore().load()
     ) -> Self {
         guard let snapshot, snapshot.sessionID == sessionID else {
-            guard isBoundaryUpdate == true else { return self }
+            guard isBoundaryUpdate == true || isRemoteModeUpdate == true else { return self }
             var fallback = self
             fallback.taskEmoji = timerKind == .breakTime ? "☕️" : "🎯"
             fallback.taskTitle = statusTitle
@@ -163,9 +169,20 @@ extension FlowActivityAttributes.ContentState {
             fallback.areaName = ""
             return fallback
         }
-        // Boundary pushes contain generic presentation fields. A later local
-        // pause, seek or phase change always wins, including after a late push.
-        var resolved = isBoundaryUpdate == true || snapshot.state.updatedAt > updatedAt ? snapshot.state : self
+        let local = snapshot.state
+        var resolved: Self
+        if isRemoteModeUpdate == true {
+            // The registration UUID changes on a local edit or token rotation.
+            guard runtime?.canUpdate(local.runtime, registration: updateVersion, localRegistration: local.updateVersion) == true else { return local }
+            resolved = self
+            resolved.taskTitle = local.taskTitle
+            resolved.taskEmoji = local.taskEmoji
+            resolved.areaName = local.areaName
+            resolved.areaEmoji = local.areaEmoji
+            resolved.areaColorHex = local.areaColorHex
+        } else {
+            resolved = isBoundaryUpdate == true || local.updatedAt > updatedAt ? local : self
+        }
         if FlowLiveActivityBoundaryPolicy.showsOvertime(
             sourceVersion: updateVersion, localVersion: resolved.updateVersion,
             isBoundaryUpdate: isBoundaryUpdate == true, isStale: isStale,

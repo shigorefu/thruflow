@@ -23,7 +23,7 @@ See [release notes](releases/1.4.0.md) for user-facing changes and
 (15) is the latest published version, confirmed by the maintainer on
 2026-11-12. Earlier release checklists are available in Git history.
 
-## 1.5.1 (17) — local candidate
+## 1.5.1 (18) — release candidate
 
 - Suspend hidden presentation work and restore date-based timer displays promptly.
 - Prepare Flow dashboard projections away from the UI actor.

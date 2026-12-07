@@ -2242,3 +2242,12 @@ Production Mac store. Each cold launch opens a fresh local working copy. Changes
 made while testing stay in the beta sandbox. Refreshing the preview requires a
 new export and transfer. The beta needs neither the Production App Group nor
 CloudKit or APNs entitlements. See [CloudKit](CLOUDKIT.md).
+
+### Cross-device mode changes for an existing iPhone Live Activity
+
+With server notifications enabled on both devices, a committed Mac mode change
+can update an existing iPhone Live Activity through ActivityKit APNs while the
+phone app is suspended. The push carries the committed runtime version, mode
+and timer interval. The extension keeps Task and Area presentation local.
+CloudKit continues to own durable session synchronization. A push changes only
+the presentation of the timer. Delivery depends on APNs and device eligibility.

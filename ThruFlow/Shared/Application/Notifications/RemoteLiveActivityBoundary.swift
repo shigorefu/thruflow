@@ -13,6 +13,23 @@ nonisolated struct RemoteLiveActivityBoundaryEvent: Codable, Equatable, Sendable
     let timerKind: String
     let timerStartedAt: Date
     let plannedEndAt: Date
+    var channel: String?
+    var runtime: FlowActivityRuntimeStamp?
+    var remainingSeconds: Int?
+    var progress: Double?
+
+    func legacyBoundary(at date: Date) -> Self? {
+        guard let state = FlowLiveActivityStatus(rawValue: status),
+              let kind = FlowLiveActivityTimerKind(rawValue: timerKind),
+              FlowLiveActivityBoundaryPolicy.supports(status: state, timerKind: kind, modeRawValue: modeRawValue),
+              plannedEndAt.addingTimeInterval(1) > date else { return nil }
+        var copy = self
+        copy.channel = nil
+        copy.runtime = nil
+        copy.remainingSeconds = nil
+        copy.progress = nil
+        return copy
+    }
 }
 
 /// Independent from the ordinary alert snapshot: null explicitly cancels the boundary.

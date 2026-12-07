@@ -980,7 +980,7 @@ final class ActiveFlowStore: ObservableObject {
             }
             lastAppliedRuntimeVersion = session.runtimeVersion
             replaceNotifications(for: state)
-            synchronizeLiveActivity(now: pending.changedAt)
+            synchronizeLiveActivity(now: pending.changedAt, publishesCommittedMode: true)
         }
         persistConfiguration()
         return true
@@ -1505,7 +1505,7 @@ final class ActiveFlowStore: ObservableObject {
         liveActivities.start(content: content)
     }
 
-    private func synchronizeLiveActivity(now: Date) {
+    private func synchronizeLiveActivity(now: Date, publishesCommittedMode: Bool = false) {
         guard let content = liveActivityContent(now: now) else {
             lastPublishedLiveActivityWasOvertime = nil
             liveActivities.end()
@@ -1513,6 +1513,14 @@ final class ActiveFlowStore: ObservableObject {
         }
         lastPublishedLiveActivityWasOvertime = content.remainingSeconds < 0
         liveActivities.update(content: content)
+#if os(macOS)
+        if publishesCommittedMode, NotificationDeliveryRuntime.isRemoteEnabled, let version = activeSession?.runtimeVersion {
+            let sessionID = content.sessionID
+            NotificationDeliveryRuntime.shared.publishFlowMode(content) { [weak self] in
+                self?.activeSession?.id == sessionID && self?.activeSession?.runtimeVersion == version
+            }
+        }
+#endif
     }
 
     func refreshLiveActivityTimeBoundary(now: Date = .now) {
@@ -1574,7 +1582,10 @@ final class ActiveFlowStore: ObservableObject {
             plannedEndAt: state.plannedEndAt,
             remainingSeconds: engine.remainingSeconds(for: state, now: now),
             progress: phaseProgress(now: now),
-            updatedAt: now
+            updatedAt: now,
+            runtime: FlowActivityRuntimeStamp(updatedAt: activeSession.runtimeVersion.updatedAt,
+                                              revision: activeSession.runtimeVersion.revision,
+                                              mutationID: activeSession.runtimeVersion.mutationID)
         )
     }
 

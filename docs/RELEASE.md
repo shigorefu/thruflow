@@ -2,6 +2,16 @@
 
 This document is the operational checklist for ThruFlow releases. Product scope remains in [`ROADMAP.md`](ROADMAP.md), and CloudKit details remain in [`CLOUDKIT.md`](CLOUDKIT.md).
 
+## 1.5.1 (18) publication candidate — 2026-12-08
+
+[Five-language release notes](releases/1.5.1.md) accompany this candidate.
+Build 18 follows the documented 1.5.0 (17) delivery on both platforms.
+Before upload, confirm build availability in App Store Connect and inspect the
+live Production CloudKit schema for the candidate SHA. Local schema export
+could not authenticate on December 8 because cktool had no management token.
+Generate and validate App Store distribution archives from the reviewed main
+commit. The previous wired 1.5.1 (17) archives were for device testing.
+
 ## 1.5.1 Mac, iPhone and iPad feature architecture — 2026-12-01
 
 The seven feature entry points, their data owners and update rules are described

@@ -41,7 +41,9 @@ final class IOSFlowLiveActivityService: LiveActivityService {
         publish(content)
     }
 
-    private func publish(_ content: FlowLiveActivityContent) {
+    private func publish(_ local: FlowLiveActivityContent) {
+        let existing = activity(for: local.sessionID)
+        let content = newestPresentation(for: local, activity: existing)
         publishTimerWidget(content)
 
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
@@ -49,7 +51,6 @@ final class IOSFlowLiveActivityService: LiveActivityService {
             return
         }
 
-        let existing = activity(for: content.sessionID)
         let changesActivity = currentActivityID != nil && existing?.id != currentActivityID
         if changesActivity || currentContent?.hasSamePresentationIdentity(as: content) != true {
             updateVersion = UUID()
@@ -77,6 +78,35 @@ final class IOSFlowLiveActivityService: LiveActivityService {
             }
         }
         synchronizeRemoteBoundary()
+    }
+
+    /// ActivityKit can receive the Mac change while CloudKit has yet to import it.
+    /// Reuse just its timer projection; labels and durable session state stay local.
+    private func newestPresentation(for local: FlowLiveActivityContent,
+                                    activity: Activity<FlowActivityAttributes>?) -> FlowLiveActivityContent {
+        guard let activity, let baseline = local.runtime else { return local }
+        var result = local
+        if let remembered = currentContent, remembered.sessionID == local.sessionID,
+           let runtime = remembered.runtime, runtime > baseline {
+            result = remembered
+        }
+        let remote = activity.content.state
+        guard remote.isRemoteModeUpdate == true, let stamp = remote.runtime,
+              let current = result.runtime, stamp > current,
+              let presentation = presentationSnapshots.load(), presentation.sessionID == local.sessionID,
+              stamp.canUpdate(presentation.state.runtime, registration: remote.updateVersion,
+                              localRegistration: presentation.state.updateVersion),
+              let mode = FlowMode.persistedMode(rawValue: remote.modeRawValue) else { return result }
+        result.modeRawValue = mode.rawValue
+        result.modeName = mode.displayName
+        result.timerKind = remote.timerKind
+        result.status = remote.status
+        result.timerStartedAt = remote.timerStartedAt
+        result.plannedEndAt = remote.plannedEndAt
+        result.remainingSeconds = remote.remainingSeconds
+        result.progress = remote.progress
+        result.runtime = stamp
+        return result
     }
 
     private func observe(_ activity: Activity<FlowActivityAttributes>) {
@@ -124,8 +154,7 @@ final class IOSFlowLiveActivityService: LiveActivityService {
 
     private func synchronizeRemoteBoundary() {
         guard NotificationDeliveryRuntime.isRemoteEnabled,
-              let content = currentContent, content.supportsRemoteBoundary,
-              content.plannedEndAt.addingTimeInterval(1) > .now,
+              let content = currentContent,
               let activityID = currentActivityID, let pushToken,
               let environment = Bundle.main.object(forInfoDictionaryKey: "ThruFlowPushEnvironment") as? String,
               environment == "sandbox" || environment == "production" else {
@@ -142,7 +171,10 @@ final class IOSFlowLiveActivityService: LiveActivityService {
             status: content.status.rawValue,
             timerKind: content.timerKind.rawValue,
             timerStartedAt: content.timerStartedAt,
-            plannedEndAt: content.plannedEndAt
+            plannedEndAt: content.plannedEndAt,
+            runtime: content.runtime,
+            remainingSeconds: content.remainingSeconds,
+            progress: content.progress
         ))
     }
 

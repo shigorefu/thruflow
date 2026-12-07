@@ -62,6 +62,19 @@ struct FlowLiveActivityBoundaryTests {
         #expect(FlowLiveActivityFormatter.timeText(seconds: -75, allowsOvertime: true) == "+01:15")
     }
 
+    @Test func remoteModeRequiresCurrentRegistrationAndNonObsoleteRuntime() {
+        let now = Date.now
+        let registration = UUID()
+        let prior = FlowActivityRuntimeStamp(updatedAt: now, revision: 4, mutationID: UUID())
+        let latest = FlowActivityRuntimeStamp(updatedAt: now, revision: 5, mutationID: UUID())
+        #expect(latest.canUpdate(prior, registration: registration, localRegistration: registration))
+        #expect(latest.canUpdate(latest, registration: registration, localRegistration: registration))
+        #expect(!prior.canUpdate(latest, registration: registration, localRegistration: registration))
+        #expect(!latest.canUpdate(prior, registration: registration, localRegistration: UUID()))
+        #expect(!latest.canUpdate(prior, registration: nil, localRegistration: nil))
+        #expect(!latest.canUpdate(nil, registration: registration, localRegistration: registration))
+    }
+
     private func fixture() -> FlowLiveActivityContent {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         return FlowLiveActivityContent(

@@ -1,4 +1,5 @@
 import os
+import CloudKit
 import Foundation
 import Combine
 import LocalAuthentication
@@ -54,6 +55,7 @@ protocol RemoteNotificationTransport {
     func enroll(token: String, environment: String) async throws -> RemoteNotificationEnrollment
     func replace(_ snapshot: RemoteNotificationSnapshot) async throws -> Bool
     func replaceLiveActivityBoundary(_ snapshot: RemoteLiveActivityBoundarySnapshot) async throws -> Bool
+    func publishFlowMode(_ mode: RemoteFlowMode) async throws -> Bool
     func revoke() async throws
     func cancelPendingRequests()
     func renewed() throws -> any RemoteNotificationTransport
@@ -69,18 +71,20 @@ nonisolated struct RemoteNotificationEnrollment: Decodable, Sendable {
     let liveActivityReady: Bool
     let liveActivityRevision: Int64
     let liveActivitySupported: Bool
+    let flowModeSupported: Bool
 
     init(ready: Bool, revision: Int64, liveActivityReady: Bool = false, liveActivityRevision: Int64 = 0,
-         liveActivitySupported: Bool = false) {
+         liveActivitySupported: Bool = false, flowModeSupported: Bool = false) {
         self.ready = ready
         self.revision = revision
         self.liveActivityReady = liveActivityReady
         self.liveActivityRevision = liveActivityRevision
         self.liveActivitySupported = liveActivitySupported
+        self.flowModeSupported = flowModeSupported
     }
 
     private enum CodingKeys: String, CodingKey {
-        case ready, revision, liveActivityReady, liveActivityRevision, liveActivitySupported
+        case ready, revision, liveActivityReady, liveActivityRevision, liveActivitySupported, flowModeSupported
     }
 
     init(from decoder: any Decoder) throws {
@@ -90,6 +94,7 @@ nonisolated struct RemoteNotificationEnrollment: Decodable, Sendable {
         // An older alert-only provider remains fully usable without probing a missing endpoint.
         liveActivityReady = try values.decodeIfPresent(Bool.self, forKey: .liveActivityReady) ?? false
         liveActivityRevision = try values.decodeIfPresent(Int64.self, forKey: .liveActivityRevision) ?? 0
+        flowModeSupported = try values.decodeIfPresent(Bool.self, forKey: .flowModeSupported) ?? false
         liveActivitySupported = try values.decodeIfPresent(Bool.self, forKey: .liveActivitySupported) ?? false
     }
 }
@@ -165,6 +170,17 @@ final class NotificationDeliveryRuntime: ObservableObject {
     private var retiredTransport: (any RemoteNotificationTransport)?
     private var snapshot: RemoteNotificationSnapshot
     private var liveActivitySnapshot: RemoteLiveActivityBoundarySnapshot
+    private var pendingMode: RemoteFlowMode? {
+        didSet { if pendingMode == nil { pendingModeIsCurrent = nil } }
+    }
+    private var pendingModeIsCurrent: (@MainActor () -> Bool)?
+    private var channel: (sessionID: UUID, value: String)?
+    private var channelTask: Task<Void, Never>?
+    private var resolvingSession: UUID?
+    private var accountObserver: AnyCancellable?
+    private var accountGeneration = 0
+    private let resolveChannel: @MainActor (UUID) async throws -> String
+    private let allowsChannel: @MainActor () -> Bool
     private var liveActivityNeedsSync = true
     private var deferred: Set<String>
     private var receipts: [String: String] = [:]
@@ -187,7 +203,11 @@ final class NotificationDeliveryRuntime: ObservableObject {
          transport: (any RemoteNotificationTransport)? = nil,
          enabled: @escaping @MainActor () -> Bool = { NotificationDeliveryRuntime.isEnabled },
          now: @escaping () -> Date = { .now }, systemHooks: Bool = true,
-         supportsLiveActivities: Bool? = nil) {
+         supportsLiveActivities: Bool? = nil,
+         resolveChannel: @escaping @MainActor (UUID) async throws -> String = FlowModeChannel.resolve(sessionID:),
+         allowsChannel: @escaping @MainActor () -> Bool = { AppModelContainerFactory.usesCloudKitForCurrentProcess }) {
+        self.resolveChannel = resolveChannel
+        self.allowsChannel = allowsChannel
         self.center = center ?? SystemNotificationDeliveryCenter()
         self.defaults = defaults
         self.transport = transport
@@ -236,6 +256,9 @@ final class NotificationDeliveryRuntime: ObservableObject {
             persist()
         }
         if systemHooks {
+            accountObserver = NotificationCenter.default.publisher(for: .CKAccountChanged).sink { [weak self] _ in
+                Task { @MainActor in self?.cloudAccountChanged() }
+            }
             UserDefaults(suiteName: "group.com.shigorefu.thruflow")?.set(remoteEnabled, forKey: Self.preferenceKey)
             let delegate = RemoteNotificationPresentationDelegate(runtime: self)
             presentationDelegate = delegate
@@ -252,6 +275,8 @@ final class NotificationDeliveryRuntime: ObservableObject {
         guard remoteEnabled != value else { return }
         remoteEnabled = value
         generation += 1
+        pendingMode = nil
+        clearChannel()
         synchronization?.cancel()
         synchronization = nil
         needsSync = false
@@ -355,10 +380,70 @@ final class NotificationDeliveryRuntime: ObservableObject {
         scheduleSynchronization()
     }
 
+    private func cloudAccountChanged() {
+        accountGeneration += 1
+        pendingMode = nil
+        clearChannel()
+        setLiveActivityBoundary(nil)
+    }
+
+    func publishFlowMode(_ content: FlowLiveActivityContent,
+                         isCurrent: @escaping @MainActor () -> Bool = { true }) {
+        guard enabled(), remoteEnabled, allowsChannel(), let mode = RemoteFlowMode(content) else { return }
+        if let pendingMode, pendingMode.sessionID == mode.sessionID, pendingMode.runtime >= mode.runtime { return }
+        pendingMode = mode
+        pendingModeIsCurrent = isCurrent
+        start()
+        scheduleSynchronization()
+    }
+
+    private func clearChannel() {
+        channelTask?.cancel()
+        channelTask = nil
+        resolvingSession = nil
+        channel = nil
+    }
+
+    // Keychain and CloudKit can be temporarily unavailable. Resolve independently so
+    // ordinary alerts and the original on-device overtime registration can proceed.
+    private func sessionChannel(_ id: UUID) -> String? {
+        if let channel, channel.sessionID == id { return channel.value }
+        guard resolvingSession != id else { return nil }
+        clearChannel()
+        resolvingSession = id
+        let account = accountGeneration
+        let preference = generation
+        channelTask = Task { [weak self, resolveChannel] in
+            let value = try? await resolveChannel(id)
+            guard let self, !Task.isCancelled, self.accountGeneration == account,
+                  self.generation == preference, self.remoteEnabled, self.resolvingSession == id else { return }
+            self.channelTask = nil
+            self.resolvingSession = nil
+            guard self.pendingMode?.sessionID == id || self.liveActivitySnapshot.event?.sessionID == id else { return }
+            guard let value else { self.scheduleRetry(); return }
+            self.channel = (id, value)
+            if self.liveActivitySnapshot.event?.sessionID == id {
+                self.liveActivityChanged()
+            } else {
+                self.scheduleSynchronization()
+            }
+        }
+        return nil
+    }
+
     /// Replaces only the ActivityKit lane. Its immutable version belongs to the iOS
     /// adapter's matching local presentation snapshot, including token rotations.
     func setLiveActivityBoundary(_ event: RemoteLiveActivityBoundaryEvent?) {
-        guard supportsLiveActivities, enabled(), remoteEnabled, liveActivitySnapshot.event != event else { return }
+        guard supportsLiveActivities, enabled(), remoteEnabled else { return }
+        var event = event
+        if let value = event, value.runtime != nil, !allowsChannel() { event = value.legacyBoundary(at: now()) }
+        if let previous = liveActivitySnapshot.event, var next = event, next.runtime != nil {
+            // A clock refresh alone must not enqueue an upload or rotate the registration.
+            next.remainingSeconds = previous.remainingSeconds
+            next.progress = previous.progress
+            if next == previous { return }
+        }
+        guard liveActivitySnapshot.event != event else { return }
         start()
         liveActivitySnapshot.event = event
         liveActivityChanged()
@@ -515,12 +600,13 @@ final class NotificationDeliveryRuntime: ObservableObject {
         repeat {
             await localWorker?.value
             await synchronization?.value
+            await channelTask?.value
             let pendingRevocations = revocations
             revocations.removeAll()
             for revocation in pendingRevocations { await revocation.value }
             // A local fallback ACK may enqueue a new synchronization while an
             // earlier one was awaited. Drain that work too, excluding future retries.
-        } while localWorker != nil || synchronization != nil || !revocations.isEmpty
+        } while localWorker != nil || synchronization != nil || channelTask != nil || !revocations.isEmpty
     }
 
     private func queueAdd(_ request: UNNotificationRequest, event: RemoteNotificationEvent,
@@ -594,6 +680,23 @@ final class NotificationDeliveryRuntime: ObservableObject {
                 scheduleRetry()
             }
             guard registered, remoteEnabled, generation == expectedGeneration, !Task.isCancelled else { return }
+            if enrollment.flowModeSupported, let mode = pendingMode {
+                do {
+                    var sent = mode
+                    // Offline commands expire; an old Mac must not revive a past session's timer.
+                    if pendingModeIsCurrent?() == true, now().timeIntervalSince(mode.runtime.updatedAt) < 15 * 60 {
+                        if let value = sessionChannel(mode.sessionID) {
+                            sent.channel = value
+                            guard try await transport.publishFlowMode(sent) else { scheduleRetry(); return }
+                            if pendingMode == mode { pendingMode = nil }
+                        }
+                    } else {
+                        pendingMode = nil
+                    }
+                } catch {
+                    if generation == expectedGeneration, !Task.isCancelled { scheduleRetry() }
+                }
+            }
             // Alert acceptance/failure never acknowledges, cancels or blocks this separate lane.
             if supportsLiveActivities {
                 if enrollment.liveActivityReady || (enrollment.liveActivitySupported && liveActivitySnapshot.event == nil) {
@@ -643,19 +746,36 @@ final class NotificationDeliveryRuntime: ObservableObject {
         if enrollment.liveActivityRevision != liveActivitySnapshot.revision {
             liveActivityNeedsSync = true
         }
+        let resolvedChannel: String?
+        if let event = liveActivitySnapshot.event, event.runtime != nil, enrollment.flowModeSupported, allowsChannel() {
+            resolvedChannel = sessionChannel(event.sessionID)
+        } else {
+            resolvedChannel = nil
+        }
         guard liveActivityNeedsSync else { return }
         if liveActivitySnapshot.revision <= enrollment.liveActivityRevision {
             guard enrollment.liveActivityRevision < Int64.max else { return }
             liveActivitySnapshot.revision = enrollment.liveActivityRevision + 1
         }
         persistLiveActivityRevision()
-        let sent = liveActivitySnapshot
+        let source = liveActivitySnapshot
+        var sent = source
+        if var event = source.event, event.runtime != nil {
+            if let resolvedChannel {
+                event.channel = resolvedChannel
+                sent.event = event
+            } else {
+                sent.event = event.legacyBoundary(at: now())
+            }
+        }
+        guard registered, remoteEnabled, generation == expectedGeneration,
+              liveActivitySnapshot == source, !Task.isCancelled else { return }
         do {
             let accepted = try await transport.replaceLiveActivityBoundary(sent)
             guard registered, remoteEnabled, generation == expectedGeneration, !Task.isCancelled else { return }
             guard accepted else { scheduleRetry(); return }
             // A late ACK cannot discard a newer pause/cancel/context/token revision.
-            if liveActivitySnapshot == sent { liveActivityNeedsSync = false }
+            if liveActivitySnapshot == source { liveActivityNeedsSync = false }
         } catch {
             if generation == expectedGeneration, !Task.isCancelled { scheduleRetry() }
         }
@@ -773,6 +893,12 @@ private final class HTTPRemoteNotificationTransport: RemoteNotificationTransport
         let data = try await put(path: "v1/installations/\(identity.id)/live-activity", body: JSONEncoder().encode(snapshot))
         let response = try JSONDecoder().decode(Accepted.self, from: data)
         return response.accepted && response.revision == snapshot.revision
+    }
+    func publishFlowMode(_ mode: RemoteFlowMode) async throws -> Bool {
+        guard mode.channel != nil else { return false }
+        let data = try await put(path: "v1/installations/\(identity.id)/flow-mode", body: JSONEncoder().encode(mode))
+        let response = try JSONDecoder().decode(Accepted.self, from: data)
+        return response.accepted && response.revision == Int64(mode.runtime.revision)
     }
     func cancelPendingRequests() { session.invalidateAndCancel() }
 

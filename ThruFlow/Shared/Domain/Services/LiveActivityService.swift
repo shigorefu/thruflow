@@ -59,6 +59,24 @@ enum FlowLiveActivityBoundaryPolicy {
     }
 }
 
+/// The same ordering used to reconcile persisted FlowSession edits, available to the widget extension.
+nonisolated struct FlowActivityRuntimeStamp: Codable, Comparable, Hashable, Sendable {
+    let updatedAt: Date
+    let revision: Int
+    let mutationID: UUID
+
+    func canUpdate(_ local: Self?, registration: UUID?, localRegistration: UUID?) -> Bool {
+        guard let local, let registration, registration == localRegistration else { return false }
+        return self >= local
+    }
+
+    static func < (lhs: Self, rhs: Self) -> Bool {
+        if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt < rhs.updatedAt }
+        if lhs.revision != rhs.revision { return lhs.revision < rhs.revision }
+        return lhs.mutationID.uuidString < rhs.mutationID.uuidString
+    }
+}
+
 struct FlowLiveActivityContent: Equatable {
     var sessionID: UUID
     var taskEmoji: String
@@ -75,6 +93,8 @@ struct FlowLiveActivityContent: Equatable {
     var remainingSeconds: Int
     var progress: Double
     var updatedAt: Date
+
+    var runtime: FlowActivityRuntimeStamp? = nil
 
     /// A server boundary is a presentation update, never an adaptive focus transition.
     var supportsRemoteBoundary: Bool {

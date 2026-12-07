@@ -35,47 +35,34 @@ private struct IOSSearchToolbarModifier: ViewModifier {
 private struct IOSSearchNavigationModifier: ViewModifier {
     let title: String
     @Binding var text: String
-    @State private var isPresented = false
-    @FocusState private var isFocused: Bool
+    @State private var showsSearch = false
 
     func body(content: Content) -> some View {
         content
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    if isPresented {
-                        TextField(String(localized: "検索"), text: $text)
-                            .textFieldStyle(.roundedBorder)
-                            .submitLabel(.search)
-                            .focused($isFocused)
-                            .onAppear { isFocused = true }
-                    } else {
-                        IOSNavigationTitleLabel(title: title)
-                    }
+            .background {
+                if showsSearch {
+                    Color.clear
+                        .frame(width: 0, height: 0)
+                        .searchable(text: $text, isPresented: $showsSearch, placement: .toolbar,
+                                    prompt: Text(String(localized: "検索")))
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if isPresented {
+            }
+            .toolbar {
+                if !showsSearch {
+                    ToolbarItem(placement: .topBarTrailing) {
                         Button {
-                            isFocused = false
-                            text = ""
-                            isPresented = false
+                            showsSearch = true
                         } label: {
-                            Image(systemName: "xmark")
+                            Label(String(localized: "検索"), systemImage: "magnifyingglass")
                         }
-                        .accessibilityLabel(String(localized: "閉じる"))
-                        .keyboardShortcut(.cancelAction)
-                    } else {
-                        Button {
-                            isPresented = true
-                        } label: {
-                            Image(systemName: "magnifyingglass")
-                        }
-                        .accessibilityLabel(String(localized: "検索"))
                         .keyboardShortcut("f", modifiers: .command)
                     }
                 }
+            }
+            .onChange(of: showsSearch) { _, presented in
+                if !presented { text = "" }
             }
     }
 }

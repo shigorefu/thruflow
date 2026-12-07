@@ -25,6 +25,69 @@ struct NotificationDeliveryRuntimeTests {
         #expect(Set(alertPayload.keys) == ["revision", "events"])
     }
 
+    @Test func compatibleReceiverRegistersMetadataAndAnOldServerGetsOnlyTheBoundary() async throws {
+        let f = Fixture()
+        defer { f.clean() }
+        let capability = String(repeating: "ab", count: 32)
+        let runtime = NotificationDeliveryRuntime(center: f.center, defaults: f.defaults, transport: f.transport,
+            enabled: { true }, systemHooks: false, supportsLiveActivities: true,
+            resolveChannel: { _ in capability }, allowsChannel: { true })
+        var event = f.boundary()
+        event.runtime = FlowActivityRuntimeStamp(updatedAt: .now, revision: 3, mutationID: UUID())
+        event.remainingSeconds = 120
+        event.progress = 0.4
+        f.transport.liveActivityReady = true
+        runtime.setLiveActivityBoundary(event)
+        runtime.registerDeviceToken(Data([1]), environment: "sandbox")
+        await runtime.waitUntilIdle()
+        let legacy = try #require(f.transport.liveActivitySnapshots.last?.event)
+        #expect(legacy.runtime == nil && legacy.channel == nil)
+        f.transport.flowModeSupported = true
+        runtime.registerDeviceToken(Data([1]), environment: "sandbox")
+        await runtime.waitUntilIdle()
+        let extended = try #require(f.transport.liveActivitySnapshots.last?.event)
+        #expect(extended.channel == capability && extended.runtime == event.runtime)
+        let uploads = f.transport.liveActivitySnapshots.count
+        event.remainingSeconds = 118
+        event.progress = 0.41
+        runtime.setLiveActivityBoundary(event)
+        await runtime.waitUntilIdle()
+        #expect(f.transport.liveActivitySnapshots.count == uploads)
+        runtime.setLiveActivityBoundary(nil)
+        await runtime.waitUntilIdle()
+        #expect(f.transport.liveActivitySnapshots.last?.event == nil)
+    }
+
+    @Test func modePublisherRequiresChannelAndKeepsOnlyLatestPendingCommit() async throws {
+        let f = Fixture()
+        defer { f.clean() }
+        let capability = String(repeating: "ef", count: 32)
+        let runtime = NotificationDeliveryRuntime(center: f.center, defaults: f.defaults, transport: f.transport,
+            enabled: { true }, systemHooks: false, supportsLiveActivities: false,
+            resolveChannel: { _ in capability }, allowsChannel: { true })
+        f.transport.flowModeSupported = true
+        let stamp = FlowActivityRuntimeStamp(updatedAt: .now, revision: 7, mutationID: UUID())
+        var content = FlowLiveActivityContent(sessionID: UUID(), taskEmoji: "", taskTitle: "private",
+            areaEmoji: "", areaName: "private", areaColorHex: "", modeRawValue: "sprint", modeName: "",
+            status: .focus, timerKind: .focus, timerStartedAt: .now, plannedEndAt: f.fireDate,
+            remainingSeconds: 720, progress: 0, updatedAt: .now, runtime: stamp)
+        runtime.publishFlowMode(content)
+        content.runtime = FlowActivityRuntimeStamp(updatedAt: stamp.updatedAt, revision: 8, mutationID: UUID())
+        content.modeRawValue = "fiftyTen"
+        runtime.publishFlowMode(content)
+        runtime.registerDeviceToken(Data([1]), environment: "sandbox")
+        await runtime.waitUntilIdle()
+        #expect(f.transport.modePublications.count == 1)
+        let sent = try #require(f.transport.modePublications.first)
+        #expect(sent.runtime == content.runtime && sent.channel == capability && sent.modeRawValue == "fiftyTen")
+        let data = try JSONEncoder().encode(sent)
+        #expect(!String(decoding: data, as: UTF8.self).contains("private"))
+        runtime.setRemoteEnabled(false)
+        runtime.publishFlowMode(content)
+        await runtime.waitUntilIdle()
+        #expect(f.transport.modePublications.count == 1)
+    }
+
     @Test func legacyEnrollmentDisablesOnlyTheUnsupportedActivityLane() async throws {
         let old = try JSONDecoder().decode(RemoteNotificationEnrollment.self,
             from: Data(#"{"ready":true,"revision":12}"#.utf8))
@@ -625,6 +688,7 @@ private final class FakeRemoteTransport: RemoteNotificationTransport {
     var ready = true
     var liveActivityReady = false
     var liveActivitySupported = false
+    var flowModeSupported = false
     var liveActivityRevision: Int64 = 0
     var liveActivitySnapshots: [RemoteLiveActivityBoundarySnapshot] = []
     var onLiveActivityReplace: (() -> Void)?
@@ -658,7 +722,7 @@ private final class FakeRemoteTransport: RemoteNotificationTransport {
         onEnroll = nil
         return RemoteNotificationEnrollment(ready: ready, revision: revision,
             liveActivityReady: liveActivityReady, liveActivityRevision: liveActivityRevision,
-            liveActivitySupported: liveActivitySupported)
+            liveActivitySupported: liveActivitySupported, flowModeSupported: flowModeSupported)
     }
     func replace(_ snapshot: RemoteNotificationSnapshot) async throws -> Bool {
         snapshots.append(snapshot)
@@ -669,6 +733,11 @@ private final class FakeRemoteTransport: RemoteNotificationTransport {
         onReplaceAsync = nil
         await asyncCallback?()
         if failsAlerts { throw URLError(.notConnectedToInternet) }
+        return true
+    }
+    var modePublications: [RemoteFlowMode] = []
+    func publishFlowMode(_ mode: RemoteFlowMode) async throws -> Bool {
+        modePublications.append(mode)
         return true
     }
     func replaceLiveActivityBoundary(_ snapshot: RemoteLiveActivityBoundarySnapshot) async throws -> Bool {

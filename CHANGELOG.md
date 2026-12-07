@@ -5,7 +5,7 @@ Release dates below record GitHub publication in Asia/Tokyo (JST).
 
 ## [Unreleased 1.5.1]
 
-Candidate version **1.5.1**, build **17**, on the development branch.
+Candidate version **1.5.1**, build **18**. See the [localized release notes](docs/releases/1.5.1.md).
 App Store publication is tracked separately in [Release](docs/RELEASE.md).
 
 - Limit Task title suggestions to the selected Area across Mac, iPhone, iPad and Watch.
