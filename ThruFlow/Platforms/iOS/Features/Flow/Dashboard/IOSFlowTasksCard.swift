@@ -7,11 +7,7 @@ struct IOSFlowTasksCard: View {
     private var isLoading: Bool { cards.todoGroups == nil }
     private var todos: [Todo] {
         guard let groups = cards.todoGroups else { return [] }
-        return switch cards.taskFilter {
-        case .task: groups.standard
-        case .habit: groups.habits
-        case .nice: groups.nice
-        }
+        return cards.taskFilter.todos(in: groups)
     }
     let onAddTask: () -> Void
     let onOpenTasks: () -> Void
@@ -39,7 +35,7 @@ struct IOSFlowTasksCard: View {
 
             Picker(String(localized: "表示"), selection: $cards.taskFilter) {
                 ForEach(IOSDashboardTaskFilter.allCases) { filter in
-                    Text(filter.title).tag(filter)
+                    Text(verbatim: filter.label(for: cards.todoGroups)).tag(filter)
                 }
             }
             .pickerStyle(.segmented)
@@ -81,6 +77,24 @@ enum IOSDashboardTaskFilter: String, CaseIterable, Identifiable {
     case nice
 
     var id: String { rawValue }
+
+    @MainActor
+    func todos(in groups: FlowDashboardTodoGroups) -> [Todo] {
+        switch self {
+        case .task: groups.standard
+        case .habit: groups.habits
+        case .nice: groups.nice
+        }
+    }
+
+    @MainActor
+    func label(for groups: FlowDashboardTodoGroups?) -> String {
+        guard let groups else { return title }
+        let items = todos(in: groups)
+        guard !items.isEmpty else { return "\(title) 0" }
+        let completed = items.lazy.filter { $0.isCompleted }.count
+        return "\(title) \(completed)/\(items.count)"
+    }
 
     var title: String {
         switch self {

@@ -354,5 +354,6 @@ private extension View {
         .environmentObject(ActiveFlowStore())
         .environmentObject(OnboardingStore())
         .environmentObject(connectors)
+        .environmentObject(MacEditorWindows())
         .modelContainer(for: [Area.self, Todo.self, FlowSession.self, FlowSegment.self, FlowBreak.self], inMemory: true)
 }

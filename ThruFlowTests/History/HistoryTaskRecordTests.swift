@@ -91,6 +91,53 @@ struct HistoryTaskRecordTests {
         #expect(result.map(\.id) == [selected.id])
     }
 
+#if os(macOS)
+    @Test(arguments: [TodoMeasurement.checkbox, .minutes])
+    func quickCreatedHistoricalTaskStaysSelectableBeforeDayBoundary(
+        measurement: TodoMeasurement
+    ) throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        var userCalendar = Calendar(identifier: .gregorian)
+        userCalendar.timeZone = TimeZone(identifier: "America/New_York")!
+        let recordedAt = userCalendar.date(from: DateComponents(
+            year: 2026, month: 11, day: 1, hour: 2
+        ))!
+        let taskDay = AppDayBoundary(hour: 4).day(
+            containing: recordedAt, calendar: userCalendar
+        )
+        let expectedDay = userCalendar.date(from: DateComponents(
+            year: 2026, month: 10, day: 31
+        ))!
+        let scheduledDate = QuickTodoDate.custom(taskDay).resolvedDate(
+            calendar: userCalendar, dayBoundary: AppDayBoundary(hour: 4)
+        )
+        let draft = TodoDraft(
+            title: "Forgotten work", measurement: measurement,
+            plannedAmount: measurement == .checkbox ? nil : 60,
+            scheduledDate: scheduledDate
+        )
+        let todo = try TaskEditingService().save(draft: draft, modelContext: context)
+        let editor = HistoryTaskRecordEditor(calendar: userCalendar)
+
+        #expect(taskDay == expectedDay)
+        #expect(todo.scheduledDate == expectedDay)
+        #expect(editor.availableTodos(on: taskDay, from: [todo]).map(\.id) == [todo.id])
+        #expect(!todo.isCompleted)
+        #expect(try context.fetch(FetchDescriptor<FlowSession>()).isEmpty)
+
+        let area = try #require(todo.area)
+        let result = try editor.recordFlow(
+            todo: todo, area: area, recordedAt: recordedAt, mode: .sprint,
+            focusSeconds: 12 * 60, modelContext: context
+        )
+        #expect(result.flowSession?.todo?.id == todo.id)
+        #expect(result.flowSession?.startedAt == recordedAt)
+        #expect(!todo.isCompleted)
+        #expect(todo.actualProgress == (measurement == .checkbox ? 0 : 12))
+    }
+#endif
+
     @Test func recordingExistingCheckboxStoresHistoricalCompletionWithoutFlow() throws {
         let container = try makeContainer()
         let context = container.mainContext

@@ -6,6 +6,7 @@ struct IOSDashboardStatisticsView: View {
     @Bindable var cards: IOSFlowDashboardCards
     let isVisible: Bool
     @State private var exposed = false
+    @State private var entryEdge: Edge = .trailing
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -22,37 +23,18 @@ struct IOSDashboardStatisticsView: View {
                 }
             }
 
-            Text(cards.statisticsPage.title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-
-            Group {
-                switch cards.statisticsPage {
-                case .distribution:
-                    if let snapshot = cards.distribution {
-                        IOSDashboardDistributionPage(
-                            snapshot: snapshot,
-                            distributionMode: $cards.distributionMode
-                        )
-                    } else {
-                        loadingPage
-                    }
-                case .trend:
-                    if let trend = cards.trend {
-                        IOSDashboardTrendPage(trend: trend)
-                    } else {
-                        loadingPage
-                    }
-                case .achievement:
-                    if let todoGroups = cards.todoGroups {
-                        IOSDashboardAchievementPage(todoGroups: todoGroups)
-                    } else {
-                        loadingPage
-                    }
+            ZStack(alignment: .topLeading) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(cards.statisticsPage.title)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    pageContent
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .id(cards.statisticsPage)
+                .transition(reduceMotion ? .identity : .push(from: entryEdge))
             }
-            .id(cards.statisticsPage)
-            .transition(reduceMotion ? .identity : .opacity)
+            .clipped()
         }
         .padding(16)
         .frame(maxWidth: .infinity, minHeight: 330, alignment: .topLeading)
@@ -68,6 +50,33 @@ struct IOSDashboardStatisticsView: View {
         }
     }
 
+    @ViewBuilder
+    private var pageContent: some View {
+        switch cards.statisticsPage {
+        case .distribution:
+            if let snapshot = cards.distribution {
+                IOSDashboardDistributionPage(
+                    snapshot: snapshot,
+                    distributionMode: $cards.distributionMode
+                )
+            } else {
+                loadingPage
+            }
+        case .trend:
+            if let trend = cards.trend {
+                IOSDashboardTrendPage(trend: trend)
+            } else {
+                loadingPage
+            }
+        case .achievement:
+            if let todoGroups = cards.todoGroups {
+                IOSDashboardAchievementPage(todoGroups: todoGroups)
+            } else {
+                loadingPage
+            }
+        }
+    }
+
     private var loadingPage: some View {
         ProgressView()
             .frame(maxWidth: .infinity, minHeight: 220)
@@ -78,6 +87,7 @@ struct IOSDashboardStatisticsView: View {
         guard let current = pages.firstIndex(of: cards.statisticsPage) else { return }
         let next = (current + offset + pages.count) % pages.count
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
+            entryEdge = offset > 0 ? .trailing : .leading
             cards.statisticsPage = pages[next]
         }
     }

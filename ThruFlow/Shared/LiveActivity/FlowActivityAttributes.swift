@@ -18,6 +18,8 @@ nonisolated struct FlowActivityAttributes: ActivityAttributes {
         var remainingSeconds: Int
         var progress: Double
         var updatedAt: Date
+        var updateVersion: UUID? = nil
+        var isBoundaryUpdate: Bool? = nil
 
         enum CodingKeys: String, CodingKey {
             case taskEmoji
@@ -34,6 +36,8 @@ nonisolated struct FlowActivityAttributes: ActivityAttributes {
             case remainingSeconds
             case progress
             case updatedAt
+            case updateVersion
+            case isBoundaryUpdate
         }
 
         var timerRange: ClosedRange<Date> {
@@ -110,6 +114,67 @@ extension FlowLiveActivityContent {
             progress: progress,
             updatedAt: updatedAt
         )
+    }
+}
+
+/// Local presentation data stays in the App Group. The server receives only timer metadata.
+nonisolated struct FlowActivityPresentationSnapshot: Codable, Equatable {
+    let sessionID: UUID
+    let state: FlowActivityAttributes.ContentState
+}
+
+nonisolated struct FlowActivityPresentationSnapshotStore {
+    private static let key = "flow.liveActivity.presentation.v1"
+    private let defaults: UserDefaults?
+
+    init(defaults: UserDefaults? = UserDefaults(suiteName: FlowTimerWidgetSnapshotStore.appGroupIdentifier)) {
+        self.defaults = defaults
+    }
+
+    func save(sessionID: UUID, state: FlowActivityAttributes.ContentState) {
+        let snapshot = FlowActivityPresentationSnapshot(sessionID: sessionID, state: state)
+        guard let data = try? JSONEncoder().encode(snapshot) else { return }
+        defaults?.set(data, forKey: Self.key)
+    }
+
+    func load() -> FlowActivityPresentationSnapshot? {
+        guard let data = defaults?.data(forKey: Self.key) else { return nil }
+        return try? JSONDecoder().decode(FlowActivityPresentationSnapshot.self, from: data)
+    }
+
+    func clear() {
+        defaults?.removeObject(forKey: Self.key)
+    }
+}
+
+extension FlowActivityAttributes.ContentState {
+    func resolvingLocalPresentation(
+        sessionID: UUID,
+        isStale: Bool,
+        now: Date = .now,
+        snapshot: FlowActivityPresentationSnapshot? = FlowActivityPresentationSnapshotStore().load()
+    ) -> Self {
+        guard let snapshot, snapshot.sessionID == sessionID else {
+            guard isBoundaryUpdate == true else { return self }
+            var fallback = self
+            fallback.taskEmoji = timerKind == .breakTime ? "☕️" : "🎯"
+            fallback.taskTitle = statusTitle
+            fallback.areaEmoji = fallback.taskEmoji
+            fallback.areaName = ""
+            return fallback
+        }
+        // Boundary pushes contain generic presentation fields. A later local
+        // pause, seek or phase change always wins, including after a late push.
+        var resolved = isBoundaryUpdate == true || snapshot.state.updatedAt > updatedAt ? snapshot.state : self
+        if FlowLiveActivityBoundaryPolicy.showsOvertime(
+            sourceVersion: updateVersion, localVersion: resolved.updateVersion,
+            isBoundaryUpdate: isBoundaryUpdate == true, isStale: isStale,
+            status: resolved.status, timerKind: resolved.timerKind,
+            modeRawValue: resolved.modeRawValue, plannedEndAt: resolved.plannedEndAt, now: now
+        ) {
+            resolved.remainingSeconds = min(-1, -Int(now.timeIntervalSince(resolved.plannedEndAt)))
+        }
+        return resolved
     }
 }
 #endif

@@ -9,7 +9,7 @@ import threading
 import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, PropertyMock
 import uuid
 
 import server
@@ -30,6 +30,20 @@ def event(fire_at=1000, identifier="flow.focusFinished.test", version=None, **ch
 
 def snapshot(events, revision=1):
     return {"revision": revision, "events": events}
+
+
+def live_event(fire_at=1000, **changes):
+    value = {"activityID": str(uuid.uuid4()), "token": "d" * 64, "environment": "sandbox",
+             "sessionID": str(uuid.uuid4()), "version": str(uuid.uuid4()),
+             "modeRawValue": "twentyFiveFive", "status": "focus", "timerKind": "focus",
+             "timerStartedAt": fire_at - 61 - server.REFERENCE_DATE_OFFSET,
+             "plannedEndAt": fire_at - 1 - server.REFERENCE_DATE_OFFSET}
+    value.update(changes)
+    return value
+
+
+def live_snapshot(value, revision=1):
+    return {"revision": revision, "event": value}
 
 
 class FakeAPNs:
@@ -527,6 +541,165 @@ class SchedulingTests(unittest.TestCase):
                 reopened.close()
 
 
+class LiveActivityTests(unittest.TestCase):
+    def setUp(self):
+        self.store = server.Store(":memory:")
+        self.store.register(INSTALLATION, SECRET, dict(REGISTRATION, platform="iOS"), 999)
+
+    def tearDown(self):
+        self.store.close()
+
+    def put(self, value, revision=1, now=999):
+        return self.store.replace_live_activity(INSTALLATION, SECRET, live_snapshot(value, revision), now)
+
+    def test_lanes_have_independent_revisions_and_cancellations(self):
+        self.store.replace(INSTALLATION, SECRET, snapshot([event(1001)], 7), 999)
+        self.put(live_event(), 1)
+        self.assertEqual(self.store.revision(INSTALLATION, SECRET), 7)
+        self.assertEqual(self.store.live_activity_revision(INSTALLATION, SECRET), 1)
+        self.store.replace(INSTALLATION, SECRET, snapshot([], 8), 999)
+        claimed = self.store.claim(1000)
+        self.assertEqual(claimed["transport_kind"], "liveactivity")
+        self.assertTrue(self.store.current(claimed))
+        self.put(None, 2, 1000)
+        self.assertFalse(self.store.current(claimed))
+        self.store.replace(INSTALLATION, SECRET, snapshot([event(1001)], 9), 1000)
+        self.assertEqual(self.store.claim(1001)["transport_kind"], "alert")
+
+    def test_live_410_never_disables_alert_token(self):
+        self.put(live_event())
+        self.store.replace(INSTALLATION, SECRET, snapshot([event(1001)]), 999)
+        apns = FakeAPNs([410, 200])
+        worker = server.Worker(self.store, apns, lambda: 1001)
+        worker.step()
+        self.assertEqual(self.store.db.execute("SELECT token FROM installations").fetchone()[0], TOKEN)
+        worker.step()
+        self.assertEqual([value["transport_kind"] for value in apns.sent], ["liveactivity", "alert"])
+        self.assertEqual(apns.sent[0]["token"], "d" * 64)
+
+    def test_alert_410_does_not_disable_activity_token_or_idle_deadline(self):
+        self.store.replace(INSTALLATION, SECRET, snapshot([event()]), 999)
+        self.put(live_event(1001))
+        first = self.store.claim(1000)
+        self.store.finish(first, 410, 1000)
+        self.assertEqual(self.store.next_deadline(), 1001)
+        second = self.store.claim(1001)
+        self.assertEqual(second["transport_kind"], "liveactivity")
+        self.assertTrue(self.store.current(second))
+
+    def test_superseded_claim_and_revocation_cannot_finish_new_version(self):
+        self.put(live_event())
+        first = self.store.claim(1000)
+        self.put(live_event(1002), 2, 1000)
+        self.assertFalse(self.store.current(first))
+        self.store.finish(first, 410, 1000)
+        second = self.store.claim(1002)
+        self.assertTrue(self.store.current(second))
+        self.store.revoke(INSTALLATION, SECRET, 1002)
+        self.assertFalse(self.store.current(second))
+        self.assertEqual(self.store.db.execute("SELECT count(*) FROM events").fetchone()[0], 0)
+
+    def test_retry_and_late_registration_use_existing_bounded_worker(self):
+        self.put(live_event(), now=1026)
+        self.assertIsNone(self.store.claim(1026))
+        self.assertEqual(self.store.db.execute("SELECT state FROM events").fetchone()[0], "expired")
+        self.put(live_event(2000), 2, 1999)
+        apns = FakeAPNs([503] * 10)
+        worker = server.Worker(self.store, apns, lambda: 2000)
+        for now in [2000, 2001, 2003, 2007, 2015, 2023]:
+            worker.clock = lambda now=now: now
+            worker.step()
+        self.assertEqual(len(apns.sent), 5)
+        row = self.store.db.execute("SELECT state,activity_token,activity_state FROM events").fetchone()
+        self.assertEqual(tuple(row), ("expired", "", ""))
+
+    def test_version_immutability_idempotence_and_ack_negotiation(self):
+        value = live_event()
+        generation = self.store.generation
+        self.put(value)
+        self.assertEqual(self.store.generation, generation + 1)
+        self.put(value)
+        self.assertEqual(self.store.generation, generation + 1)
+        self.put(value, 2)
+        for replacement in [dict(value, token="e" * 64), dict(value, sessionID=str(uuid.uuid4()))]:
+            with self.assertRaises(server.RequestError) as error:
+                self.put(replacement, 3)
+            self.assertEqual(error.exception.code, "version_reused")
+        with self.assertRaises(server.RequestError) as error:
+            self.put(None, 1)
+        self.assertEqual(error.exception.code, "stale_revision")
+        self.store.register(INSTALLATION, SECRET, dict(REGISTRATION, platform="iOS"), 1000)
+        self.assertEqual(self.store.live_activity_revision(INSTALLATION, SECRET), 2)
+
+    def test_payload_preserves_reference_dates_without_alert_or_user_text(self):
+        value = live_event()
+        self.put(value)
+        claimed = self.store.claim(1000)
+        payload = server.live_activity_payload(claimed, 1000)
+        self.assertEqual(set(payload["aps"]), {"timestamp", "event", "content-state"})
+        self.assertEqual(payload["aps"]["timestamp"], 1000)
+        self.assertEqual(payload["aps"]["event"], "update")
+        state = payload["aps"]["content-state"]
+        self.assertEqual(state["plannedEndAt"], value["plannedEndAt"])
+        self.assertEqual(state["updateVersion"], value["version"])
+        self.assertTrue(state["isBoundaryUpdate"])
+        self.assertEqual(state["remainingSeconds"], -1)
+        self.assertEqual(state["updatedAt"], value["plannedEndAt"] + 1)
+        self.assertEqual(state["directionName"], "")
+        self.assertEqual(state["taskTitle"], "")
+        self.assertLess(len(server.canonical(payload).encode()), 4000)
+
+    def test_validation_is_strict_and_adaptive_break_only(self):
+        for changes in [{"taskTitle": "Private"}, {"status": "paused"}, {"timerKind": "breakTime"},
+                        {"modeRawValue": "adaptive"}, {"plannedEndAt": float("nan")},
+                        {"plannedEndAt": True}, {"token": "invalid"}]:
+            with self.subTest(changes=changes), self.assertRaises(server.RequestError):
+                server.validate_live_activity(live_snapshot(live_event(**changes)), 999)
+        revision, events, _ = server.validate_live_activity(live_snapshot(live_event(
+            modeRawValue="adaptive", status="breakTime", timerKind="breakTime")), 999)
+        self.assertEqual(revision, 1)
+        self.assertEqual(json.loads(events[0]["activity_state"])["timerKind"], "breakTime")
+        with self.assertRaises(server.RequestError):
+            server.validate_events(snapshot([event(identifier=server.LIVE_ACTIVITY_IDENTIFIER)]), 999)
+
+    def test_apns_transport_uses_activity_token_topic_and_push_type(self):
+        self.put(live_event())
+        claimed = self.store.claim(1000)
+        apns = server.APNs()
+        with patch.object(server.APNs, "ready", new_callable=PropertyMock, return_value=True), \
+             patch.object(apns, "authorization", return_value="test-auth"), \
+             patch.object(server.subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout=b"200")) as run:
+            self.assertEqual(apns.send(claimed, 1000), 200)
+        config = run.call_args.kwargs["input"].decode()
+        self.assertIn("apns-push-type: liveactivity", config)
+        self.assertIn(apns.topic + ".push-type.liveactivity", config)
+        self.assertIn("/3/device/" + "d" * 64, config)
+        self.assertNotIn("/3/device/" + TOKEN, config)
+        self.assertNotIn("mutable-content", config)
+        self.assertNotIn("d" * 64, " ".join(run.call_args.args[0]))
+
+    def test_additive_migration_preserves_legacy_alert_and_independent_lane(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "queue.sqlite")
+            old = server.Store(path)
+            old.register(INSTALLATION, SECRET, dict(REGISTRATION, platform="iOS"), 999)
+            old.replace(INSTALLATION, SECRET, snapshot([event()]), 999)
+            old.close()
+            with sqlite3.connect(path) as legacy:
+                for column in ["transport_kind", "activity_token", "activity_environment", "activity_state"]:
+                    legacy.execute("ALTER TABLE events DROP COLUMN " + column)
+                for column in ["live_activity_revision", "live_activity_snapshot_hash"]:
+                    legacy.execute("ALTER TABLE installations DROP COLUMN " + column)
+            migrated = server.Store(path)
+            try:
+                self.assertEqual(migrated.claim(1000)["transport_kind"], "alert")
+                migrated.replace_live_activity(INSTALLATION, SECRET, live_snapshot(live_event(1001)), 1000)
+                self.assertEqual(migrated.claim(1001)["transport_kind"], "liveactivity")
+            finally:
+                migrated.close()
+
+
 class HTTPTests(unittest.TestCase):
     def setUp(self):
         self.store = server.Store(":memory:")
@@ -577,7 +750,7 @@ class HTTPTests(unittest.TestCase):
 
     def test_readiness_false_registers_but_never_acknowledges_schedule(self):
         self.assertEqual(self.request("GET", "/health"), (200, {"ready": False}))
-        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": False, "revision": 0}))
+        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": False, "revision": 0, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
         status, body = self.request("PUT", self.path + "/schedule", snapshot([]))
         self.assertEqual((status, body["error"]), (503, "provider_unavailable"))
         self.assertIsNone(self.store.db.execute("SELECT revision FROM installations").fetchone()[0])
@@ -590,14 +763,14 @@ class HTTPTests(unittest.TestCase):
 
     def test_validated_snapshot_ack_revision_idempotence_and_cancel(self):
         self.apns.ready = True
-        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": True, "revision": 0}))
+        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": True, "revision": 0, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
         value = snapshot([event(fire_at=time.time() + 10)])
         self.assertEqual(self.request("PUT", self.path + "/schedule", value), (200, {"accepted": True, "revision": 1}))
         self.assertEqual(self.request("PUT", self.path + "/schedule", value)[0], 200)
         self.assertEqual(self.request("PUT", self.path + "/schedule", snapshot([]))[0], 409)
         self.assertEqual(self.request("PUT", self.path + "/schedule", snapshot([], 2))[0], 200)
         self.assertEqual(self.store.db.execute("SELECT state FROM events").fetchone()[0], "cancelled")
-        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": True, "revision": 2}))
+        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": True, "revision": 2, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
 
     def test_delete_revokes_existing_and_pre_enrollment_identity_without_readiness(self):
         self.request("PUT", self.path, REGISTRATION)
@@ -611,6 +784,27 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(self.request("DELETE", self.path + "/schedule")[0], 404)
         self.assertEqual(self.request("DELETE", self.path + "?debug=1")[0], 404)
         self.assertEqual(self.request("DELETE", self.path, raw=b"x")[0], 400)
+
+    def test_live_activity_endpoint_negotiates_separate_revision_and_null_cancel(self):
+        self.apns.ready = True
+        self.request("PUT", self.path, dict(REGISTRATION, platform="iOS"))
+        value = live_snapshot(live_event())
+        self.assertEqual(self.request("PUT", self.path + "/live-activity", value),
+                         (200, {"accepted": True, "revision": 1}))
+        status, enrolled = self.request("PUT", self.path, dict(REGISTRATION, platform="iOS"))
+        self.assertEqual(status, 200)
+        self.assertEqual(enrolled["revision"], 0)
+        self.assertTrue(enrolled["liveActivitySupported"])
+        self.assertTrue(enrolled["liveActivityReady"])
+        self.assertEqual(enrolled["liveActivityRevision"], 1)
+        self.apns.ready = False
+        _, unavailable = self.request("PUT", self.path, dict(REGISTRATION, platform="iOS"))
+        self.assertTrue(unavailable["liveActivitySupported"])
+        self.assertFalse(unavailable["liveActivityReady"])
+        self.assertEqual(self.request("PUT", self.path + "/live-activity", live_snapshot(None, 2))[0], 200)
+        self.apns.ready = True
+        self.assertEqual(self.request("PUT", self.path + "/live-activity", value)[0], 409)
+        self.assertEqual(self.request("PUT", self.path + "/live-activity", value, secret=OTHER_SECRET)[0], 401)
 
     def test_malformed_json_unicode_size_and_route_are_bounded(self):
         self.assertEqual(self.request("PUT", self.path, raw=b"{broken")[0], 400)

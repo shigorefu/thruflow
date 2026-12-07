@@ -26,10 +26,15 @@ struct IOSHistoryWorkspace: View {
     @State private var visibleAreaTypes = Set(AreaType.allCases)
     @State private var selectedItem: HistoryCalendarItem?
     @State private var selectedSeries: HistoryCalendarSeriesBlock?
-    @State private var isAddingTaskRecord = false
-    @State private var historyRecordStart = Date.now
+    @State private var recordDraft: RecordDraft?
+    @State private var coveredCalendarItems: [HistoryCalendarItem]?
     @State private var searchText = ""
-    @State private var isSearchPresented = false
+
+    private struct RecordDraft: Identifiable {
+        let id = UUID()
+        let startedAt: Date
+        let context: HistoryRecordContext
+    }
 
     init(isVisible: Bool = true, selectedDate: Binding<Date>) {
         self.isVisible = isVisible
@@ -87,10 +92,17 @@ struct IOSHistoryWorkspace: View {
         let records = recordsCache.first { $0.request == request }
         let key = records.map(presentationKey)
         let exactPresentation = presentationCache.first { $0.key == key }
+        // Keep the same calendar mounted while its updated records are projected.
+        let previousCalendar = selectedMode == .calendar && !isSearching ? key.flatMap { requested in
+            presentationCache.first {
+                $0.key.input == requested.input && $0.key.includesCalendar && !$0.key.includesAggregates
+            }
+        } : nil
         let presentation = exactPresentation ?? key.flatMap { requested in
             presentationCache.first { $0.key.matchesContent(of: requested) }
-        }
-        let calendarItems = visibleCalendarItems(presentation?.calendarItems ?? [])
+        } ?? previousCalendar
+        let liveItems = visibleCalendarItems(presentation?.calendarItems ?? [])
+        let calendarItems = coveredCalendarItems ?? liveItems
         VStack(spacing: 0) {
             if !isSearching {
                 calendarToolbar(items: calendarItems)
@@ -102,6 +114,7 @@ struct IOSHistoryWorkspace: View {
                         globalSearchContent(presentation: presentation)
                     } else {
                         historyContent(presentation: presentation, items: calendarItems)
+                            .allowsHitTesting(coveredCalendarItems == nil)
                             .productContentFade(on: selectedMode.rawValue + ":" + range.rawValue)
                             .iosPeriodSwipeNavigation(
                                 pageID: selectedInterval.start,
@@ -150,9 +163,14 @@ struct IOSHistoryWorkspace: View {
                     IOSHistoryProjection(key: key, records: records) { presentation in
                         guard isVisible, presentation.key == presentationKey(for: records),
                               recordsCache.first(where: { $0.request == request })?.revision == presentation.key.revision else { return }
-                        presentationCache.removeAll { $0.key == presentation.key }
-                        presentationCache.insert(presentation, at: 0)
-                        if presentationCache.count > 4 { presentationCache.removeLast() }
+                        let recordsChanged = previousCalendar.map { previous in
+                            !previous.calendarItems.elementsEqual(presentation.calendarItems) { $0.id == $1.id }
+                        } ?? false
+                        withAnimation(recordsChanged && !reduceMotion ? .historyCalendarRecord : nil) {
+                            presentationCache.removeAll { $0.key == presentation.key }
+                            presentationCache.insert(presentation, at: 0)
+                            if presentationCache.count > 4 { presentationCache.removeLast() }
+                        }
                     }
                 }
                 if !isSearching, let indicatorRequest {
@@ -170,12 +188,7 @@ struct IOSHistoryWorkspace: View {
             Color(uiColor: .systemBackground)
                 .ignoresSafeArea(edges: .bottom)
         }
-        .iosCenteredNavigationTitle(String(localized: "履歴"))
-        .iosToolbarSearch(
-            text: $searchText,
-            isPresented: $isSearchPresented,
-            prompt: String(localized: "検索")
-        )
+        .iosSearchNavigationTitle(String(localized: "履歴"), text: $searchText)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 modeMenu
@@ -190,21 +203,26 @@ struct IOSHistoryWorkspace: View {
                 .accessibilityLabel(String(localized: "記録を追加"))
             }
         }
-        .sheet(item: $selectedItem) { item in
+        .onChange(of: selectedItem != nil || selectedSeries != nil || recordDraft != nil) { _, presented in
+            guard presented, selectedMode == .calendar, !isSearching else { return }
+            // Keep the visible record bounds until the native presentation finishes dismissing.
+            coveredCalendarItems = liveItems.map { $0.presentationSnapshot() }
+        }
+        .sheet(item: $selectedItem, onDismiss: uncoverCalendar) { item in
             IOSHistoryItemDetail(item: item)
                 .presentationDetents(item.kind == .flow ? [.large] : [.medium])
         }
-        .sheet(item: $selectedSeries) { block in
-            IOSHistorySeriesTimelineSheet(block: block)
+        .sheet(item: $selectedSeries, onDismiss: uncoverCalendar) { block in
+            let selectedIDs = Set(block.items.map(\.id))
+            IOSHistorySeriesTimelineSheet(items: liveItems.filter { selectedIDs.contains($0.id) })
                 .presentationDetents([.large])
         }
-        .sheet(isPresented: $isAddingTaskRecord) {
+        .sheet(item: $recordDraft, onDismiss: uncoverCalendar) { draft in
             HistoryTaskRecordForm(
-                startedAt: historyRecordStart,
-                context: HistoryRecordContext(selectedMode),
-                onDismiss: { isAddingTaskRecord = false }
+                startedAt: draft.startedAt,
+                context: draft.context,
+                onDismiss: { recordDraft = nil }
             )
-            .id("\(historyRecordStart.timeIntervalSinceReferenceDate)-\(selectedMode.rawValue)")
         }
         .task(id: isVisible) {
             guard isVisible else {
@@ -495,14 +513,19 @@ struct IOSHistoryWorkspace: View {
         return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: selectedDate) ?? selectedDate
     }
 
+    private func uncoverCalendar() {
+        withAnimation(reduceMotion ? nil : .historyCalendarRecord) {
+            coveredCalendarItems = nil
+        }
+    }
+
     private func presentHistoryRecord(at startedAt: Date) {
-        historyRecordStart = startedAt
-        isAddingTaskRecord = true
+        recordDraft = RecordDraft(startedAt: startedAt, context: HistoryRecordContext(selectedMode))
     }
 
     private func toggleHistoryRecord() {
-        if isAddingTaskRecord {
-            isAddingTaskRecord = false
+        if recordDraft != nil {
+            recordDraft = nil
         } else {
             presentHistoryRecord(at: defaultTaskRecordStart)
         }

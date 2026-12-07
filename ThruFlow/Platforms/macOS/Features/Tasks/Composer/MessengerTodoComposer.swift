@@ -37,6 +37,7 @@ struct MessengerTodoComposer: View {
     var suggestionHistory: MacTaskSuggestionHistory?
     var allowsSubmission = true
     var allowsDateSelection = true
+    var scrollsOptionsHorizontally = false
     var showsOuterBackground = true
     var suggestionsBelow = false
     var allowsQuickInputLegend = true
@@ -121,7 +122,14 @@ struct MessengerTodoComposer: View {
         VStack(alignment: .leading, spacing: 10) {
             inputArea
 
-            controlBar
+            if scrollsOptionsHorizontally {
+                ScrollView(.horizontal) {
+                    controlBar.fixedSize(horizontal: true, vertical: false)
+                }
+                .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            } else {
+                controlBar
+            }
             if let area = areas.first(where: { $0.id == selectedAreaID }) {
                 TaskProjectPicker(area: area, selection: $selectedProject)
                     .font(.caption)
@@ -235,9 +243,10 @@ struct MessengerTodoComposer: View {
             if allowsDateSelection {
                 DateChip(dateOption: $dateOption, isExplicit: $hasExplicitDate)
             } else {
-                Text(String(localized: "今日"))
+                Text(dateOption.chipLabel)
                     .chipStyle(tint: .secondary)
-                    .accessibilityLabel(String(localized: "日付 今日"))
+                    .accessibilityLabel(String(localized: "日付"))
+                    .accessibilityValue(dateOption.chipLabel)
             }
 
             timingButton

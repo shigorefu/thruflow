@@ -22,12 +22,14 @@ import uuid
 MAX_BODY = 262_144
 MAX_EVENTS = 64
 MAX_HORIZON = 366 * 86400
+REFERENCE_DATE_OFFSET = 978307200
+LIVE_ACTIVITY_IDENTIFIER = "liveactivity.boundary"
 RETRY_WINDOW = 25
 MAX_ATTEMPTS = 5
 IDENTIFIER = re.compile(r"[A-Za-z0-9._:-]{1,200}\Z")
 SECRET = re.compile(r"[0-9a-fA-F]{64}\Z")
 TOKEN = re.compile(r"[0-9a-fA-F]{32,512}\Z")
-PATH = re.compile(r"/v1/installations/([^/]+)(/schedule)?\Z")
+PATH = re.compile(r"/v1/installations/([^/]+)(/schedule|/live-activity)?\Z")
 
 
 class RequestError(Exception):
@@ -63,7 +65,7 @@ def validate_events(payload: object, now: float) -> tuple[int, list[dict], str]:
         if not isinstance(event, dict) or set(event) != {"identifier", "version", "fireAt", "title", "body", "badge"}:
             raise RequestError(400, "invalid_event")
         identifier = event["identifier"]
-        if not isinstance(identifier, str) or not IDENTIFIER.fullmatch(identifier) or identifier in identifiers:
+        if not isinstance(identifier, str) or not IDENTIFIER.fullmatch(identifier) or identifier in identifiers or identifier.startswith("liveactivity."):
             raise RequestError(400, "invalid_identifier")
         identifiers.add(identifier)
         checked_uuid(event["version"])
@@ -95,6 +97,56 @@ def apns_payload(event: dict) -> dict:
         "local_identifier": event["identifier"], "event_version": event["version"],
         "fire_at": event["fireAt"],
     }
+
+
+def validate_live_activity(payload: object, now: float) -> tuple[int, list[dict], str]:
+    if not isinstance(payload, dict) or set(payload) != {"revision", "event"}:
+        raise RequestError(400, "invalid_snapshot")
+    revision, value = payload["revision"], payload["event"]
+    if type(revision) is not int or not 0 <= revision <= 2**63 - 1:
+        raise RequestError(400, "invalid_revision")
+    events = []
+    if value is not None:
+        keys = {"activityID", "token", "environment", "sessionID", "version", "modeRawValue",
+                "status", "timerKind", "timerStartedAt", "plannedEndAt"}
+        if not isinstance(value, dict) or set(value) != keys:
+            raise RequestError(400, "invalid_live_activity")
+        if not isinstance(value["activityID"], str) or not IDENTIFIER.fullmatch(value["activityID"]):
+            raise RequestError(400, "invalid_activity_id")
+        checked_uuid(value["sessionID"])
+        checked_uuid(value["version"])
+        if not isinstance(value["token"], str) or not TOKEN.fullmatch(value["token"]):
+            raise RequestError(400, "invalid_token")
+        if value["environment"] not in ("sandbox", "production"):
+            raise RequestError(400, "invalid_environment")
+        mode = value["modeRawValue"]
+        if mode not in ("sprint", "twentyFiveFive", "fiftyTen", "adaptive") or (mode == "adaptive" and value["status"] != "breakTime"):
+            raise RequestError(400, "invalid_mode")
+        if value["status"] not in ("focus", "breakTime") or value["timerKind"] != value["status"]:
+            raise RequestError(400, "invalid_timer_kind")
+        start, end = value["timerStartedAt"], value["plannedEndAt"]
+        if any(type(date) not in (int, float) or not math.isfinite(date) for date in (start, end)):
+            raise RequestError(400, "invalid_fire_date")
+        fire_at = end + REFERENCE_DATE_OFFSET + 1
+        if not 0 <= start + REFERENCE_DATE_OFFSET < end + REFERENCE_DATE_OFFSET <= now + MAX_HORIZON:
+            raise RequestError(400, "invalid_fire_date")
+        # All presentation text remains on device. Only fixed generic placeholders leave the server.
+        state = {"taskEmoji": "", "taskTitle": "", "directionEmoji": "", "directionName": "",
+                 "directionColorHex": "#007AFF", "modeRawValue": value["modeRawValue"], "modeName": "",
+                 "status": value["status"], "timerKind": value["timerKind"],
+                 "timerStartedAt": start, "plannedEndAt": end, "remainingSeconds": -1,
+                 "progress": 1.0, "updatedAt": end + 1,
+                 "updateVersion": value["version"], "isBoundaryUpdate": True}
+        events = [{"identifier": LIVE_ACTIVITY_IDENTIFIER, "version": value["version"],
+                   "fireAt": fire_at, "title": "", "body": "", "badge": 0,
+                   "activity_token": value["token"].lower(), "activity_environment": value["environment"],
+                   "activity_state": canonical(state),
+                   "source_hash": hashlib.sha256(canonical(value).encode()).hexdigest()}]
+    return revision, events, hashlib.sha256(canonical(payload["event"]).encode()).hexdigest()
+
+
+def live_activity_payload(event: dict, now: float) -> dict:
+    return {"aps": {"timestamp": int(now), "event": "update", "content-state": json.loads(event["activity_state"])}}
 
 
 class Store:
@@ -140,6 +192,16 @@ class Store:
                 );
                 CREATE INDEX IF NOT EXISTS events_due ON events(state, next_attempt);
             """)
+            # Additive migration preserves existing alert queues and installation capabilities.
+            for table, columns in {
+                "installations": {"live_activity_revision": "INTEGER", "live_activity_snapshot_hash": "TEXT"},
+                "events": {"transport_kind": "TEXT NOT NULL DEFAULT 'alert'", "activity_token": "TEXT NOT NULL DEFAULT ''",
+                           "activity_environment": "TEXT NOT NULL DEFAULT ''", "activity_state": "TEXT NOT NULL DEFAULT ''"}
+            }.items():
+                existing = {row[1] for row in self.db.execute(f"PRAGMA table_info({table})")}
+                for name, definition in columns.items():
+                    if name not in existing:
+                        self.db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
             # A process may have stopped after sending. Retrying is at-least-once;
             # event versions and APNs collapse IDs narrow duplicates, not guarantee absence.
             self.db.execute("UPDATE events SET state='queued' WHERE state='sending'")
@@ -170,7 +232,7 @@ class Store:
     def next_deadline(self) -> float | None:
         with self.lock:
             row = self.db.execute("""SELECT
-                min(CASE WHEN token!='' THEN next_attempt END), min(fire_at)
+                min(CASE WHEN (transport_kind='liveactivity' AND activity_token!='') OR (transport_kind='alert' AND token!='') THEN next_attempt END), min(fire_at)
                 FROM events JOIN installations ON events.installation=installations.id
                 WHERE state='queued'""").fetchone()
             deadlines = []
@@ -215,7 +277,7 @@ class Store:
                     self.db.execute("UPDATE installations SET token=?,environment=?,platform=?,updated=? WHERE id=?",
                                     (token.lower(), environment, platform, now, installation))
                     if row["token"] != token.lower() or row["environment"] != environment:
-                        self.db.execute("UPDATE events SET state='queued' WHERE installation=? AND state='sending'", (installation,))
+                        self.db.execute("UPDATE events SET state='queued' WHERE installation=? AND transport_kind='alert' AND state='sending'", (installation,))
                 else:
                     count = self.db.execute("SELECT (SELECT count(*) FROM installations) + (SELECT count(*) FROM revoked_installations)").fetchone()[0]
                     if count >= self.enrollment_limit:
@@ -259,24 +321,36 @@ class Store:
 
     def replace(self, installation: str, secret: str, payload: object, now: float) -> int:
         revision, events, digest = validate_events(payload, now)
+        return self._replace_queue(installation, secret, revision, events, digest, now, "alert")
+
+    def replace_live_activity(self, installation: str, secret: str, payload: object, now: float) -> int:
+        revision, events, digest = validate_live_activity(payload, now)
+        return self._replace_queue(installation, secret, revision, events, digest, now, "liveactivity")
+
+    def _replace_queue(self, installation: str, secret: str, revision: int, events: list[dict],
+                       digest: str, now: float, kind: str) -> int:
+        revision_key = "revision" if kind == "alert" else "live_activity_revision"
+        hash_key = "snapshot_hash" if kind == "alert" else "live_activity_snapshot_hash"
         with self.lock:
             self.db.execute("BEGIN IMMEDIATE")
             try:
                 row = self.authenticate(installation, secret)
-                if row["revision"] is not None and revision <= row["revision"]:
-                    if revision == row["revision"] and hmac.compare_digest(row["snapshot_hash"], digest):
+                if kind == "liveactivity" and row["platform"] != "iOS":
+                    raise RequestError(400, "invalid_platform")
+                if row[revision_key] is not None and revision <= row[revision_key]:
+                    if revision == row[revision_key] and hmac.compare_digest(row[hash_key], digest):
                         self.db.execute("COMMIT")
                         return revision
                     raise RequestError(409, "stale_revision")
                 existing = {row["identifier"]: row for row in self.db.execute(
-                    "SELECT * FROM events WHERE installation=?", (installation,))}
+                    "SELECT * FROM events WHERE installation=? AND transport_kind=?", (installation, kind))}
                 incoming = {event["identifier"] for event in events}
                 for identifier in existing.keys() - incoming:
-                    self.db.execute("UPDATE events SET state='cancelled',title='',body='',revision=?,updated=? WHERE installation=? AND identifier=?",
+                    self.db.execute("UPDATE events SET state='cancelled',title='',body='',activity_token='',activity_state='',revision=?,updated=? WHERE installation=? AND identifier=?",
                                     (revision, now, installation, identifier))
                 for event in events:
                     old = existing.get(event["identifier"])
-                    payload_hash = hashlib.sha256(canonical(event).encode()).hexdigest()
+                    payload_hash = event.get("source_hash") or hashlib.sha256(canonical(event).encode()).hexdigest()
                     if old is not None and old["version"] == event["version"]:
                         # Versions identify immutable event contents. A terminal event
                         # cannot be resurrected by a later full snapshot.
@@ -284,15 +358,19 @@ class Store:
                             raise RequestError(409, "version_reused")
                         continue
                     state = "queued" if event["fireAt"] + RETRY_WINDOW >= now else "expired"
-                    self.db.execute("""INSERT INTO events(installation,identifier,version,revision,fire_at,title,body,badge,payload_hash,state,attempts,next_attempt,updated)
-                        VALUES(?,?,?,?,?,?,?,?,?,?,0,?,?) ON CONFLICT(installation,identifier) DO UPDATE SET
+                    self.db.execute("""INSERT INTO events(installation,identifier,version,revision,fire_at,title,body,badge,payload_hash,state,attempts,next_attempt,updated,
+                                           transport_kind,activity_token,activity_environment,activity_state)
+                        VALUES(?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?) ON CONFLICT(installation,identifier) DO UPDATE SET
                         version=excluded.version,revision=excluded.revision,fire_at=excluded.fire_at,title=excluded.title,
                         body=excluded.body,badge=excluded.badge,payload_hash=excluded.payload_hash,state=excluded.state,attempts=0,
-                        next_attempt=excluded.next_attempt,updated=excluded.updated""",
+                        next_attempt=excluded.next_attempt,updated=excluded.updated,transport_kind=excluded.transport_kind,
+                        activity_token=excluded.activity_token,activity_environment=excluded.activity_environment,activity_state=excluded.activity_state""",
                         (installation, event["identifier"], event["version"], revision, event["fireAt"],
                          event["title"] if state == "queued" else "", event["body"] if state == "queued" else "",
-                         event["badge"], payload_hash, state, event["fireAt"], now))
-                self.db.execute("UPDATE installations SET revision=?,snapshot_hash=?,updated=? WHERE id=?",
+                         event["badge"], payload_hash, state, event["fireAt"], now, kind,
+                         event.get("activity_token", "") if state == "queued" else "", event.get("activity_environment", ""),
+                         event.get("activity_state", "") if state == "queued" else ""))
+                self.db.execute(f"UPDATE installations SET {revision_key}=?,{hash_key}=?,updated=? WHERE id=?",
                                 (revision, digest, now, installation))
                 self.db.execute("COMMIT")
                 self.wake()
@@ -304,11 +382,13 @@ class Store:
     def claim(self, now: float) -> dict | None:
         with self.lock:
             # Expire before selecting, so restart/offline periods cannot create late alerts.
-            self.db.execute("UPDATE events SET state='expired',title='',body='',updated=? WHERE state IN ('queued','sending') AND fire_at+?<?",
+            self.db.execute("UPDATE events SET state='expired',title='',body='',activity_token='',activity_state='',updated=? WHERE state IN ('queued','sending') AND fire_at+?<?",
                             (now, RETRY_WINDOW, now))
-            row = self.db.execute("""SELECT events.*,installations.token,installations.environment
+            row = self.db.execute("""SELECT events.*,
+                CASE WHEN transport_kind='liveactivity' THEN activity_token ELSE installations.token END AS token,
+                CASE WHEN transport_kind='liveactivity' THEN activity_environment ELSE installations.environment END AS environment
                 FROM events JOIN installations ON events.installation=installations.id
-                WHERE events.state='queued' AND events.next_attempt<=? AND installations.token!=''
+                WHERE events.state='queued' AND events.next_attempt<=? AND ((transport_kind='liveactivity' AND activity_token!='') OR (transport_kind='alert' AND installations.token!=''))
                 ORDER BY events.next_attempt LIMIT 1""", (now,)).fetchone()
             if row is None:
                 return None
@@ -322,7 +402,8 @@ class Store:
         with self.lock:
             return self.db.execute("""SELECT 1 FROM events JOIN installations ON events.installation=installations.id
                 WHERE installation=? AND identifier=? AND version=? AND events.revision=? AND state='sending'
-                AND installations.token=? AND installations.environment=?""",
+                AND CASE WHEN transport_kind='liveactivity' THEN activity_token ELSE installations.token END=?
+                AND CASE WHEN transport_kind='liveactivity' THEN activity_environment ELSE installations.environment END=?""",
                 (event["installation"], event["identifier"], event["version"], event["revision"], event["token"], event["environment"])).fetchone() is not None
 
     def finish(self, event: dict, status: int | None, now: float) -> None:
@@ -340,9 +421,9 @@ class Store:
                     state = "queued"
                 else:
                     state = "expired"
-                self.db.execute("UPDATE events SET state=?,next_attempt=?,title=CASE WHEN ?='queued' THEN title ELSE '' END,body=CASE WHEN ?='queued' THEN body ELSE '' END,updated=? WHERE installation=? AND identifier=? AND version=? AND revision=?",
-                                (state, now + delay, state, state, now, event["installation"], event["identifier"], event["version"], event["revision"]))
-                if status == 410:
+                self.db.execute("UPDATE events SET state=?,next_attempt=?,title=CASE WHEN ?='queued' THEN title ELSE '' END,body=CASE WHEN ?='queued' THEN body ELSE '' END,activity_token=CASE WHEN ?='queued' THEN activity_token ELSE '' END,activity_state=CASE WHEN ?='queued' THEN activity_state ELSE '' END,updated=? WHERE installation=? AND identifier=? AND version=? AND revision=?",
+                                (state, now + delay, state, state, state, state, now, event["installation"], event["identifier"], event["version"], event["revision"]))
+                if status == 410 and event.get("transport_kind", "alert") == "alert":
                     self.db.execute("UPDATE installations SET token='' WHERE id=? AND token=?",
                                     (event["installation"], event["token"]))
                 self.db.execute("COMMIT")
@@ -354,6 +435,10 @@ class Store:
     def revision(self, installation: str, secret: str) -> int:
         with self.lock:
             return self.authenticate(installation, secret)["revision"] or 0
+
+    def live_activity_revision(self, installation: str, secret: str) -> int:
+        with self.lock:
+            return self.authenticate(installation, secret)["live_activity_revision"] or 0
 
     def maintain(self, now: float) -> None:
         with self.lock:
@@ -425,7 +510,8 @@ class APNs:
         if not self.ready:
             return None
         host = "api.sandbox.push.apple.com" if event["environment"] == "sandbox" else "api.push.apple.com"
-        payload = apns_payload({"identifier": event["identifier"], "version": event["version"], "fireAt": event["fire_at"],
+        is_live_activity = event.get("transport_kind", "alert") == "liveactivity"
+        payload = live_activity_payload(event, now) if is_live_activity else apns_payload({"identifier": event["identifier"], "version": event["version"], "fireAt": event["fire_at"],
                                 "title": event["title"], "body": event["body"], "badge": event["badge"]})
         collapse_id = hashlib.sha256((event["installation"] + ":" + event["identifier"]).encode()).hexdigest()
         # Every private value travels on stdin rather than in process arguments.
@@ -434,8 +520,8 @@ class APNs:
             "request": "POST", "data-binary": canonical(payload),
         }
         config = "".join(f'{key} = {json.dumps(value, ensure_ascii=False)}\n' for key, value in lines.items())
-        headers = [f"authorization: bearer {self.authorization(now)}", f"apns-topic: {self.topic}",
-                   "apns-push-type: alert", "apns-priority: 10", f"apns-expiration: {int(event['fire_at'] + RETRY_WINDOW)}",
+        headers = [f"authorization: bearer {self.authorization(now)}", f"apns-topic: {self.topic + '.push-type.liveactivity' if is_live_activity else self.topic}",
+                   f"apns-push-type: {'liveactivity' if is_live_activity else 'alert'}", "apns-priority: 10", f"apns-expiration: {int(event['fire_at'] + RETRY_WINDOW)}",
                    f"apns-collapse-id: {collapse_id}", "content-type: application/json"]
         config += "".join(f'header = {json.dumps(header)}\n' for header in headers)
         try:
@@ -614,14 +700,20 @@ class Handler(BaseHTTPRequestHandler):
                 # Authenticate before exposing service readiness.
                 with self.server.store.lock:
                     self.server.store.authenticate(installation, secret)
-                if not self.server.apns.ready:
+                is_live_cancel = (match.group(2) == "/live-activity" and isinstance(payload, dict)
+                                  and "event" in payload and payload["event"] is None)
+                if not self.server.apns.ready and not is_live_cancel:
                     raise RequestError(503, "provider_unavailable")
-                revision = self.server.store.replace(installation, secret, payload, time.time())
+                replace = self.server.store.replace_live_activity if match.group(2) == "/live-activity" else self.server.store.replace
+                revision = replace(installation, secret, payload, time.time())
                 self.response(200, {"accepted": True, "revision": revision})
             else:
                 self.server.store.register(installation, secret, payload, time.time())
                 self.response(200, {"ready": bool(self.server.apns.ready),
-                                    "revision": self.server.store.revision(installation, secret)})
+                                    "revision": self.server.store.revision(installation, secret),
+                                    "liveActivitySupported": payload["platform"] == "iOS",
+                                    "liveActivityReady": bool(self.server.apns.ready) and payload["platform"] == "iOS",
+                                    "liveActivityRevision": self.server.store.live_activity_revision(installation, secret)})
         except RequestError as error:
             self.response(error.status, {"error": error.code})
         except (UnicodeError, ValueError, TypeError, OverflowError):

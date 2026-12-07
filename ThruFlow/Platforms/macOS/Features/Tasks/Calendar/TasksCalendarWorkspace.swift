@@ -2,6 +2,7 @@
 import SwiftUI
 
 struct TasksCalendarWorkspace<Content: View>: View {
+    let showsCalendar: Bool
     let title: String
     let snapshot: TaskCalendarSnapshot?
     let taskFilter: TaskCalendarFilter
@@ -14,43 +15,39 @@ struct TasksCalendarWorkspace<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        GeometryReader { geometry in
-            HStack(spacing: 0) {
-                Group {
-                    content()
+        VStack(spacing: 0) {
+            if showsCalendar {
+                MacWorkspaceCalendarHeader(title: title, onPrevious: onPrevious, onToday: onToday, onNext: onNext) {
+                    taskRangePicker
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
                 Divider()
+            }
+            GeometryReader { geometry in
+                HStack(spacing: 0) {
+                    content()
 
-                VStack(spacing: 0) {
-                    MacCalendarNavigationHeader(
-                        title: title,
-                        onPrevious: onPrevious,
-                        onToday: onToday,
-                        onNext: onNext
-                    ) {
-                        taskRangePicker
+                    if showsCalendar {
+                        Divider()
+
+                        VStack(spacing: 0) {
+                            ScrollView {
+                                taskPeriodPicker
+                                    .padding(16)
+                            }
+
+                            Spacer(minLength: 0)
+                        }
+                        .frame(
+                            width: MacCalendarSidebarLayout.width(
+                                for: title,
+                                in: geometry.size.width,
+                                preferredFraction: 0.29,
+                                minimum: 300
+                            )
+                        )
+                        .background(Color.secondary.opacity(0.035))
                     }
-
-                    Divider()
-
-                    ScrollView {
-                        taskPeriodPicker
-                            .padding(16)
-                    }
-
-                    Spacer(minLength: 0)
                 }
-                .frame(
-                    width: MacCalendarSidebarLayout.width(
-                        for: title,
-                        in: geometry.size.width,
-                        preferredFraction: 0.29,
-                        minimum: 300
-                    )
-                )
-                .background(Color.secondary.opacity(0.035))
             }
         }
     }

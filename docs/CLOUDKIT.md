@@ -503,3 +503,20 @@ container `iCloud.com.shigorefu.thruflow` could not proceed because
 `cktool` had no management token. The signed Mac run and the separate-context
 regression exercise different parts of the flow; neither verifies the live
 schema or the transport latency between physical devices.
+
+
+## Local iPhone beta and Production data previews
+
+An iPhone build compiled with `THRUFLOW_LOCAL_BETA` uses its own application
+container. To refresh the preview, transfer a consistent SQLite export to
+`Library/Application Support/ProductionPreview-import.store` in that beta
+container and relaunch the beta. The export captures the data present on the
+source Mac at export time. Later Production changes require another export.
+
+At cold launch the beta opens the imported database read-only, makes a new
+SQLite backup under `ProductionPreview-copies`, and opens that working copy with
+SwiftData CloudKit mirroring disabled. Changes made in the preview last until
+the next cold launch. A successful mount releases older working generations.
+Without an import, or if preparing or mounting the import fails, the beta opens
+its independent local database. Production App Group, iCloud and APNs
+entitlements are unnecessary for the preview.

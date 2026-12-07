@@ -143,14 +143,6 @@ struct IOSStatisticsView: View {
     }
 
     var body: some View {
-        if #available(iOS 26.0, *) {
-            statisticsScreen.searchToolbarBehavior(.minimize)
-        } else {
-            statisticsScreen
-        }
-    }
-
-    private var statisticsScreen: some View {
         let request = refreshID
         let cards = retainedCards
             ?? currentSnapshot.map { StatisticsPresentationCards(snapshot: $0) }
@@ -181,8 +173,7 @@ struct IOSStatisticsView: View {
             }
         }
         .background(Color.primary.opacity(0.025).ignoresSafeArea())
-        .iosCenteredNavigationTitle(String(localized: "統計"))
-        .searchable(text: $searchText, placement: .toolbar, prompt: Text(String(localized: "検索")))
+        .iosSearchNavigationTitle(String(localized: "統計"), text: $searchText)
         .onChange(of: searchText) { _, query in
             guard query != filter.query else { return }
             searchDebounceDeadline = ContinuousClock().now + .milliseconds(250)

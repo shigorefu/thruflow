@@ -12,10 +12,13 @@ struct FlowLiveActivityWidget: Widget {
                 .activitySystemActionForegroundColor(.white)
                 .widgetURL(FlowLiveActivityView.openURL)
         } dynamicIsland: { context in
-            DynamicIsland {
+            let state = context.state.resolvingLocalPresentation(
+                sessionID: context.attributes.sessionID, isStale: context.isStale
+            )
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     FlowActivityIdentity(
-                        state: context.state,
+                        state: state,
                         iconSize: 36,
                         width: 172
                     )
@@ -23,36 +26,36 @@ struct FlowLiveActivityWidget: Widget {
                 }
 
                 DynamicIslandExpandedRegion(.trailing) {
-                    FlowActivityClock(state: context.state, width: 88)
+                    FlowActivityClock(state: state, width: 88)
                         .padding(.trailing, 8)
                 }
 
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 8) {
-                        FlowActivityProgressView(state: context.state)
-                            .tint(context.state.tintColor)
-                        FlowActivityTransportControls(state: context.state)
+                        FlowActivityProgressView(state: state)
+                            .tint(state.tintColor)
+                        FlowActivityTransportControls(state: state)
                     }
                     .padding(.horizontal, 10)
                     .padding(.bottom, 4)
                 }
             } compactLeading: {
-                Text(context.state.presentationEmoji)
+                Text(state.presentationEmoji)
                     .font(.caption)
                     .frame(width: 20, height: 20)
-                    .accessibilityLabel(context.state.presentationTitle)
+                    .accessibilityLabel(state.presentationTitle)
             } compactTrailing: {
-                FlowActivityTimeLabel(state: context.state)
+                FlowActivityTimeLabel(state: state)
                     .font(.caption2.monospacedDigit().weight(.semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                     .frame(width: 48, alignment: .trailing)
             } minimal: {
-                FlowActivityCircularProgress(state: context.state)
-                    .tint(context.state.tintColor)
+                FlowActivityCircularProgress(state: state)
+                    .tint(state.tintColor)
                     .padding(3)
             }
-            .keylineTint(context.state.tintColor)
+            .keylineTint(state.tintColor)
             .widgetURL(FlowLiveActivityView.openURL)
         }
     }

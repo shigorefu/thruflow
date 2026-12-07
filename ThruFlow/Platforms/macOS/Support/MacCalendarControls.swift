@@ -28,61 +28,30 @@ enum MacCalendarSidebarLayout {
     }
 }
 
-struct MacCalendarNavigationHeader<RangePicker: View>: View {
+struct MacWorkspaceCalendarHeader<PeriodPicker: View>: View {
     let title: String
     let onPrevious: () -> Void
     let onToday: () -> Void
     let onNext: () -> Void
-    let rangePickerWidth: CGFloat?
-    let canMoveNext: Bool
-    @ViewBuilder let rangePicker: RangePicker
-
-    init(
-        title: String,
-        onPrevious: @escaping () -> Void,
-        onToday: @escaping () -> Void,
-        onNext: @escaping () -> Void,
-        rangePickerWidth: CGFloat? = 150,
-        canMoveNext: Bool = true,
-        @ViewBuilder rangePicker: () -> RangePicker
-    ) {
-        self.title = title
-        self.onPrevious = onPrevious
-        self.onToday = onToday
-        self.onNext = onNext
-        self.rangePickerWidth = rangePickerWidth
-        self.canMoveNext = canMoveNext
-        self.rangePicker = rangePicker()
-    }
+    var canMoveNext = true
+    var periodControlsWidth: CGFloat? = 180
+    @ViewBuilder let periodPicker: PeriodPicker
 
     var body: some View {
-        VStack(spacing: 0) {
-            rangePicker
-                .frame(width: rangePickerWidth)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-
-            Divider()
-
+        CenteredPeriodLayout {
+            periodPicker.frame(width: periodControlsWidth)
             HStack(spacing: 12) {
                 Text(title)
                     .font(.headline)
                     .lineLimit(1)
                     .minimumScaleFactor(0.82)
-                    .layoutPriority(1)
-
-                Spacer(minLength: 16)
-
                 HStack(spacing: 8) {
                     Button(action: onPrevious) {
                         Image(systemName: "chevron.left")
                     }
                     .accessibilityLabel(String(localized: "前へ"))
-
                     Button(String(localized: "今日"), action: onToday)
                         .buttonStyle(.borderedProminent)
-
                     Button(action: onNext) {
                         Image(systemName: "chevron.right")
                     }
@@ -90,12 +59,37 @@ struct MacCalendarNavigationHeader<RangePicker: View>: View {
                     .accessibilityLabel(String(localized: "次へ"))
                 }
                 .buttonStyle(.borderless)
-                .fixedSize(horizontal: true, vertical: false)
+                .fixedSize()
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
         }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
         .background(.bar)
+    }
+}
+
+private struct CenteredPeriodLayout: Layout {
+    private func fitsInOneRow(_ width: CGFloat, picker: CGSize, navigation: CGSize) -> Bool {
+        width >= picker.width + 2 * (navigation.width + 16)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let picker = subviews[0].sizeThatFits(.unspecified)
+        let navigation = subviews[1].sizeThatFits(.unspecified)
+        let width = proposal.width ?? picker.width + 2 * (navigation.width + 16)
+        let height = fitsInOneRow(width, picker: picker, navigation: navigation)
+            ? max(picker.height, navigation.height) : picker.height + 10 + navigation.height
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let picker = subviews[0].sizeThatFits(.unspecified)
+        let navigation = subviews[1].sizeThatFits(.unspecified)
+        let singleRow = fitsInOneRow(bounds.width, picker: picker, navigation: navigation)
+        subviews[0].place(at: CGPoint(x: bounds.midX, y: singleRow ? bounds.midY : bounds.minY + picker.height / 2),
+                          anchor: .center, proposal: .unspecified)
+        subviews[1].place(at: CGPoint(x: bounds.maxX, y: singleRow ? bounds.midY : bounds.maxY - navigation.height / 2),
+                          anchor: .trailing, proposal: ProposedViewSize(width: min(navigation.width, bounds.width), height: nil))
     }
 }
 

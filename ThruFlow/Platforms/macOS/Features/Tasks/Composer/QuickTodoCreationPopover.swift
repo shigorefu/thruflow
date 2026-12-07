@@ -11,6 +11,7 @@ struct QuickTodoCreationPopover: View {
     let areas: [Area]
     let defaultSuggestionAreaID: UUID?
     let showsQuickInputLegend: Bool
+    let allowsDateSelection: Bool
     let suggestionsBelow: Bool
     let initialDraft: TodoDraft?
     let isPresented: Binding<Bool>?
@@ -33,6 +34,7 @@ struct QuickTodoCreationPopover: View {
         defaultSuggestionAreaID: UUID? = nil,
         scheduledDate: Date? = .now,
         showsQuickInputLegend: Bool = true,
+        allowsDateSelection: Bool = true,
         suggestionsBelow: Bool = false,
         initialDraft: TodoDraft? = nil,
         isPresented: Binding<Bool>? = nil,
@@ -41,6 +43,7 @@ struct QuickTodoCreationPopover: View {
         self.areas = areas
         self.defaultSuggestionAreaID = defaultSuggestionAreaID
         self.showsQuickInputLegend = showsQuickInputLegend
+        self.allowsDateSelection = allowsDateSelection
         self.suggestionsBelow = suggestionsBelow
         self.initialDraft = initialDraft
         self.isPresented = isPresented
@@ -103,7 +106,7 @@ struct QuickTodoCreationPopover: View {
             areas: selectableAreas,
             defaultSuggestionAreaID: defaultSuggestionAreaID ?? DefaultAreas.existingTaskInbox(in: activeAreas)?.id,
             validationMessage: validationMessage,
-            allowsDateSelection: true,
+            allowsDateSelection: allowsDateSelection,
             showsOuterBackground: false,
             suggestionsBelow: suggestionsBelow,
             allowsQuickInputLegend: showsQuickInputLegend,

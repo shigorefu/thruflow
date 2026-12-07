@@ -54,7 +54,7 @@ struct FlowDashboardTaskColumns: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .productContentFade(on: cards.todoGroups != nil)
-        .sheet(item: $editingTodo) { TodoFormView(mode: .edit($0)) }
+        .macTaskEditor(item: $editingTodo)
         .onChange(of: isVisible) { _, visible in
             if !visible {
                 editingTodo = nil

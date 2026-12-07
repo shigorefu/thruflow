@@ -21,21 +21,14 @@ struct DashboardTodoColumn: View {
             HStack {
                 if let onOpenSection {
                     Button(action: onOpenSection) {
-                        Label(title, systemImage: systemImage).font(.headline)
+                        columnHeading
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("flow.openTasks.\(systemImage)")
                 } else {
-                    Label(title, systemImage: systemImage).font(.headline)
+                    columnHeading
                 }
                 Spacer()
-                if !isLoading {
-                    Text("\(todos.filter { !$0.isCompleted }.count)")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
-                }
-
                 if let addControl {
                     addControl
                 }
@@ -69,6 +62,19 @@ struct DashboardTodoColumn: View {
             RoundedRectangle(cornerRadius: 8)
                 .strokeBorder(Color.primary.opacity(0.08))
         }
+    }
+
+    private var columnHeading: some View {
+        HStack(spacing: 6) {
+            Label(title, systemImage: systemImage)
+            if !isLoading {
+                let completed = todos.lazy.filter { $0.isCompleted }.count
+                Text(verbatim: todos.isEmpty ? "0" : "\(completed)/\(todos.count)")
+                    .monospacedDigit()
+            }
+        }
+        .font(.headline)
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder

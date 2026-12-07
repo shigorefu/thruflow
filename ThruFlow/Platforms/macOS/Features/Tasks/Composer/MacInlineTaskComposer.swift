@@ -41,6 +41,7 @@ struct MacInlineTaskComposer: View {
             validationMessage: validationMessage,
             suggestionHistory: suggestionHistory,
             allowsSubmission: allowsSubmission,
+            scrollsOptionsHorizontally: true,
             onSubmit: createInlineTodo
         )
     }

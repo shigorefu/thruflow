@@ -2,6 +2,7 @@
 import SwiftUI
 
 struct IOSHistorySeriesWeekTimeline: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.appDayBoundary) private var dayBoundary
     @Environment(\.calendar) private var calendar
 
@@ -142,7 +143,8 @@ struct IOSHistorySeriesWeekTimeline: View {
                     width: width,
                     height: blockHeight(block)
                 )
-                .offset(
+                .transition(reduceMotion ? .identity : .historyCalendarRecord)
+                .calendarBlockOrigin(
                     x: timeGutter
                         + CGFloat(dayIndex) * columnWidth
                         + 3
@@ -227,6 +229,8 @@ struct IOSHistorySeriesWeekTimeline: View {
 }
 
 private struct IOSHistoryWeekSeriesBlock: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     let block: HistoryCalendarSeriesBlock
     let action: () -> Void
 
@@ -286,7 +290,8 @@ private struct IOSHistoryWeekSeriesBlock: View {
                     : Color(hex: item.displayColorHex)
             )
             .frame(height: max(2, CGFloat(itemRatio) * height))
-            .offset(y: max(0, CGFloat(startRatio) * height))
+            .transition(reduceMotion ? .identity : .historyCalendarRecord)
+            .calendarBlockOrigin(x: 0, y: max(0, CGFloat(startRatio) * height))
     }
 }
 #endif

@@ -6,17 +6,12 @@ struct HistoryDayInspectorPane: View {
     @Binding var selectedDate: Date
     let selectedItem: HistoryCalendarItem?
     @Binding var manualFlowDraft: HistoryFlowCreationDraft?
-    let sidebarHeader: AnyView
     let historySessions: [FlowSession]
     let onEdit: (HistoryCalendarItem) -> Void
     let onDropOnDay: (String, Date) -> Bool
 
     var body: some View {
         VStack(spacing: 0) {
-            sidebarHeader
-
-            Divider()
-
             HistoryMiniCalendar(
                 selectedDate: $selectedDate,
                 historySessions: historySessions,

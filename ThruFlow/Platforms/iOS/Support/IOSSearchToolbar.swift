@@ -32,6 +32,65 @@ private struct IOSSearchToolbarModifier: ViewModifier {
     }
 }
 
+private struct IOSSearchNavigationModifier: ViewModifier {
+    let title: String
+    @Binding var text: String
+    @State private var isPresented = false
+    @FocusState private var isFocused: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    if isPresented {
+                        TextField(String(localized: "検索"), text: $text)
+                            .textFieldStyle(.roundedBorder)
+                            .submitLabel(.search)
+                            .focused($isFocused)
+                            .onAppear { isFocused = true }
+                    } else {
+                        IOSNavigationTitleLabel(title: title)
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    if isPresented {
+                        Button {
+                            isFocused = false
+                            text = ""
+                            isPresented = false
+                        } label: {
+                            Image(systemName: "xmark")
+                        }
+                        .accessibilityLabel(String(localized: "閉じる"))
+                        .keyboardShortcut(.cancelAction)
+                    } else {
+                        Button {
+                            isPresented = true
+                        } label: {
+                            Image(systemName: "magnifyingglass")
+                        }
+                        .accessibilityLabel(String(localized: "検索"))
+                        .keyboardShortcut("f", modifiers: .command)
+                    }
+                }
+            }
+    }
+}
+
+private struct IOSNavigationTitleLabel: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.headline)
+            .lineLimit(1)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
 extension View {
     func iosCenteredNavigationTitle(_ title: String) -> some View {
         navigationTitle(title)
@@ -39,12 +98,13 @@ extension View {
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Text(title)
-                        .font(.headline)
-                        .lineLimit(1)
-                        .accessibilityAddTraits(.isHeader)
+                    IOSNavigationTitleLabel(title: title)
                 }
             }
+    }
+
+    func iosSearchNavigationTitle(_ title: String, text: Binding<String>) -> some View {
+        modifier(IOSSearchNavigationModifier(title: title, text: text))
     }
 
     func iosToolbarSearch(

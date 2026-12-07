@@ -20,6 +20,7 @@ struct ThruFlowApp: App {
     @StateObject private var settings: AppSettings
     @StateObject private var onboarding: OnboardingStore
     @StateObject private var connectors: ConnectorStore
+    @StateObject private var editorWindows = MacEditorWindows()
     @StateObject private var taskReminders = TaskReminderScheduler()
     @NSApplicationDelegateAdaptor(MacOSAppDelegate.self) private var appDelegate
 
@@ -79,6 +80,7 @@ struct ThruFlowApp: App {
                 .environmentObject(activeFlowStore)
                 .environmentObject(onboarding)
                 .environmentObject(connectors)
+                .environmentObject(editorWindows)
                 .appSettingsEnvironment(settings)
                 .defaultAppStorage(appDefaults)
                 .onAppear {
@@ -138,6 +140,21 @@ struct ThruFlowApp: App {
         }
         .modelContainer(sharedModelContainer)
         .defaultSize(width: 1_280, height: 800)
+
+        WindowGroup("ThruFlow", id: MacEditorWindows.sceneID, for: UUID.self) { $requestID in
+            MacEditorWindow(id: requestID)
+                .environmentObject(editorWindows)
+                .environmentObject(activeFlowStore)
+                .environmentObject(onboarding)
+                .environmentObject(connectors)
+                .appSettingsEnvironment(settings)
+                .defaultAppStorage(appDefaults)
+                .persistenceIssuePresenter()
+        }
+        .modelContainer(sharedModelContainer)
+        .defaultSize(width: 620, height: 700)
+        .windowResizability(.contentMinSize)
+        .commandsRemoved()
 
         MenuBarExtra {
             FlowMiniPlayerView(style: .dashboard, taskSuggestionsBelow: true)

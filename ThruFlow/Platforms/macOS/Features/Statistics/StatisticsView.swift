@@ -124,7 +124,11 @@ struct StatisticsView: View {
         let request = refreshID
         return Group {
             if isVisible {
-                workspace(request: request)
+                VStack(spacing: 0) {
+                    statisticsHeader
+                    Divider()
+                    workspace(request: request)
+                }
             }
         }
             .toolbar {
@@ -246,43 +250,51 @@ struct StatisticsView: View {
     @ToolbarContentBuilder
     private var statisticsToolbar: some ToolbarContent {
         ToolbarItem(placement: .primaryAction) {
-            Button {
-                prepareExportDraft()
-                isExportPresented = true
-            } label: {
-                Image(systemName: "square.and.arrow.up")
+            HStack(spacing: 8) {
+                StatisticsAreaSelectionMenu(selectedAreaIDs: $filter.areaIDs, areas: activeAreas)
+                Divider()
+                    .frame(height: 16)
+                    .accessibilityHidden(true)
+                exportButton
             }
-            .help(String(localized: "CSVを書き出す"))
-            .accessibilityLabel(String(localized: "CSVを書き出す"))
-            .popover(isPresented: $isExportPresented, arrowEdge: .top) {
-                StatisticsExportPopover(
-                    exportContent: $exportContent,
-                    exportStartDate: $exportStartDate,
-                    exportEndDate: $exportEndDate,
-                    exportAreaIDs: $exportAreaIDs,
-                    exportQuery: $exportQuery,
-                    today: today,
-                    activeAreas: activeAreas,
-                    isPreparingExport: isPreparingExport,
-                    exportShareURL: exportShareURL,
-                    preparedExportConfiguration: preparedExportConfiguration,
-                    exportConfiguration: exportConfiguration,
-                    prepareExportShareURL: prepareExportShareURL
-                )
-            }
+            .accessibilityElement(children: .contain)
         }
 
-        ToolbarItem(placement: .primaryAction) {
-            StatisticsAreaSelectionMenu(
-                selectedAreaIDs: $filter.areaIDs,
-                areas: activeAreas
-            )
+        if #available(macOS 26.0, *) {
+            ToolbarSpacer(.fixed, placement: .primaryAction)
         }
 
         ToolbarItem(placement: .primaryAction) {
             MacToolbarSearchControl(
                 text: searchTextBinding,
                 isPresented: $isSearchPresented
+            )
+        }
+    }
+
+    private var exportButton: some View {
+        Button {
+            prepareExportDraft()
+            isExportPresented = true
+        } label: {
+            Image(systemName: "square.and.arrow.up")
+        }
+        .help(String(localized: "CSVを書き出す"))
+        .accessibilityLabel(String(localized: "CSVを書き出す"))
+        .popover(isPresented: $isExportPresented, arrowEdge: .top) {
+            StatisticsExportPopover(
+                exportContent: $exportContent,
+                exportStartDate: $exportStartDate,
+                exportEndDate: $exportEndDate,
+                exportAreaIDs: $exportAreaIDs,
+                exportQuery: $exportQuery,
+                today: today,
+                activeAreas: activeAreas,
+                isPreparingExport: isPreparingExport,
+                exportShareURL: exportShareURL,
+                preparedExportConfiguration: preparedExportConfiguration,
+                exportConfiguration: exportConfiguration,
+                prepareExportShareURL: prepareExportShareURL
             )
         }
     }
@@ -298,29 +310,21 @@ struct StatisticsView: View {
         )
     }
 
+    private var statisticsHeader: some View {
+        MacWorkspaceCalendarHeader(
+            title: periodTitle,
+            onPrevious: { movePeriod(by: -1) },
+            onToday: moveToToday,
+            onNext: { movePeriod(by: 1) },
+            canMoveNext: canMoveToNextPeriod,
+            periodControlsWidth: nil
+        ) {
+            statisticsRangePicker
+        }
+    }
+
     private func statisticsCalendarSidebar(days: StatisticsPresentationDays?) -> some View {
         VStack(spacing: 0) {
-            MacCalendarNavigationHeader(
-                title: periodTitle,
-                onPrevious: { movePeriod(by: -1) },
-                onToday: moveToToday,
-                onNext: { movePeriod(by: 1) },
-                rangePickerWidth: nil,
-                canMoveNext: canMoveToNextPeriod
-            ) {
-                ZStack {
-                    statisticsRangePicker
-
-                    HStack {
-                        Spacer()
-                        statisticsCustomRangeButton
-                    }
-                }
-                .frame(maxWidth: .infinity)
-            }
-
-            Divider()
-
             ScrollView {
                 Group {
                     switch filter.period {
@@ -349,29 +353,15 @@ struct StatisticsView: View {
     }
 
     private var statisticsRangePicker: some View {
-        Picker(String(localized: "統計期間"), selection: selectedPeriodBinding) {
-            ForEach(StatisticsPeriod.allCases) { period in
-                Text(period.displayName).tag(Optional(period))
+        StatisticsPeriodControl(
+            selectedPeriod: usesCustomRange ? nil : filter.period,
+            selectPeriod: selectPeriod,
+            openCustomRange: {
+                prepareCustomRangeDraft()
+                isCustomRangePresented = true
             }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .frame(width: 120)
-        .accessibilityLabel(String(localized: "統計期間"))
-    }
-
-    private var statisticsCustomRangeButton: some View {
-        Button {
-            prepareCustomRangeDraft()
-            isCustomRangePresented = true
-        } label: {
-            Image(systemName: "calendar.badge.clock")
-        }
-        .buttonStyle(.bordered)
-        .tint(usesCustomRange ? Color.accentColor : nil)
+        )
         .fixedSize()
-        .help(String(localized: "期間を指定"))
-        .accessibilityLabel(String(localized: "期間を指定"))
         .popover(isPresented: $isCustomRangePresented, arrowEdge: .top) {
             StatisticsCustomRangePopover(
                 startDate: $customStartDraft,
@@ -381,16 +371,6 @@ struct StatisticsView: View {
                 onApply: applyCustomRange
             )
         }
-    }
-
-    private var selectedPeriodBinding: Binding<StatisticsPeriod?> {
-        Binding(
-            get: { usesCustomRange ? nil : filter.period },
-            set: { period in
-                guard let period else { return }
-                selectPeriod(period)
-            }
-        )
     }
 
     private var anchorDateBinding: Binding<Date> {

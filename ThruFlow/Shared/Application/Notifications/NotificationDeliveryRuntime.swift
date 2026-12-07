@@ -53,6 +53,7 @@ nonisolated struct RemoteNotificationSnapshot: Codable, Equatable, Sendable {
 protocol RemoteNotificationTransport {
     func enroll(token: String, environment: String) async throws -> RemoteNotificationEnrollment
     func replace(_ snapshot: RemoteNotificationSnapshot) async throws -> Bool
+    func replaceLiveActivityBoundary(_ snapshot: RemoteLiveActivityBoundarySnapshot) async throws -> Bool
     func revoke() async throws
     func cancelPendingRequests()
     func renewed() throws -> any RemoteNotificationTransport
@@ -62,9 +63,35 @@ extension Notification.Name {
     static let notificationRemotePreferenceChanged = Notification.Name("notification.remote.preferenceChanged")
 }
 
-nonisolated struct RemoteNotificationEnrollment: Sendable {
+nonisolated struct RemoteNotificationEnrollment: Decodable, Sendable {
     let ready: Bool
     let revision: Int64
+    let liveActivityReady: Bool
+    let liveActivityRevision: Int64
+    let liveActivitySupported: Bool
+
+    init(ready: Bool, revision: Int64, liveActivityReady: Bool = false, liveActivityRevision: Int64 = 0,
+         liveActivitySupported: Bool = false) {
+        self.ready = ready
+        self.revision = revision
+        self.liveActivityReady = liveActivityReady
+        self.liveActivityRevision = liveActivityRevision
+        self.liveActivitySupported = liveActivitySupported
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case ready, revision, liveActivityReady, liveActivityRevision, liveActivitySupported
+    }
+
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        ready = try values.decode(Bool.self, forKey: .ready)
+        revision = try values.decode(Int64.self, forKey: .revision)
+        // An older alert-only provider remains fully usable without probing a missing endpoint.
+        liveActivityReady = try values.decodeIfPresent(Bool.self, forKey: .liveActivityReady) ?? false
+        liveActivityRevision = try values.decodeIfPresent(Int64.self, forKey: .liveActivityRevision) ?? 0
+        liveActivitySupported = try values.decodeIfPresent(Bool.self, forKey: .liveActivitySupported) ?? false
+    }
 }
 
 @MainActor
@@ -99,6 +126,7 @@ final class NotificationDeliveryRuntime: ObservableObject {
     static let shared = NotificationDeliveryRuntime()
     private static let stateKey = "notifications.remote.snapshot.v1"
     private static let deferredKey = "notifications.remote.deferred.v1"
+    private static let liveActivityRevisionKey = "notifications.remote.liveActivityRevision.v1"
     private static let preferenceKey = "notification.remote.enabled"
     private static let unconfirmedKey = "notification.remote.revocationUnconfirmed"
     private static let pendingRevocationsKey = "notification.remote.pendingRevocations"
@@ -132,9 +160,12 @@ final class NotificationDeliveryRuntime: ObservableObject {
     private let enabled: @MainActor () -> Bool
     private let now: () -> Date
     private let systemHooks: Bool
+    private let supportsLiveActivities: Bool
     private var transport: (any RemoteNotificationTransport)?
     private var retiredTransport: (any RemoteNotificationTransport)?
     private var snapshot: RemoteNotificationSnapshot
+    private var liveActivitySnapshot: RemoteLiveActivityBoundarySnapshot
+    private var liveActivityNeedsSync = true
     private var deferred: Set<String>
     private var receipts: [String: String] = [:]
     private var presentedVersions = Set<String>()
@@ -155,13 +186,19 @@ final class NotificationDeliveryRuntime: ObservableObject {
     init(center: (any NotificationDeliveryCenter)? = nil, defaults: UserDefaults = .standard,
          transport: (any RemoteNotificationTransport)? = nil,
          enabled: @escaping @MainActor () -> Bool = { NotificationDeliveryRuntime.isEnabled },
-         now: @escaping () -> Date = { .now }, systemHooks: Bool = true) {
+         now: @escaping () -> Date = { .now }, systemHooks: Bool = true,
+         supportsLiveActivities: Bool? = nil) {
         self.center = center ?? SystemNotificationDeliveryCenter()
         self.defaults = defaults
         self.transport = transport
         self.enabled = enabled
         self.now = now
         self.systemHooks = systemHooks
+#if os(iOS)
+        self.supportsLiveActivities = supportsLiveActivities ?? true
+#else
+        self.supportsLiveActivities = supportsLiveActivities ?? false
+#endif
         remoteEnabled = defaults.object(forKey: Self.preferenceKey) as? Bool ?? true
         pendingRevocations = max(defaults.integer(forKey: Self.pendingRevocationsKey), defaults.bool(forKey: Self.unconfirmedKey) ? 1 : 0)
         revocationUnconfirmed = pendingRevocations > 0
@@ -169,6 +206,14 @@ final class NotificationDeliveryRuntime: ObservableObject {
             try? JSONDecoder().decode(RemoteNotificationSnapshot.self, from: $0)
         } ?? RemoteNotificationSnapshot(revision: Int64(now().timeIntervalSince1970 * 1_000))
         deferred = Set(defaults.stringArray(forKey: Self.deferredKey) ?? [])
+        let previousRevision = (defaults.object(forKey: Self.liveActivityRevisionKey) as? NSNumber)?.int64Value ?? 0
+        liveActivitySnapshot = RemoteLiveActivityBoundarySnapshot(
+            revision: max(previousRevision < Int64.max ? previousRevision + 1 : previousRevision,
+                          Int64(now().timeIntervalSince1970 * 1_000)),
+            event: nil
+        )
+        // Push tokens are not restored from disk. Relaunch cancels the old lane until
+        // the ActivityKit adapter validates its live Activity and republishes its token.
     }
 
     func start() {
@@ -216,6 +261,7 @@ final class NotificationDeliveryRuntime: ObservableObject {
         registered = false
         token = nil
         environment = nil
+        clearLiveActivityBoundaryForPreferenceChange()
         if systemHooks {
             UserDefaults(suiteName: "group.com.shigorefu.thruflow")?.set(value, forKey: Self.preferenceKey)
         }
@@ -307,6 +353,35 @@ final class NotificationDeliveryRuntime: ObservableObject {
         self.environment = environment
         registered = true
         scheduleSynchronization()
+    }
+
+    /// Replaces only the ActivityKit lane. Its immutable version belongs to the iOS
+    /// adapter's matching local presentation snapshot, including token rotations.
+    func setLiveActivityBoundary(_ event: RemoteLiveActivityBoundaryEvent?) {
+        guard supportsLiveActivities, enabled(), remoteEnabled, liveActivitySnapshot.event != event else { return }
+        start()
+        liveActivitySnapshot.event = event
+        liveActivityChanged()
+    }
+
+    private func liveActivityChanged() {
+        liveActivitySnapshot.revision = max(
+            liveActivitySnapshot.revision < Int64.max ? liveActivitySnapshot.revision + 1 : Int64.max,
+            Int64(now().timeIntervalSince1970 * 1_000)
+        )
+        liveActivityNeedsSync = true
+        persistLiveActivityRevision()
+        scheduleSynchronization()
+    }
+
+    private func clearLiveActivityBoundaryForPreferenceChange() {
+        guard supportsLiveActivities else { return }
+        liveActivitySnapshot.event = nil
+        liveActivityChanged()
+    }
+
+    private func persistLiveActivityRevision() {
+        defaults.set(liveActivitySnapshot.revision, forKey: Self.liveActivityRevisionKey)
     }
 
     func registrationFailed() {
@@ -437,11 +512,15 @@ final class NotificationDeliveryRuntime: ObservableObject {
     }
 
     func waitUntilIdle() async {
-        await localWorker?.value
-        await synchronization?.value
-        for revocation in revocations { await revocation.value }
-        revocations.removeAll()
-        await localWorker?.value
+        repeat {
+            await localWorker?.value
+            await synchronization?.value
+            let pendingRevocations = revocations
+            revocations.removeAll()
+            for revocation in pendingRevocations { await revocation.value }
+            // A local fallback ACK may enqueue a new synchronization while an
+            // earlier one was awaited. Drain that work too, excluding future retries.
+        } while localWorker != nil || synchronization != nil || !revocations.isEmpty
     }
 
     private func queueAdd(_ request: UNNotificationRequest, event: RemoteNotificationEvent,
@@ -509,7 +588,28 @@ final class NotificationDeliveryRuntime: ObservableObject {
         do {
             let enrollment = try await transport.enroll(token: token, environment: environment)
             guard registered, remoteEnabled, generation == expectedGeneration, !Task.isCancelled else { return }
-            guard enrollment.ready else { scheduleRetry(); return }
+            if enrollment.ready {
+                await synchronizeAlerts(transport: transport, enrollment: enrollment, generation: expectedGeneration)
+            } else {
+                scheduleRetry()
+            }
+            guard registered, remoteEnabled, generation == expectedGeneration, !Task.isCancelled else { return }
+            // Alert acceptance/failure never acknowledges, cancels or blocks this separate lane.
+            if supportsLiveActivities {
+                if enrollment.liveActivityReady || (enrollment.liveActivitySupported && liveActivitySnapshot.event == nil) {
+                    await synchronizeLiveActivityBoundary(transport: transport, enrollment: enrollment, generation: expectedGeneration)
+                } else if enrollment.liveActivitySupported && liveActivitySnapshot.event != nil {
+                    scheduleRetry()
+                }
+            }
+        } catch {
+            if generation == expectedGeneration, !Task.isCancelled { scheduleRetry() }
+        }
+    }
+
+    private func synchronizeAlerts(transport: any RemoteNotificationTransport,
+                                   enrollment: RemoteNotificationEnrollment, generation expectedGeneration: Int) async {
+        do {
             if snapshot.revision <= enrollment.revision {
                 snapshot.revision = enrollment.revision + 1
                 persist()
@@ -533,6 +633,30 @@ final class NotificationDeliveryRuntime: ObservableObject {
             persist()
         } catch {
             // Keep the local fallback, and retry only this outstanding failed operation.
+            if generation == expectedGeneration, !Task.isCancelled { scheduleRetry() }
+        }
+    }
+
+    private func synchronizeLiveActivityBoundary(transport: any RemoteNotificationTransport,
+                                                enrollment: RemoteNotificationEnrollment,
+                                                generation expectedGeneration: Int) async {
+        if enrollment.liveActivityRevision != liveActivitySnapshot.revision {
+            liveActivityNeedsSync = true
+        }
+        guard liveActivityNeedsSync else { return }
+        if liveActivitySnapshot.revision <= enrollment.liveActivityRevision {
+            guard enrollment.liveActivityRevision < Int64.max else { return }
+            liveActivitySnapshot.revision = enrollment.liveActivityRevision + 1
+        }
+        persistLiveActivityRevision()
+        let sent = liveActivitySnapshot
+        do {
+            let accepted = try await transport.replaceLiveActivityBoundary(sent)
+            guard registered, remoteEnabled, generation == expectedGeneration, !Task.isCancelled else { return }
+            guard accepted else { scheduleRetry(); return }
+            // A late ACK cannot discard a newer pause/cancel/context/token revision.
+            if liveActivitySnapshot == sent { liveActivityNeedsSync = false }
+        } catch {
             if generation == expectedGeneration, !Task.isCancelled { scheduleRetry() }
         }
     }
@@ -587,7 +711,6 @@ final class RoutedFlowUserNotificationCenter: FlowUserNotificationCenter {
 private final class HTTPRemoteNotificationTransport: RemoteNotificationTransport {
     private struct Identity: Codable { let id: String; let secret: String }
     private struct Enrollment: Encodable { let token: String; let environment: String; let platform: String }
-    private struct Ready: Decodable { let ready: Bool; let revision: Int64 }
     private struct Accepted: Decodable { let accepted: Bool; let revision: Int64 }
     private enum Failure: Error { case keychain, response }
     private let endpoint: URL
@@ -639,11 +762,15 @@ private final class HTTPRemoteNotificationTransport: RemoteNotificationTransport
 #endif
         let data = try await put(path: "v1/installations/\(identity.id)",
             body: JSONEncoder().encode(Enrollment(token: token, environment: environment, platform: platform)))
-        let response = try JSONDecoder().decode(Ready.self, from: data)
-        return RemoteNotificationEnrollment(ready: response.ready, revision: response.revision)
+        return try JSONDecoder().decode(RemoteNotificationEnrollment.self, from: data)
     }
     func replace(_ snapshot: RemoteNotificationSnapshot) async throws -> Bool {
         let data = try await put(path: "v1/installations/\(identity.id)/schedule", body: JSONEncoder().encode(snapshot))
+        let response = try JSONDecoder().decode(Accepted.self, from: data)
+        return response.accepted && response.revision == snapshot.revision
+    }
+    func replaceLiveActivityBoundary(_ snapshot: RemoteLiveActivityBoundarySnapshot) async throws -> Bool {
+        let data = try await put(path: "v1/installations/\(identity.id)/live-activity", body: JSONEncoder().encode(snapshot))
         let response = try JSONDecoder().decode(Accepted.self, from: data)
         return response.accepted && response.revision == snapshot.revision
     }

@@ -47,14 +47,26 @@ Search covers the Task database rather than just the selected date. Compact
 period strips use native snapping; dragging does not mutate dates until the
 selection settles. Task moves still obey Habit scheduling rules.
 
-On Mac, the Task editor opens in a native sheet. The title and Area icon stay
+On Mac, a primary click on Task content in the Tasks calendar, search/backlog
+lists or Flow dashboard opens the same independent native Task editor window.
+These surfaces share the same Task context menu and action eligibility. The
+progress control remains separate, while drag-and-drop and swipe commands
+retain their existing behavior. iOS keeps its native Task editor sheet. The title and Area icon stay
 above the scrolling grouped form. When the Task allows changing Area, select it
 in the form row or click the icon to open the same Area grid used by the Flow
 picker. The first section also contains notes, tags, and any source link.
 Classification and progress, then scheduling and reminders, follow in separate
-sections. Save and Cancel stay in the sheet toolbar.
+sections. Save and Cancel stay in the editor toolbar.
 
 ## Flow player
+
+On iOS, each tab in Today's Tasks shows the number of completed items over the
+total for that group. Empty groups show zero. The labels appear without counts
+while today's groups load. Swiping the Statistics card slides to the next or
+previous page in the direction of the gesture, including when wrapping around.
+With Reduce Motion enabled, the page changes immediately.
+
+On Mac, Task and Habit headings include the completed count over the total, or zero for an empty group. The Statistics header names the current page. Its arrows slide between pages in either direction; Reduce Motion switches pages immediately. Distribution rows show their duration beside the label.
 
 On wide Mac windows, the Flow dashboard aligns Tasks, Habits, and Statistics
 in one row. On narrow windows, the timer and stream stack with a fixed gap and
@@ -72,7 +84,7 @@ wide dashboard's timer card, and retains its 460-point height.
 
 The compact Statistics carousel ranks Task/Area time rows by recorded duration.
 The longest row fills the common left-to-right bar width; other rows use that
-same maximum as their denominator, and the scale labels that maximum duration
+same maximum as their denominator. On iOS, the scale labels the maximum duration
 on the right and zero at the shared left edge. Row durations remain actual
 recorded time. The donut retains each row's share of the full daily total.
 The seven-day trend centers thicker bars in seven equal-width day cells across
@@ -144,6 +156,55 @@ detail; editing completed history recalculates progress through shared commands.
 Habit occurrences keep their individual dates and identities. A series can be
 shown as a connected rail without merging its stored records.
 
+On Mac, the same full-width header spans both columns in History, Tasks, and Statistics. It
+centers the period selector and places the selected date beside Previous/Today/Next on the right.
+The Mac task composer sits below the task list or board. It spans the search results when the calendar is hidden.
+History groups Filter and Add together. Tasks groups its backlog actions together and places the All/Tasks/Habits filter in an icon menu on the right. Search expands separately using the same control as Statistics.
+Wide windows use one row; narrower windows reflow the same controls into two
+rows. Right panes retain the mini-calendar or year picker and summaries, without
+duplicating navigation. Day content starts directly with its timeline. Calendar,
+Task and Area modes use this same header; global search retains its existing
+results presentation.
+
+On iOS, the History and Statistics search buttons open a focused field in the
+navigation bar. Close clears the query, dismisses the keyboard and restores the
+title. Tap Search to open the field again.
+
+The History toolbar `+` opens the shared retrospective record form. On macOS,
+all History modes open independent native windows; full Task creation/editing
+uses the same window presentation. Each window retains its initial date,
+context, Area and Project while the main workspace remains usable. Opening the
+same saved Task again focuses its existing draft. Saving successfully, cancelling
+or using the native close button closes that editor; cancel/close discard only
+its unsaved draft. Existing Area/Project sheets are preserved when opening a
+Task editor from them. iOS retains its system sheets.
+
+While a Mac Calendar record window is open, its unsaved interval appears as a
+shaded, noninteractive draft: a chronological card in Day, a time-positioned
+block in Week, and highlighted intersecting dates in Month. Time edits update
+that window's draft immediately; multiple windows retain independent drafts.
+Closing, cancelling or successfully recording removes only that draft. These
+in-memory decorations never enter history totals, progress, persistence or sync.
+Task/Area mode record windows do not add this Calendar focus-interval decoration.
+
+Calendar record blocks reveal downward from their top edge over one second.
+On Mac, opening a draft previews the interval this way. Saving reveals the
+record, and cancelling or closing the editor retracts the draft upward. On
+Mac and iOS, deleting a record retracts it toward its top edge. On iOS the
+calendar keeps a display snapshot during editing so the transition is visible
+when the sheet closes. The form opens with the date and time selected in the
+calendar. Reduce Motion makes these transitions immediate.
+
+The record form retains its mode-specific target picker, date/time controls and
+focus settings. Mac Calendar opens the Task, Habit and Area target tabs in a
+popup from the target button, including an explicit `タスクなし` choice. Its add
+Task action reuses the timer quick composer with the record date fixed. Creating
+a Task selects it without resetting the record draft or recording Flow. A Task
+explicitly saved there remains saved even if the record form is then cancelled. On Mac Calendar, eligible Tasks and Habits and quick
+Task creation use the logical app day containing the record start, with the
+configured calendar and day boundary (02:00 with a 04:00 boundary belongs to the
+previous day). No Task returns the existing Other/first active Area fallback.
+
 Task and Area modes share one prepared report for the selected period or explicit
 global search. Changing display filters or opening an editor reuses that report;
 record, relationship, search or calendar-policy changes refresh it. Visible live
@@ -166,6 +227,8 @@ Disabling a Project Habit ignores its inactive settings; storage failures remain
 retryable. Mac weekly movement uses the same eligibility rule.
 
 ## Statistics
+
+On Mac the workspace header centers a single selector for Week, Month, Year and Choose Period and date navigation on the right. The toolbar groups the Area filter and CSV export, with Search in a separate control.
 
 Week, month and year presets show their calendar grids; custom ranges show only
 chronological cells for the selected range, without weekday labels or padding.

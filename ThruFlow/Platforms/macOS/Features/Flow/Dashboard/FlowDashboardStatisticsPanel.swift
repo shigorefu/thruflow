@@ -3,12 +3,13 @@ import SwiftUI
 
 struct FlowDashboardStatisticsPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var entryEdge: Edge = .trailing
     @Bindable var cards: MacFlowDashboardCards
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Label(String(localized: "統計"), systemImage: "chart.bar.xaxis")
+                Label(cards.statisticsPage.title, systemImage: "chart.bar.xaxis")
                     .font(.headline)
                 Spacer()
                 HStack(spacing: 5) {
@@ -29,12 +30,8 @@ struct FlowDashboardStatisticsPanel: View {
             .buttonStyle(.plain)
             .frame(minHeight: 22)
 
-            Text(cards.statisticsPage.title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-
-            ScrollView {
-                Group {
+            ZStack(alignment: .topLeading) {
+                ScrollView {
                     switch cards.statisticsPage {
                     case .distribution:
                         if let distribution = cards.distribution {
@@ -57,9 +54,10 @@ struct FlowDashboardStatisticsPanel: View {
                     }
                 }
                 .id(cards.statisticsPage)
-                .transition(reduceMotion ? .identity : .opacity)
+                .transition(reduceMotion ? .identity : .push(from: entryEdge))
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
+            .clipped()
         }
         .onFlowCardVisibilityChange { cards.statisticsVisible = $0 }
         .onDisappear { cards.statisticsVisible = false }
@@ -106,9 +104,6 @@ struct FlowDashboardStatisticsPanel: View {
                             color: Color(hex: row.colorHex)
                         )
                     }
-                }
-                if !rows.isEmpty {
-                    DashboardDistributionScale(maximum: focusText(scale.maximumFocusSeconds))
                 }
             }
             .productContentFade(on: cards.distributionMode)
@@ -214,6 +209,7 @@ struct FlowDashboardStatisticsPanel: View {
         guard let current = pages.firstIndex(of: cards.statisticsPage) else { return }
         let next = (current + offset + pages.count) % pages.count
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
+            entryEdge = offset > 0 ? .trailing : .leading
             cards.statisticsPage = pages[next]
         }
     }

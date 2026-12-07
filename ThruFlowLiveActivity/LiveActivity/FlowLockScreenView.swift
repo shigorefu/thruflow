@@ -6,21 +6,24 @@ struct FlowLockScreenView: View {
     let context: ActivityViewContext<FlowActivityAttributes>
 
     var body: some View {
+        let state = context.state.resolvingLocalPresentation(
+            sessionID: context.attributes.sessionID, isStale: context.isStale
+        )
         VStack(spacing: 10) {
             HStack(spacing: 10) {
                 FlowActivityIdentity(
-                    state: context.state,
+                    state: state,
                     iconSize: 44,
                     width: 188
                 )
 
                 Spacer(minLength: 6)
 
-                FlowActivityClock(state: context.state, width: 86)
+                FlowActivityClock(state: state, width: 86)
             }
 
-            FlowActivityProgressView(state: context.state)
-                .tint(context.state.tintColor)
+            FlowActivityProgressView(state: state)
+                .tint(state.tintColor)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 16)

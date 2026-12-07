@@ -12,7 +12,6 @@ struct TasksView: View {
     @Environment(\.locale) private var locale
     @Environment(\.appDayBoundary) private var dayBoundary
     @Environment(\.modelContext) private var modelContext
-    @EnvironmentObject private var activeFlowStore: ActiveFlowStore
 
     let initialFilter: TaskCalendarFilter
     var filterRevision = 0
@@ -113,26 +112,11 @@ struct TasksView: View {
 
     var body: some View {
         let snapshot = data?.snapshot
-        VStack(spacing: 0) {
-            if isSearching {
-                if snapshot != nil {
-                    TasksSearchResults(
-                        searchText: searchText,
-                        searchSections: searchSections,
-                        row: draggableTodoRow
-                    )
-                } else {
-                    loadStatus
-                }
-            } else {
-                tasksWorkspace(snapshot: snapshot)
-            }
-        }
+        tasksWorkspace(snapshot: snapshot)
         .toolbar {
             if isVisible {
-                ToolbarItem(placement: .principal) {
-                    taskFilterPicker
-                        .fixedSize(horizontal: true, vertical: false)
+                ToolbarItem(placement: .primaryAction) {
+                    taskFilterMenu
                 }
 
                 ToolbarItem(placement: .primaryAction) {
@@ -158,6 +142,10 @@ struct TasksView: View {
                     .fixedSize(horizontal: true, vertical: true)
                 }
 
+                if #available(macOS 26.0, *) {
+                    ToolbarSpacer(.fixed, placement: .primaryAction)
+                }
+
                 ToolbarItem(placement: .primaryAction) {
                     MacToolbarSearchControl(
                         text: $searchText,
@@ -166,18 +154,7 @@ struct TasksView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom) {
-            MacInlineTaskComposer(
-                areas: visibleAreas,
-                defaultSuggestionAreaID: DefaultAreas.existingTaskInbox(in: activeAreas)?.id,
-                suggestionHistory: data?.suggestionHistory ?? .empty,
-                dateOption: $newTodoDateOption,
-                allowsSubmission: snapshot != nil
-            )
-        }
-        .sheet(item: $editingTodo) { todo in
-            TodoFormView(mode: .edit(todo))
-        }
+        .macTaskEditor(item: $editingTodo)
         .inspector(isPresented: backlogInspectorIsPresented) {
             Group {
                 if let snapshot {
@@ -300,20 +277,25 @@ struct TasksView: View {
         }
     }
 
-    private var taskFilterPicker: some View {
-        Picker(String(localized: "フィルター"), selection: $taskFilter) {
-            ForEach(TaskCalendarFilter.allCases) { option in
-                Text(option.displayName).tag(option)
+    private var taskFilterMenu: some View {
+        Menu {
+            Picker(String(localized: "フィルター"), selection: $taskFilter) {
+                ForEach(TaskCalendarFilter.allCases) { option in
+                    Text(option.displayName).tag(option)
+                }
             }
+            .pickerStyle(.inline)
+        } label: {
+            Label(String(localized: "フィルター"), systemImage: "line.3.horizontal.decrease")
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .accessibilityLabel(String(localized: "フィルター"))
+        .labelStyle(.iconOnly)
+        .help(String(localized: "フィルター"))
         .accessibilityValue(taskFilter.displayName)
     }
 
     private func tasksWorkspace(snapshot: TaskCalendarSnapshot?) -> some View {
         TasksCalendarWorkspace(
+            showsCalendar: !isSearching,
             title: taskPeriodTitle,
             snapshot: snapshot,
             taskFilter: taskFilter,
@@ -324,11 +306,31 @@ struct TasksView: View {
             onNext: { moveTaskPeriod(by: 1) },
             onDropPayload: moveTaskPayload
         ) {
-            if let snapshot {
-                boardContent(snapshot: snapshot)
-                    .productContentFade(on: calendarRange)
-            } else {
-                loadStatus
+            VStack(spacing: 0) {
+                if let snapshot {
+                    if isSearching {
+                        TasksSearchResults(
+                            searchText: searchText,
+                            searchSections: searchSections,
+                            row: draggableTodoRow
+                        )
+                    } else {
+                        boardContent(snapshot: snapshot)
+                            .productContentFade(on: calendarRange)
+                    }
+                } else {
+                    loadStatus
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .bottom) {
+                MacInlineTaskComposer(
+                    areas: visibleAreas,
+                    defaultSuggestionAreaID: DefaultAreas.existingTaskInbox(in: activeAreas)?.id,
+                    suggestionHistory: data?.suggestionHistory ?? .empty,
+                    dateOption: $newTodoDateOption,
+                    allowsSubmission: snapshot != nil
+                )
             }
         }
     }
@@ -373,8 +375,7 @@ struct TasksView: View {
                 onSelectDate: selectDate,
                 onToggle: toggleTodo,
                 onEdit: { editingTodo = $0 },
-                onStartFlow: startFlow,
-                onDelete: deleteTodo,
+                onError: { moveError = $0 },
                 onMove: { todo, date in
                     _ = moveTodo(todo, to: date)
                 }
@@ -388,6 +389,8 @@ struct TasksView: View {
                 filter: taskFilter,
                 searchQuery: taskSearchQuery,
                 onSelectDate: openDay,
+                onEdit: { editingTodo = $0 },
+                onError: { moveError = $0 },
                 onMove: moveTodo
             )
         }
@@ -559,15 +562,6 @@ struct TasksView: View {
         }
     }
 
-    private func startFlow(_ todo: Todo) {
-        activeFlowStore.configure(area: todo.area, todo: todo)
-    }
-
-    private func deleteTodo(_ todo: Todo) {
-        todo.softDelete()
-        _ = modelContext.saveReporting(.taskUpdate)
-    }
-
     @discardableResult
     private func moveTodo(_ todo: Todo, to date: Date) -> Bool {
         switch rescheduleService.validate(todo, movingTo: date, among: todos) {
@@ -618,7 +612,8 @@ struct TasksView: View {
                 plannedAmount: todo.plannedAmount,
                 actualProgress: todo.actualProgress,
                 focusDurationSeconds: todo.focusDurationSeconds
-            )
+            ),
+            onOpen: { editingTodo = todo }
         )
         .contextMenu {
             MacTaskContextMenu(todo: todo, onEdit: { editingTodo = todo }, onError: { moveError = $0 })
@@ -787,5 +782,6 @@ private struct MacHabitMaterializationRevision: Hashable {
 #Preview {
     TasksView()
         .environmentObject(ActiveFlowStore())
+        .environmentObject(MacEditorWindows())
         .modelContainer(for: [Area.self, Todo.self, FlowSession.self, FlowSegment.self, FlowBreak.self], inMemory: true)
 }

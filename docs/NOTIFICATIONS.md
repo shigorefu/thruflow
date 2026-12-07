@@ -4,9 +4,8 @@
 
 Mac and iOS use `Shared/Application/Notifications/NotificationDeliveryRuntime`
 for Flow completion, break completion, running-too-long alerts, and Task
-reminders. SwiftData/CloudKit and the timer remain authoritative. This service
-is not a timer, synchronization replacement, Matrix chat bot, or ActivityKit
-push provider. Watch remains local-only; widgets keep their snapshot contract.
+reminders. SwiftData/CloudKit and the timer remain authoritative. The service delivers ordinary alerts and, for supported iPhone clients, a separate
+ActivityKit update at the overtime boundary. Watch remains local-only; widgets keep their snapshot contract.
 
 At scheduling time the app installs a local notification first. After an
 explicit durable server acceptance, a still-future local request becomes a
@@ -32,6 +31,30 @@ iOS enroll independently. Changes made on another device reach that device's
 notification schedule through existing CloudKit exchange, not through a new
 server-wide user identity. The server cannot instantly cancel an offline
 second device's old schedule.
+
+## Live Activity overtime on iPhone
+
+An eligible running Live Activity registers its own ActivityKit push token and
+the current timer interval through the authenticated installation API. The
+server schedules a silent ActivityKit update for one second after the planned
+end. The widget renders the elapsed overtime from that end date, so a late
+delivery shows the elapsed time immediately. Fixed focus periods and running
+breaks support overtime. Adaptive focus waits for the existing extension
+decision. Pausing or ending the timer invalidates the pending boundary.
+
+The boundary has its own schedule revision and token. It does not replace the
+ordinary completion alert or change the local safety notification. The server
+sends timer metadata only. Task and Area names, emoji and colors used to render
+the Live Activity are kept on the device. A compatible iPhone app, an enabled
+Live Activity, server delivery, and a usable activity push token are required.
+Enrollment advertises `liveActivitySupported` for iOS and reports provider
+readiness separately through `liveActivityReady`. A compatible client sends
+`PUT /v1/installations/<id>/live-activity` using the existing installation
+credential. The body contains `revision` and one `event`, or JSON null to
+cancel. An authenticated cancellation can succeed during a provider outage.
+The enrollment response returns the accepted `liveActivityRevision` separately
+from the ordinary alert revision. Older clients keep their existing alert schedule. APNs acceptance does not
+establish that a locked device displayed an update.
 
 ## Per-device server preference
 
@@ -237,3 +260,24 @@ The signed local macOS Release app uses Production CloudKit but development
 APNs entitlement. Neither that build nor the isolated backend tests establish
 Production APNs acceptance, signed device delivery, Live Activity updates or
 cross-device exchange.
+
+## Production verification — 2026-12-07
+
+The notification service was updated in place. Its previous image, source and
+a consistency-checked SQLite backup were retained on the host. The running
+container matched the tested server source (SHA-256
+`11ed45ef6e4f735246acc57f8bf9ff4dd6f4181e391b33704c5e6d40f9290312`).
+All 51 backend tests passed in the candidate Linux container. A local upgrade
+fixture using the previously deployed schema preserved an ordinary pending
+alert and its revision. All 735 app unit tests passed on macOS.
+
+Over public HTTPS, a disposable iOS installation enrolled, registered a future
+Live Activity boundary, updated its ordinary schedule, cancelled the boundary
+and read back both revisions. The test revoked the installation before the
+deadline. The public health endpoint reported ready afterward. An iOS simulator
+decoded the server-generated ActivityKit content state and verified elapsed
+overtime, local task identity and rejection of a late update after pause.
+
+This rollout deployed only the server. A compatible iPhone build must start a
+push-enabled activity before a real device can receive the new update. Locked
+device delivery and the visual transition have not been verified on hardware.

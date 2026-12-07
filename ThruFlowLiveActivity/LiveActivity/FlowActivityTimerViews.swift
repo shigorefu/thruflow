@@ -130,7 +130,7 @@ struct FlowActivityCircularProgress: View {
                 ) {
                     EmptyView()
                 } currentValueLabel: {
-                    Text(timerInterval: state.timerRange, countsDown: true, showsHours: false)
+                    FlowActivityTimeLabel(state: state)
                         .monospacedDigit()
                 }
             }

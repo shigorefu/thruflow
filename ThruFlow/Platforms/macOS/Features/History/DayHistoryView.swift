@@ -11,6 +11,8 @@ import SwiftUI
 struct DayHistoryView: View {
     @Environment(\.appDayBoundary) private var dayBoundary
     @Environment(\.calendar) private var calendar
+    @EnvironmentObject private var editorWindows: MacEditorWindows
+    @Environment(\.openWindow) private var openWindow
     @Environment(\.locale) private var locale
     @Environment(\.modelContext) private var modelContext
 
@@ -39,8 +41,6 @@ struct DayHistoryView: View {
     @State private var editingTodo: Todo?
     @State private var inspectedFlow: DayHistoryFlow?
     @State private var manualFlowRequest: HistoryManualFlowRequest?
-    @State private var isAddingTaskRecord = false
-    @State private var historyRecordStart = Date.now
     @State private var taskArea: Area?
 
     private let onClose: (() -> Void)?
@@ -102,6 +102,17 @@ struct DayHistoryView: View {
         }
     }
 
+    // Keep the displayed calendar mounted while its replacement is being projected.
+    // Only the exact data revision may contribute a retained aggregate report.
+    private var displayedCalendarProjection: MacHistoryProjectionResult? {
+        if let currentProjection { return currentProjection }
+        guard let key = projectionKey else { return nil }
+        return projectionCache.first {
+            $0.key.input == key.input && $0.key.includesCalendar
+                && $0.key.includesAggregates == key.includesAggregates
+        }
+    }
+
     private var nextCalendarRefresh: Date? {
         guard presentationActive, selectedMode == .calendar, !isSearching, selectedRange != .month else { return nil }
         return HistoryCalendarRefreshPolicy.nextRefresh(
@@ -143,6 +154,10 @@ struct DayHistoryView: View {
     var body: some View {
         VStack(spacing: 0) {
             if isVisible {
+                if !isSearching {
+                    historyToolbar
+                    Divider()
+                }
                 modeContent
                     .productContentFade(on: selectedMode)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -168,18 +183,25 @@ struct DayHistoryView: View {
                 ToolbarItem(placement: .primaryAction) {
                     HStack(spacing: 8) {
                         contextualFilterMenu
-                        MacToolbarSearchControl(
-                            text: $searchText,
-                            isPresented: $isSearchPresented
-                        )
-                        Button {
-                            toggleHistoryRecord()
-                        } label: {
-                            Image(systemName: "plus")
+                        Divider()
+                            .frame(height: 16)
+                            .accessibilityHidden(true)
+                        Button(action: toggleHistoryRecord) {
+                            Label(String(localized: "記録を追加"), systemImage: "plus")
+                                .labelStyle(.iconOnly)
                         }
                         .help(String(localized: "記録を追加"))
-                        .accessibilityLabel(String(localized: "記録を追加"))
+                        .accessibilityIdentifier("history.addRecord")
                     }
+                    .accessibilityElement(children: .contain)
+                }
+
+                if #available(macOS 26.0, *) {
+                    ToolbarSpacer(.fixed, placement: .primaryAction)
+                }
+
+                ToolbarItem(placement: .primaryAction) {
+                    MacToolbarSearchControl(text: $searchText, isPresented: $isSearchPresented)
                 }
             }
         }
@@ -264,22 +286,7 @@ struct DayHistoryView: View {
             selectedRange = .week
             searchText = ""
         }
-        .inspector(isPresented: Binding(
-            get: { isVisible && isAddingTaskRecord },
-            set: { if isVisible { isAddingTaskRecord = $0 } }
-        )) {
-            HistoryTaskRecordForm(
-                startedAt: historyRecordStart,
-                context: HistoryRecordContext(selectedMode),
-                onDismiss: { isAddingTaskRecord = false }
-            )
-            .id("\(historyRecordStart.timeIntervalSinceReferenceDate)-\(selectedMode.rawValue)")
-            .inspectorColumnWidth(min: 420, ideal: 480, max: 560)
-        }
-        .sheet(item: $editingTodo) { todo in
-            TodoFormView(mode: .edit(todo))
-                .frame(minWidth: 480, idealWidth: 540, minHeight: 620, idealHeight: 700)
-        }
+        .macTaskEditor(item: $editingTodo)
         .sheet(item: $inspectedFlow) { flow in
             FlowHistoryInspectorView(
                 session: flow.session,
@@ -295,18 +302,16 @@ struct DayHistoryView: View {
             )
             .frame(minWidth: 420, idealWidth: 480, minHeight: 430, idealHeight: 500)
         }
-        .sheet(item: $taskArea) { area in
-            TodoFormView(
-                mode: .create,
-                fixedArea: area,
-                scheduledDate: selectedDate
-            )
-            .frame(minWidth: 480, idealWidth: 540, minHeight: 620, idealHeight: 700)
+        .onChange(of: taskArea?.id) { _, _ in
+            guard let area = taskArea else { return }
+            editorWindows.open(.task(.init(mode: .create, fixedArea: area,
+                                          scheduledDate: selectedDate)), using: openWindow)
+            taskArea = nil
         }
     }
 
     private var historyToolbar: some View {
-        MacCalendarNavigationHeader(
+        MacWorkspaceCalendarHeader(
             title: dateTitle,
             onPrevious: { moveHistoryPeriod(by: -1) },
             onToday: moveHistoryToToday,
@@ -367,17 +372,17 @@ struct DayHistoryView: View {
         } else {
             switch selectedMode {
             case .calendar:
+                let displayed = displayedCalendarProjection
                 HistoryCalendarView(
                     selectedDate: $selectedDate,
                     range: $selectedRange,
                     sessions: sessions,
-                    calendarItems: currentProjection?.calendarItems ?? [],
-                    hasLoaded: hasLoadedPresentation,
+                    calendarItems: displayed?.calendarItems ?? [],
+                    hasLoaded: displayed != nil,
                     loadFailed: failedRequest == request,
                     reportReveal: reportReveal,
                     visibleKinds: $visibleCalendarKinds,
                     sidebarTitle: dateTitle,
-                    sidebarHeader: AnyView(historyToolbar),
                     sidebarSummary: selectedRange == .day && hasLoadedPresentation
                         ? AnyView(daySidebarSummary(periodReport))
                         : nil,
@@ -470,7 +475,6 @@ struct DayHistoryView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        historyToolbar
                         aggregatePeriodPicker
                         if hasLoadedPresentation {
                             MacHistoryPeriodSummary(snapshot: report.snapshot)
@@ -501,10 +505,6 @@ struct DayHistoryView: View {
 
     private func aggregateInspector(_ report: HistoryPeriodReport) -> some View {
         VStack(spacing: 0) {
-            historyToolbar
-
-            Divider()
-
             aggregatePeriodPicker
                 .padding(16)
 
@@ -674,16 +674,12 @@ struct DayHistoryView: View {
     }
 
     private func presentHistoryRecord(at startedAt: Date) {
-        historyRecordStart = startedAt
-        isAddingTaskRecord = true
+        editorWindows.open(.history(startedAt: startedAt, context: HistoryRecordContext(selectedMode)),
+                           using: openWindow)
     }
 
     private func toggleHistoryRecord() {
-        if isAddingTaskRecord {
-            isAddingTaskRecord = false
-        } else {
-            presentHistoryRecord(at: defaultManualFlowStart(on: selectedDate))
-        }
+        presentHistoryRecord(at: defaultManualFlowStart(on: selectedDate))
     }
 
     private func defaultManualFlowStart(on date: Date) -> Date {
@@ -703,5 +699,6 @@ private struct HistoryManualFlowRequest: Identifiable {
 #Preview {
     DayHistoryView()
         .environmentObject(ActiveFlowStore())
+        .environmentObject(MacEditorWindows())
         .modelContainer(for: [Area.self, Todo.self, FlowSession.self, FlowSegment.self, FlowBreak.self], inMemory: true)
 }

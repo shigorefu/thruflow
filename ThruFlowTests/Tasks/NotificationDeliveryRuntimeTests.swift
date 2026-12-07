@@ -5,6 +5,236 @@ import UserNotifications
 
 @MainActor
 struct NotificationDeliveryRuntimeTests {
+    @Test func liveActivityWireUsesOnlyMetadataAndExplicitNullCancellation() throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        let event = fixture.boundary()
+        let encoded = try JSONEncoder().encode(RemoteLiveActivityBoundarySnapshot(revision: 7, event: event))
+        let payload = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        #expect(Set(payload.keys) == ["revision", "event"])
+        let metadata = try #require(payload["event"] as? [String: Any])
+        #expect(Set(metadata.keys) == ["activityID", "token", "environment", "sessionID", "version",
+                                      "modeRawValue", "status", "timerKind", "timerStartedAt", "plannedEndAt"])
+        #expect(metadata["timerStartedAt"] as? Double == event.timerStartedAt.timeIntervalSinceReferenceDate)
+        #expect(metadata["plannedEndAt"] as? Double == event.plannedEndAt.timeIntervalSinceReferenceDate)
+        let cancelled = try JSONEncoder().encode(RemoteLiveActivityBoundarySnapshot(revision: 8, event: nil))
+        let cancellation = try #require(JSONSerialization.jsonObject(with: cancelled) as? [String: Any])
+        #expect(cancellation["event"] is NSNull)
+        let alert = try JSONEncoder().encode(RemoteNotificationSnapshot(revision: 9))
+        let alertPayload = try #require(JSONSerialization.jsonObject(with: alert) as? [String: Any])
+        #expect(Set(alertPayload.keys) == ["revision", "events"])
+    }
+
+    @Test func legacyEnrollmentDisablesOnlyTheUnsupportedActivityLane() async throws {
+        let old = try JSONDecoder().decode(RemoteNotificationEnrollment.self,
+            from: Data(#"{"ready":true,"revision":12}"#.utf8))
+        #expect(old.ready)
+        #expect(!old.liveActivityReady)
+        #expect(old.liveActivityRevision == 0)
+        #expect(!old.liveActivitySupported)
+        let current = try JSONDecoder().decode(RemoteNotificationEnrollment.self,
+            from: Data(#"{"ready":true,"revision":12,"liveActivityReady":true,"liveActivityRevision":4}"#.utf8))
+        #expect(current.liveActivityReady)
+        #expect(current.liveActivityRevision == 4)
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        fixture.runtime.setLiveActivityBoundary(fixture.boundary())
+        fixture.runtime.registerDeviceToken(Data([1]), environment: "sandbox")
+        try await fixture.runtime.add(fixture.request())
+        await fixture.runtime.waitUntilIdle()
+        #expect(fixture.transport.liveActivitySnapshots.isEmpty)
+        #expect(fixture.runtime.retryDeadline == nil)
+        #expect(fixture.transport.snapshots.last?.events.count == 1)
+        fixture.transport.liveActivityReady = true
+        fixture.runtime.registerDeviceToken(Data([1]), environment: "sandbox")
+        await fixture.runtime.waitUntilIdle()
+        #expect(fixture.transport.liveActivitySnapshots.last?.event != nil)
+    }
+
+    @Test func unreadyProviderStillAcceptsSupportedLaneCancellation() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        fixture.transport.liveActivityReady = true
+        fixture.transport.liveActivitySupported = true
+        fixture.runtime.setLiveActivityBoundary(fixture.boundary())
+        fixture.runtime.registerDeviceToken(Data([1]), environment: "sandbox")
+        await fixture.runtime.waitUntilIdle()
+        fixture.transport.ready = false
+        fixture.transport.liveActivityReady = false
+        fixture.runtime.setLiveActivityBoundary(nil)
+        await fixture.runtime.waitUntilIdle()
+        #expect(fixture.transport.liveActivitySnapshots.count == 2)
+        #expect(fixture.transport.liveActivitySnapshots.last?.event == nil)
+    }
+
+#if os(macOS)
+    @Test func macOSIgnoresEvenErroneouslyAdvertisedActivityCapability() async {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        let transport = FakeRemoteTransport()
+        transport.liveActivityReady = true
+        transport.liveActivitySupported = true
+        let runtime = NotificationDeliveryRuntime(center: fixture.center, defaults: fixture.defaults,
+            transport: transport, enabled: { true }, systemHooks: false)
+        runtime.setLiveActivityBoundary(fixture.boundary())
+        runtime.registerDeviceToken(Data([1]), environment: "sandbox")
+        await runtime.waitUntilIdle()
+        #expect(transport.liveActivitySnapshots.isEmpty)
+        #expect(runtime.retryDeadline == nil)
+        #expect(fixture.defaults.object(forKey: "notifications.remote.liveActivityRevision.v1") == nil)
+    }
+#endif
+
+    @Test func liveActivitySchedulesEvenWhenOrdinaryAlertTransportFails() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        fixture.transport.liveActivityReady = true
+        fixture.transport.failsAlerts = true
+        let event = fixture.boundary()
+        fixture.runtime.setLiveActivityBoundary(event)
+        try await fixture.runtime.add(fixture.request())
+        fixture.runtime.registerDeviceToken(Data([1]), environment: "sandbox")
+        await fixture.runtime.waitUntilIdle()
+        #expect(fixture.transport.liveActivitySnapshots.last?.event == event)
+        let local = try #require(fixture.center.logicalRequest(fixture.identifier))
+        #expect(abs(local.fireDate!.timeIntervalSince(fixture.fireDate)) < 2)
+        #expect(fixture.center.requests.count == 1)
+    }
+
+    @Test func activityFailureNeverChangesAcceptedAlertOrCreatesAnAlert() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        fixture.transport.liveActivityReady = true
+        fixture.transport.failsLiveActivities = true
+        fixture.runtime.setLiveActivityBoundary(fixture.boundary())
+        try await fixture.runtime.add(fixture.request())
+        fixture.runtime.registerDeviceToken(Data([1]), environment: "sandbox")
+        await fixture.runtime.waitUntilIdle()
+        let local = try #require(fixture.center.logicalRequest(fixture.identifier))
+        #expect(abs(local.fireDate!.timeIntervalSince(fixture.fireDate) - 30) < 2)
+        #expect(fixture.center.requests.count == 1)
+        #expect(fixture.runtime.retryDeadline != nil)
+        fixture.transport.failsLiveActivities = false
+        fixture.runtime.registerDeviceToken(Data([1]), environment: "sandbox")
+        await fixture.runtime.waitUntilIdle()
+        #expect(fixture.runtime.retryDeadline == nil)
+    }
+
+    @Test func ordinaryAlertChangesNeverCancelOrReuploadAnAcceptedActivity() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        fixture.transport.liveActivityReady = true
+        let event = fixture.boundary()
+        fixture.runtime.setLiveActivityBoundary(event)
+        fixture.runtime.registerDeviceToken(Data([1]), environment: "sandbox")
+        await fixture.runtime.waitUntilIdle()
+        let count = fixture.transport.liveActivitySnapshots.count
+        try await fixture.runtime.add(fixture.request())
+        await fixture.runtime.waitUntilIdle()
+        fixture.runtime.removePending([fixture.identifier])
+        await fixture.runtime.waitUntilIdle()
+        fixture.runtime.setLiveActivityBoundary(event)
+        await fixture.runtime.waitUntilIdle()
+        #expect(fixture.transport.liveActivitySnapshots.count == count)
+        #expect(fixture.transport.liveActivitySnapshots.last?.event == event)
+    }
+
+    @Test func pauseDuringActivityAcceptanceSendsNewerCancellationAndRejectsStaleAck() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        fixture.transport.liveActivityReady = true
+        fixture.runtime.setLiveActivityBoundary(fixture.boundary())
+        fixture.transport.onLiveActivityReplace = { fixture.runtime.setLiveActivityBoundary(nil) }
+        fixture.runtime.registerDeviceToken(Data([1]), environment: "sandbox")
+        await fixture.runtime.waitUntilIdle()
+        #expect(fixture.transport.liveActivitySnapshots.first?.event != nil)
+        #expect(fixture.transport.liveActivitySnapshots.last?.event == nil)
+        #expect(fixture.transport.liveActivitySnapshots.count == 2)
+        #expect(fixture.transport.liveActivitySnapshots[1].revision > fixture.transport.liveActivitySnapshots[0].revision)
+        #expect(fixture.center.requests.isEmpty)
+    }
+
+    @Test func rotatedActivityTokenDuringAcceptanceKeepsNewVersionAndRevision() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        fixture.transport.liveActivityReady = true
+        let original = fixture.boundary()
+        let rotated = fixture.boundary(token: String(repeating: "ab", count: 32), version: UUID())
+        fixture.runtime.setLiveActivityBoundary(original)
+        fixture.transport.onLiveActivityReplace = { fixture.runtime.setLiveActivityBoundary(rotated) }
+        fixture.runtime.registerDeviceToken(Data([1]), environment: "sandbox")
+        await fixture.runtime.waitUntilIdle()
+        #expect(fixture.transport.liveActivitySnapshots.first?.event == original)
+        #expect(fixture.transport.liveActivitySnapshots.last?.event == rotated)
+        #expect(fixture.transport.liveActivitySnapshots[1].revision > fixture.transport.liveActivitySnapshots[0].revision)
+    }
+
+    @Test func disablingDuringActivityAcceptanceRevokesOnceAndNeverRetriesTheLane() async {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        fixture.transport.liveActivityReady = true
+        let event = fixture.boundary()
+        fixture.runtime.setLiveActivityBoundary(event)
+        fixture.transport.onLiveActivityReplace = { fixture.runtime.setRemoteEnabled(false) }
+        fixture.runtime.registerDeviceToken(Data([1]), environment: "sandbox")
+        await fixture.runtime.waitUntilIdle()
+        let attempts = fixture.transport.liveActivitySnapshots.count
+        fixture.runtime.setLiveActivityBoundary(event)
+        fixture.runtime.registerDeviceToken(Data([2]), environment: "sandbox")
+        await fixture.runtime.waitUntilIdle()
+        #expect(fixture.transport.revocationCount == 1)
+        #expect(fixture.transport.cancellationCount == 1)
+        #expect(fixture.transport.liveActivitySnapshots.count == attempts)
+        #expect(fixture.runtime.retryDeadline == nil)
+    }
+
+    @Test func relaunchCancelsUnvalidatedActivityWithoutRestoringItsToken() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        fixture.transport.liveActivityReady = true
+        let event = fixture.boundary()
+        fixture.runtime.setLiveActivityBoundary(event)
+        fixture.runtime.registerDeviceToken(Data([1]), environment: "sandbox")
+        await fixture.runtime.waitUntilIdle()
+        let previous = try #require(fixture.transport.liveActivitySnapshots.last)
+        let transport = FakeRemoteTransport()
+        transport.liveActivityReady = true
+        transport.liveActivityRevision = previous.revision
+        let restored = NotificationDeliveryRuntime(center: fixture.center, defaults: fixture.defaults,
+            transport: transport, enabled: { true }, systemHooks: false, supportsLiveActivities: true)
+        restored.registerDeviceToken(Data([1]), environment: "sandbox")
+        await restored.waitUntilIdle()
+        let cancellation = try #require(transport.liveActivitySnapshots.last)
+        #expect(cancellation.event == nil)
+        #expect(cancellation.revision > previous.revision)
+        #expect(fixture.defaults.object(forKey: "notifications.remote.liveActivityRevision.v1") is NSNumber)
+        #expect(!fixture.defaults.dictionaryRepresentation().values.contains { String(describing: $0).contains(event.token) })
+    }
+
+    @Test func activityRevisionRebasesIndependentlyFromOrdinaryAlerts() async throws {
+        let fixture = Fixture()
+        defer { fixture.clean() }
+        fixture.transport.liveActivityReady = true
+        let remoteRevision = Int64.max / 2
+        fixture.transport.liveActivityRevision = remoteRevision
+        fixture.runtime.setLiveActivityBoundary(fixture.boundary())
+        fixture.runtime.registerDeviceToken(Data([1]), environment: "sandbox")
+        await fixture.runtime.waitUntilIdle()
+        #expect(fixture.transport.liveActivitySnapshots.first?.revision == remoteRevision + 1)
+        #expect(fixture.transport.snapshots.first?.revision != remoteRevision + 1)
+    }
+
+    @Test func isolatedRuntimeNeverPersistsOrSendsActivityMetadata() async {
+        let fixture = Fixture(enabled: false)
+        defer { fixture.clean() }
+        fixture.transport.liveActivityReady = true
+        fixture.runtime.setLiveActivityBoundary(fixture.boundary())
+        fixture.runtime.registerDeviceToken(Data([1]), environment: "sandbox")
+        await fixture.runtime.waitUntilIdle()
+        #expect(fixture.transport.liveActivitySnapshots.isEmpty)
+        #expect(fixture.defaults.object(forKey: "notifications.remote.liveActivityRevision.v1") == nil)
+    }
+
     @Test func failedEnrollmentCreatesOneRetryAndSuccessOrDisableClearsIt() async throws {
         let fixture = Fixture()
         defer { fixture.clean() }
@@ -358,9 +588,14 @@ private final class Fixture {
     init(enabled: Bool = true, now: @escaping () -> Date = { .now }) {
         defaults = UserDefaults(suiteName: suite)!
         runtime = NotificationDeliveryRuntime(center: center, defaults: defaults, transport: transport,
-                                              enabled: { enabled }, now: now, systemHooks: false)
+                                              enabled: { enabled }, now: now, systemHooks: false, supportsLiveActivities: true)
     }
     func clean() { defaults.removePersistentDomain(forName: suite) }
+    func boundary(token: String = String(repeating: "cd", count: 32), version: UUID = UUID()) -> RemoteLiveActivityBoundaryEvent {
+        RemoteLiveActivityBoundaryEvent(activityID: "activity.fixture", token: token, environment: "sandbox",
+            sessionID: UUID(), version: version, modeRawValue: "twentyFiveFive", status: "focus", timerKind: "focus",
+            timerStartedAt: fireDate.addingTimeInterval(-25 * 60), plannedEndAt: fireDate)
+    }
     func request(date: Date? = nil) -> UNNotificationRequest {
         let date = date ?? fireDate
         let content = UNMutableNotificationContent()
@@ -388,6 +623,13 @@ private final class FakeDeliveryCenter: NotificationDeliveryCenter {
 @MainActor
 private final class FakeRemoteTransport: RemoteNotificationTransport {
     var ready = true
+    var liveActivityReady = false
+    var liveActivitySupported = false
+    var liveActivityRevision: Int64 = 0
+    var liveActivitySnapshots: [RemoteLiveActivityBoundarySnapshot] = []
+    var onLiveActivityReplace: (() -> Void)?
+    var failsAlerts = false
+    var failsLiveActivities = false
     var enrollmentCount = 0
     var enrollments: [(token: String, environment: String)] = []
     var snapshots: [RemoteNotificationSnapshot] = []
@@ -414,7 +656,9 @@ private final class FakeRemoteTransport: RemoteNotificationTransport {
         enrollments.append((token: token, environment: environment))
         onEnroll?()
         onEnroll = nil
-        return RemoteNotificationEnrollment(ready: ready, revision: revision)
+        return RemoteNotificationEnrollment(ready: ready, revision: revision,
+            liveActivityReady: liveActivityReady, liveActivityRevision: liveActivityRevision,
+            liveActivitySupported: liveActivitySupported)
     }
     func replace(_ snapshot: RemoteNotificationSnapshot) async throws -> Bool {
         snapshots.append(snapshot)
@@ -424,6 +668,16 @@ private final class FakeRemoteTransport: RemoteNotificationTransport {
         let asyncCallback = onReplaceAsync
         onReplaceAsync = nil
         await asyncCallback?()
+        if failsAlerts { throw URLError(.notConnectedToInternet) }
+        return true
+    }
+    func replaceLiveActivityBoundary(_ snapshot: RemoteLiveActivityBoundarySnapshot) async throws -> Bool {
+        liveActivitySnapshots.append(snapshot)
+        let callback = onLiveActivityReplace
+        onLiveActivityReplace = nil
+        callback?()
+        if failsLiveActivities { throw URLError(.notConnectedToInternet) }
+        liveActivityRevision = snapshot.revision
         return true
     }
 }

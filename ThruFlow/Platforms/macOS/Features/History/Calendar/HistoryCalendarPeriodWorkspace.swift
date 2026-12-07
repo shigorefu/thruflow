@@ -3,7 +3,6 @@ import SwiftData
 import SwiftUI
 
 struct HistoryCalendarPeriodWorkspace<Content: View, Inspector: View>: View {
-    let sidebarHeader: AnyView
     @ViewBuilder let content: Content
     @ViewBuilder let inspector: Inspector
 
@@ -17,10 +16,6 @@ struct HistoryCalendarPeriodWorkspace<Content: View, Inspector: View>: View {
                     Divider()
 
                     VStack(spacing: 0) {
-                        sidebarHeader
-
-                        Divider()
-
                         inspector
                             .padding(16)
                         Spacer(minLength: 0)
@@ -29,11 +24,7 @@ struct HistoryCalendarPeriodWorkspace<Content: View, Inspector: View>: View {
                     .background(Color.secondary.opacity(0.035))
                 }
             } else {
-                VStack(spacing: 0) {
-                    sidebarHeader
-                    Divider()
-                    content
-                }
+                content
             }
         }
     }

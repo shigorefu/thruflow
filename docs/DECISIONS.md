@@ -102,6 +102,12 @@ Reason: the daily surface stays focused while the weekly commitment remains achi
 
 The `タスク` screen combines `日`, `週`, and `月` ranges. Week replaces the overlapping 3-day/7-day concepts with one predictable seven-column board. Habit instances remain on the same calendar as normal Tasks and can be isolated with a filter instead of a separate navigation destination.
 
+On macOS, a primary click on Task content in Tasks day/week/month, search and
+backlog opens the same independent native editor as Flow dashboard Task content.
+These surfaces use one context menu and its existing action eligibility. Progress
+controls remain separate; drag, swipe and day-cell navigation keep their roles.
+iOS preserves its idiomatic editor sheets and interactions.
+
 Reason: users plan work by date and should not need to check separate screens for Tasks and Habits.
 
 ## D-012: Calendar Moves Preserve Habit Rules
@@ -124,13 +130,22 @@ Reason: day history needs enough vertical and horizontal space to inspect short 
 
 `タスク` and `分野` reuse the two-column History workspace: aggregates on the left, mini-calendar and daily totals on the right. This keeps date navigation and visual hierarchy stable when switching modes.
 
+macOS History and Tasks share one full-width date/range/navigation header above both
+workspace columns. Its wide layout places the
+range picker at the center and the date title with Previous/Today/Next on the right.
+Compact widths reflow the same controls, keeping the date and its navigation together. Sidebars retain period selection and summaries,
+without a second navigation header, and Day omits its duplicate date heading.
+Global search retains its existing results presentation. This moves presentation
+only: period calculation, History selection and native iOS navigation are unchanged.
+
 Wide `週` keeps a week-selecting mini-calendar on the right; wide `月` replaces it with a twelve-month year picker. Week projects each connected Flow series as one composite block positioned by its exact outer interval. Selecting the block opens a vertical series timeline whose underlying Flow and rest records remain individually editable. A record editor is pushed inside the same sheet, and Back restores the series timeline. The projection does not merge persistence records or alter progress calculations.
 
 ## D-015: Dashboard Timeline Shows Flow Series
 
 The Flow dashboard groups connected Flow and rest entries by `seriesID`. One series has one continuous light-gray base line beneath its Area-colored work and gray rest segments. A different series starts a separate line. History Calendar keeps every Flow and rest as an independent block.
 
-Double-clicking empty calendar time first creates an in-grid 25-minute draft block. Wide day editing occurs in the right inspector; compact day and week use a sheet. Saving creates a completed FlowSession and FlowSegment with a new independent series, uses the normal progress calculation, and does not support manual rest creation.
+Selecting empty calendar time opens the independent retrospective record window
+and projects its unsaved interval in the calendar, as specified in D-026. Saving creates a completed FlowSession and FlowSegment with a new independent series, uses the normal progress calculation, and does not support manual rest creation.
 
 Reason: the dashboard should communicate uninterrupted Flow rhythm without destroying the exact session and rest records required for editing and statistics.
 
@@ -252,11 +267,13 @@ beginning at `plannedEndAt`. `ActiveFlowStore` publishes one boundary update
 when an active app observes the sign change so the extension can switch ranges
 and add the explicit overtime `+`; custom per-second formatting and per-second
 ActivityKit updates are not allowed in the extension.
-When the app is suspended at the boundary, the system timer can reach `00:00`
-without reevaluating the conditional overtime view. Guaranteeing the switch to
-`+00:01` in that state requires an ActivityKit push update through APNs.
-`staleDate`, WidgetKit timelines, background tasks, and local notifications do
-not provide an exact or guaranteed boundary update.
+When the app is suspended, the archived countdown can reach zero without
+switching the displayed range. With server delivery enabled, iPhone additionally
+registers an independent ActivityKit boundary update for the first second of
+overtime. The Lock Screen and Dynamic Island count up from the original planned
+end. This update only changes presentation. Focus and rest continue under the
+existing timer rules, including the adaptive focus extension decision. APNs
+delivery can be delayed, and the foreground sign-change update remains available.
 The dynamic timer text must remain flexible inside ActivityKit's compact,
 expanded, and Lock Screen regions; `fixedSize()` is prohibited because it can
 collapse the archived timer label at runtime.
@@ -312,10 +329,35 @@ terminating the widget process.
 ## D-026: Retrospective Task Records Reuse Todo And Flow
 
 History exposes one shared macOS/iOS `+` command for recording forgotten work.
-It is a trailing toolbar action across History modes. macOS opens a trailing
-inspector and iOS opens the shared form in a sheet. Its Flow-style picker
-separates Tasks, Habits, and Areas. It can select an existing Todo
-occurrence, create a new Task, materialize an eligible
+It is a trailing toolbar action across History modes. macOS opens the shared
+form in an independent native window in every History mode. Full Task create
+and edit forms also use independent native windows, preserving their original
+Area, Project and date seeds. The main workspace stays usable, and changing
+History mode/date does not replace an open draft. Opening the same saved Task
+again focuses its existing editor; separate new drafts remain independent.
+Successful Save, Cancel and the native close control close only that editor;
+Cancel/close never commit its draft.
+
+While a Mac Calendar record window is open, its unsaved interval appears as a
+shaded, noninteractive draft: a chronological card in Day, a time-positioned
+block in Week, and highlighted intersecting dates in Month. Time edits update
+that window's draft immediately; multiple windows retain independent drafts.
+Closing, cancelling or successfully recording removes only that draft. These
+in-memory decorations never enter history totals, progress, persistence or sync.
+Task/Area mode record windows do not add this Calendar focus-interval decoration.
+
+Requests are transient and stale restored window identifiers close without reopening an editor. Existing unrelated Area
+and Project sheets retain their drafts and presentation.
+iOS retains its system sheets. The Flow-style target picker separates Tasks,
+Habits, and Areas. Mac Calendar opens those tabs in a popup from the selected
+target button, retains an explicit No Task option, and reuses timer quick Task
+creation for its add action. A Task saved by that quick composer remains saved
+if the enclosing record form is later cancelled; no Flow is recorded until the
+record form is saved. On Mac Calendar, eligible Tasks and Habits and quick
+Task creation use the logical app day containing the record start, with the
+configured calendar and day boundary (02:00 with a 04:00 boundary belongs to the
+previous day). No Task returns the existing Other/first active Area fallback.
+The form can select an existing Todo occurrence, create a new Task, materialize an eligible
 missing historical Habit occurrence from its Area template, or
 record Area-only Flow. Recording Check needs only a date, accepts optional time,
 writes manual completion, and creates no Flow. Recording Block, Minute, or
@@ -414,9 +456,9 @@ All clears the set.
 
 The standalone macOS Statistics workspace uses anchored Week, Month, and Year
 periods plus an exact inclusive custom date range with summary, trend,
-focused-time distribution, and Dots cards. A persistent calendar centers the
-Week/Month/Year control and selects the anchored period; a trailing icon-only
-`期間を指定` action opens the custom start/end popover. Trend and Dots
+focused-time distribution, and Dots cards. The full-width header shared with Tasks and History centers the
+period control above the report and persistent calendar. Its fourth segment,
+`期間を指定`, opens the custom start/end popover, including when a custom range is already selected. Trend and Dots
 own independent `Flow | タスク` display switches so comparison and contribution
 views can be inspected without rebuilding the projection. Area filter and
 text search apply before every aggregation, and CSV exports the combined visible
@@ -2184,3 +2226,19 @@ shortening and removal: the left edge stayed at 4 pixels while widths changed
 presentation evidence; iPhone/iPad runtime behavior was not changed or visually
 verified by this check. The date task derives each deadline from the current
 wall clock so a long system sleep does not replay missed presentation ticks.
+
+### 2026-12-07 — Animate History calendar record changes
+
+Use the Flow timeline’s one-second ease-in/ease-out timing vertically for
+calendar record insertion and removal. Keep the top edge fixed and clip the
+content so text retains its size. Keep the current calendar visible during
+a same-period data refresh so individual records can transition. Mac also
+previews open record drafts; iOS keeps the existing sheet interaction.
+
+### 2026-12-07 — Preview Production records in the wired iPhone beta
+
+The separately signed iPhone beta can display a user-selected snapshot of the
+Production Mac store. Each cold launch opens a fresh local working copy. Changes
+made while testing stay in the beta sandbox. Refreshing the preview requires a
+new export and transfer. The beta needs neither the Production App Group nor
+CloudKit or APNs entitlements. See [CloudKit](CLOUDKIT.md).
