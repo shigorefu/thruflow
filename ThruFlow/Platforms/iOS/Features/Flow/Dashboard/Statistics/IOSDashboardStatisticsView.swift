@@ -11,7 +11,7 @@ struct IOSDashboardStatisticsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Label(String(localized: "統計"), systemImage: "chart.bar.xaxis")
+                Label(cards.statisticsPage.title, systemImage: "chart.bar.xaxis")
                     .font(.headline)
                 Spacer()
                 HStack(spacing: 5) {
@@ -24,15 +24,10 @@ struct IOSDashboardStatisticsView: View {
             }
 
             ZStack(alignment: .topLeading) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(cards.statisticsPage.title)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    pageContent
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .id(cards.statisticsPage)
-                .transition(reduceMotion ? .identity : .push(from: entryEdge))
+                pageContent
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .id(cards.statisticsPage)
+                    .transition(reduceMotion ? .identity : .push(from: entryEdge))
             }
             .clipped()
         }

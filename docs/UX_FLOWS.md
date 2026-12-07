@@ -84,8 +84,7 @@ wide dashboard's timer card, and retains its 460-point height.
 
 The compact Statistics carousel ranks Task/Area time rows by recorded duration.
 The longest row fills the common left-to-right bar width; other rows use that
-same maximum as their denominator. On iOS, the scale labels the maximum duration
-on the right and zero at the shared left edge. Row durations remain actual
+same maximum as their denominator. On both platforms, the header names the active page and the bars omit endpoint labels. Row durations remain actual
 recorded time. The donut retains each row's share of the full daily total.
 The seven-day trend centers thicker bars in seven equal-width day cells across
 the plot. Completion uses a larger ring and percentage with larger row text and

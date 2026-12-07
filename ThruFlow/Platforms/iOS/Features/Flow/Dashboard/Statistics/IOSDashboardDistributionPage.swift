@@ -40,9 +40,6 @@ struct IOSDashboardDistributionPage: View {
                         )
                     }
                 }
-                if !rows.isEmpty {
-                    DashboardDistributionScale(maximum: focusText(scale.maximumFocusSeconds))
-                }
             }
             .productContentFade(on: distributionMode)
 
