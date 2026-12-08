@@ -33,6 +33,8 @@ struct FlowRetainedRibbonTests {
                            dailySeed: 1, isActive: true, mode: .sprint, breakStyle: style,
                            breakInteraction: nil, isRenderingEnabled: false)
                 .environment(\.locale, locale)
+                // In-process NSHostingView tests have no external accessibility client.
+                .environment(\.accessibilityEnabled, true)
         }
         func streamElement(in element: any NSAccessibilityProtocol) -> (any NSAccessibilityProtocol)? {
             if element.accessibilityIdentifier() == "flow.stream" { return element }
