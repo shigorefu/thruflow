@@ -2,18 +2,24 @@
 import SwiftUI
 
 struct IOSHistorySeriesTimelineSheet: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dismiss) private var dismiss
 
-    let block: HistoryCalendarSeriesBlock
+    let items: [HistoryCalendarItem]
     @State private var selectedItem: HistoryCalendarItem?
+    @State private var coveredItems: [HistoryCalendarItem]?
 
     var body: some View {
         NavigationStack {
             IOSHistoryChronologicalTimeline(
-                items: block.items,
+                items: coveredItems ?? items,
                 gapInterval: nil,
-                onSelect: { selectedItem = $0 }
+                onSelect: { item in
+                    coveredItems = items.map { $0.presentationSnapshot() }
+                    selectedItem = item
+                }
             )
+            .allowsHitTesting(coveredItems == nil)
             .iosCenteredNavigationTitle(String(localized: "一連の集中記録"))
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -23,7 +29,9 @@ struct IOSHistorySeriesTimelineSheet: View {
                 }
             }
         }
-        .sheet(item: $selectedItem) { item in
+        .sheet(item: $selectedItem, onDismiss: {
+            withAnimation(reduceMotion ? nil : .historyCalendarRecord) { coveredItems = nil }
+        }) { item in
             IOSHistoryItemDetail(item: item)
                 .presentationDetents(item.kind == .flow ? [.large] : [.medium])
         }

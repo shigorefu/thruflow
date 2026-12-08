@@ -66,7 +66,14 @@ struct ThruFlowiOSApp: App {
         self.appDefaults = defaults
         self.isScreenshotMode = isScreenshotMode
         _activeFlowStore = StateObject(wrappedValue: activeFlowStore)
-        _settings = StateObject(wrappedValue: AppSettings(defaults: defaults))
+        let settings = AppSettings(defaults: defaults)
+        _settings = StateObject(wrappedValue: settings)
+        if !ScreenshotMode.isEnabled(), !AppModelContainerFactory.usesDemoData,
+           ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
+           !ProcessInfo.processInfo.arguments.contains("--uitesting") {
+            DotsWidgetSnapshotCoordinator.shared.start(container: modelContainer,
+                calendar: settings.effectiveCalendar, dayBoundary: settings.dayBoundary)
+        }
         _onboarding = StateObject(wrappedValue: OnboardingStore(defaults: defaults))
         if !isScreenshotMode {
             AppDependencyManager.shared.add(dependency: liveActivityControl)
@@ -75,7 +82,7 @@ struct ThruFlowiOSApp: App {
 
     var body: some Scene {
         WindowGroup {
-            IOSRootView()
+            IOSRootView(connectors: connectors)
                 .id(onboarding.applicationDataResetRevision)
                 .defaultAppStorage(appDefaults)
                 .onboardingJourney(store: onboarding)
@@ -90,6 +97,7 @@ struct ThruFlowiOSApp: App {
                 .preferredColorScheme(settings.preferredColorScheme)
                 .onAppear {
                     if !isScreenshotMode {
+                        connectors.observeUserActions(modelContainer: modelContainer)
                         taskReminders.start(
                             modelContext: modelContainer.mainContext,
                             calendar: settings.effectiveCalendar
@@ -105,10 +113,6 @@ struct ThruFlowiOSApp: App {
                         isEnabled: AppModelContainerFactory.usesCloudKitForCurrentProcess,
                         containerIdentifier: AppModelContainerFactory.cloudKitContainerIdentifier
                     )
-                }
-                .task(id: scenePhase) {
-                    guard scenePhase == .active, !isScreenshotMode else { return }
-                    await connectors.runForegroundSync(modelContext: modelContainer.mainContext)
                 }
                 .onChange(of: scenePhase) { _, phase in
                     if phase == .active {
@@ -127,8 +131,10 @@ struct ThruFlowiOSApp: App {
                     }
                 }
                 .background {
-                    if !onboarding.isPresented, !isScreenshotMode {
+                    if !onboarding.isPresented, !isScreenshotMode, !AppModelContainerFactory.usesDemoData {
                         ProductWidgetSnapshotSyncView()
+                            .environment(\.calendar, settings.effectiveCalendar)
+                            .environment(\.appDayBoundary, settings.dayBoundary)
                         ReviewRequestGate()
                     }
                 }

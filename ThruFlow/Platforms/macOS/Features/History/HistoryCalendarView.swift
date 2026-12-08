@@ -8,6 +8,7 @@ import SwiftData
 import SwiftUI
 
 struct HistoryCalendarView: View {
+    @EnvironmentObject private var editorWindows: MacEditorWindows
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.appDayBoundary) private var dayBoundary
     @Environment(\.calendar) private var calendar
@@ -18,13 +19,12 @@ struct HistoryCalendarView: View {
     @Binding var range: HistoryCalendarRange
 
     let sessions: [FlowSession]
-    let breaks: [FlowBreak]
+    let calendarItems: [HistoryCalendarItem]
     let hasLoaded: Bool
     let loadFailed: Bool
     let reportReveal: Int
     @Binding var visibleKinds: Set<HistoryCalendarItemKind>
     let sidebarTitle: String
-    let sidebarHeader: AnyView
     let sidebarSummary: AnyView?
     let onAddRecord: (Date) -> Void
 
@@ -35,24 +35,10 @@ struct HistoryCalendarView: View {
     @State private var selectedDayItemID: String?
     @State private var manualFlowDraft: HistoryFlowCreationDraft?
 
-    private let builder = HistoryCalendarBuilder()
     private let historyEditor = FlowHistoryEditor()
 
-    private var snapshot: HistoryCalendarSnapshot {
-        let interval = range.interval(
-            containing: selectedDate,
-            calendar: calendar,
-            dayBoundary: dayBoundary
-        )
-        return builder.build(
-            interval: interval,
-            sessions: sessions,
-            breaks: breaks
-        )
-    }
-
     private var filteredItems: [HistoryCalendarItem] {
-        snapshot.items.filter { visibleKinds.contains($0.kind) }
+        calendarItems.filter { visibleKinds.contains($0.kind) }
     }
 
     var body: some View {
@@ -88,7 +74,6 @@ struct HistoryCalendarView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     VStack(spacing: 0) {
-                        sidebarHeader
                         loadStatus
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -108,13 +93,14 @@ struct HistoryCalendarView: View {
                 .environmentObject(activeFlowStore)
         }
         .sheet(item: $inspectedSeries) { block in
-            HistorySeriesTimelineView(block: block)
+            let selectedIDs = Set(block.items.map(\.id))
+            HistorySeriesTimelineView(block: block, items: filteredItems.filter { selectedIDs.contains($0.id) })
                 .environmentObject(activeFlowStore)
         }
         .sheet(item: $inspectedDay) { selection in
             HistoryDayTimelineSheet(
                 date: selection.date,
-                items: selection.items
+                items: filteredItems.filter { calendar.isDate($0.startedAt, inSameDayAs: selection.date) }
             )
             .environmentObject(activeFlowStore)
         }
@@ -155,10 +141,10 @@ struct HistoryCalendarView: View {
             HistoryDayWorkspaceView(
                 selectedDate: $selectedDate,
                 items: filteredItems,
+                recordDrafts: editorWindows.flowDrafts,
                 selectedItemID: $selectedDayItemID,
                 manualFlowDraft: $manualFlowDraft,
                 visibleKinds: $visibleKinds,
-                sidebarHeader: sidebarHeader,
                 historySessions: sessions,
                 showsInspector: false,
                 onEdit: openEditor,
@@ -170,6 +156,7 @@ struct HistoryCalendarView: View {
                 selectedDate: selectedDate,
                 range: range,
                 items: filteredItems,
+                recordDrafts: editorWindows.flowDrafts,
                 hourRange: 0..<24,
                 hourHeight: 64,
                 selectedItemID: nil,
@@ -183,6 +170,7 @@ struct HistoryCalendarView: View {
             HistoryMonthGrid(
                 selectedDate: $selectedDate,
                 items: filteredItems,
+                recordDrafts: editorWindows.flowDrafts,
                 onSelect: openEditor,
                 onShowDay: openDayTimeline,
                 onMove: moveHistoryItem
@@ -224,21 +212,22 @@ struct HistoryCalendarView: View {
             HistoryDayWorkspaceView(
                 selectedDate: $selectedDate,
                 items: filteredItems,
+                recordDrafts: editorWindows.flowDrafts,
                 selectedItemID: $selectedDayItemID,
                 manualFlowDraft: $manualFlowDraft,
                 visibleKinds: $visibleKinds,
-                sidebarHeader: sidebarHeader,
                 historySessions: sessions,
                 onEdit: openEditor,
                 onMove: moveHistoryItem,
                 onDropOnDay: moveHistoryPayload
             )
         case .week:
-            HistoryCalendarPeriodWorkspace(sidebarHeader: sidebarHeader) {
+            HistoryCalendarPeriodWorkspace {
                 HistoryTimeGrid(
                     selectedDate: selectedDate,
                     range: range,
                     items: filteredItems,
+                    recordDrafts: editorWindows.flowDrafts,
                     hourRange: 0..<24,
                     hourHeight: 64,
                     selectedItemID: nil,
@@ -257,10 +246,11 @@ struct HistoryCalendarView: View {
                 )
             }
         case .month:
-            HistoryCalendarPeriodWorkspace(sidebarHeader: sidebarHeader) {
+            HistoryCalendarPeriodWorkspace {
                 HistoryMonthGrid(
                     selectedDate: $selectedDate,
                     items: filteredItems,
+                    recordDrafts: editorWindows.flowDrafts,
                     onSelect: openEditor,
                     onShowDay: openDayTimeline,
                     onMove: moveHistoryItem
@@ -276,10 +266,6 @@ struct HistoryCalendarView: View {
         @ViewBuilder content: () -> Content
     ) -> some View {
         VStack(spacing: 0) {
-            sidebarHeader
-
-            Divider()
-
             content()
                 .padding(16)
 
@@ -315,12 +301,7 @@ struct HistoryCalendarView: View {
         manualFlowDraft = nil
         let day = calendar.startOfDay(for: date)
         selectedDate = day
-        inspectedDay = HistoryDayTimelineSelection(
-            date: day,
-            items: filteredItems.filter {
-                calendar.isDate($0.startedAt, inSameDayAs: day)
-            }
-        )
+        inspectedDay = HistoryDayTimelineSelection(date: day)
     }
 
     private func updateManualFlowDraft(startedAt: Date, endedAt: Date) {
@@ -371,7 +352,6 @@ struct HistoryCalendarView: View {
 
 private struct HistoryDayTimelineSelection: Identifiable {
     let date: Date
-    let items: [HistoryCalendarItem]
 
     var id: Date { date }
 }

@@ -13,6 +13,7 @@ struct HistorySeriesTimelineView: View {
     @Environment(\.locale) private var locale
 
     let block: HistoryCalendarSeriesBlock
+    let items: [HistoryCalendarItem]
     @State private var selectedItem: HistoryCalendarItem?
 
     var body: some View {
@@ -30,7 +31,7 @@ struct HistorySeriesTimelineView: View {
                     Divider()
 
                     HistoryVerticalTimelineView(
-                        items: block.items,
+                        items: items,
                         selectedItemID: nil,
                         gapInterval: nil
                     ) { item in

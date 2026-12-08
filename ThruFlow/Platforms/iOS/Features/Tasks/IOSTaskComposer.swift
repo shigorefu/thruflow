@@ -8,6 +8,7 @@ struct IOSTaskComposer: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     let areas: [Area]
+    let defaultSuggestionAreaID: UUID?
     let suppliedSuggestionTodos: [Todo]?
     let initialDraft: TodoDraft?
     let isPresented: Bool
@@ -47,6 +48,7 @@ struct IOSTaskComposer: View {
 
     init(
         areas: [Area],
+        defaultSuggestionAreaID: UUID? = nil,
         suggestionTodos: [Todo]? = nil,
         initialDraft: TodoDraft? = nil,
         autofocusOnAppear: Bool = true,
@@ -56,6 +58,7 @@ struct IOSTaskComposer: View {
         onCreated: ((Todo) -> Void)? = nil
     ) {
         self.areas = areas
+        self.defaultSuggestionAreaID = defaultSuggestionAreaID
         suppliedSuggestionTodos = suggestionTodos
         self.initialDraft = initialDraft
         self.autofocusOnAppear = autofocusOnAppear
@@ -88,11 +91,9 @@ struct IOSTaskComposer: View {
     }
 
     var body: some View {
-        VStack(spacing: 8) {
-            if horizontalSizeClass == .regular {
-                suggestionContent
-            }
-
+        IOSTaskComposerLayout(layout: IOSTasksLayout(horizontalSizeClass: horizontalSizeClass)) {
+            suggestionContent
+        } content: {
             if let saveErrorMessage {
                 Label(saveErrorMessage, systemImage: "exclamationmark.triangle")
                     .font(.caption)
@@ -169,26 +170,12 @@ struct IOSTaskComposer: View {
             }
             .padding(12)
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 8)
-        .padding(.bottom, 8)
         .background {
             if suppliedSuggestionTodos == nil, isPresented, isFocused {
                 IOSTaskComposerSuggestionQuery { loadedSuggestionTodos = $0 }
             }
         }
         .taskTimingDefaults(timeMinutes: $scheduledTimeMinutes, reminderEnabled: $reminderEnabled)
-        .overlay(alignment: .top) {
-            if horizontalSizeClass != .regular {
-                VStack(spacing: 0) {
-                    suggestionContent
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
-                .frame(height: 0, alignment: .bottom)
-                .offset(y: -8)
-            }
-        }
         .task(id: isPresented) {
             guard isPresented, !hasInitialized else { return }
             hasInitialized = true
@@ -553,7 +540,7 @@ struct IOSTaskComposer: View {
         let suggestionTodos = suppliedSuggestionTodos ?? loadedSuggestionTodos
         guard let token = parser.trailingAutocompleteToken(in: title) else {
             return TaskTitleSuggestionBuilder()
-                .suggestions(query: title, todos: suggestionTodos)
+                .suggestions(query: title, todos: suggestionTodos, areaID: areaID ?? defaultSuggestionAreaID ?? defaultArea?.id)
                 .map { suggestion in
                     IOSQuickInputSuggestion(
                         id: "title:\(suggestion.id)",

@@ -20,8 +20,7 @@ struct TaskMultiDayBoard: View {
     let onSelectDate: (Date) -> Void
     let onToggle: (Todo) -> Void
     let onEdit: (Todo) -> Void
-    let onStartFlow: (Todo) -> Void
-    let onDelete: (Todo) -> Void
+    let onError: (String) -> Void
     let onMove: (Todo, Date) -> Void
 
     var body: some View {
@@ -39,8 +38,7 @@ struct TaskMultiDayBoard: View {
                             onSelect: { onSelectDate(date) },
                             onToggle: onToggle,
                             onEdit: onEdit,
-                            onStartFlow: onStartFlow,
-                            onDelete: onDelete,
+                            onError: onError,
                             onMove: { todoID in
                                 guard let todo = snapshot.todo(id: todoID) else { return }
                                 onMove(todo, date)
@@ -75,8 +73,7 @@ private struct TaskDayColumn: View {
     let onSelect: () -> Void
     let onToggle: (Todo) -> Void
     let onEdit: (Todo) -> Void
-    let onStartFlow: (Todo) -> Void
-    let onDelete: (Todo) -> Void
+    let onError: (String) -> Void
     let onMove: (UUID) -> Void
 
     var body: some View {
@@ -159,8 +156,7 @@ private struct TaskDayColumn: View {
             todo: todo,
             onToggle: { onToggle(todo) },
             onEdit: { onEdit(todo) },
-            onStartFlow: { onStartFlow(todo) },
-            onDelete: { onDelete(todo) }
+            onError: onError
         )
 
         if canDrag(todo) {
@@ -193,25 +189,30 @@ struct TaskMonthGrid: View {
     let filter: TaskCalendarFilter
     let searchQuery: DatabaseSearchQuery
     let onSelectDate: (Date) -> Void
+    let onEdit: (Todo) -> Void
+    let onError: (String) -> Void
     let onMove: (Todo, Date) -> Bool
 
     private let columns = Array(repeating: GridItem(.flexible(minimum: 72), spacing: 6), count: 7)
 
     var body: some View {
-        ScrollView {
-            LazyVGrid(columns: columns, spacing: 6) {
-                ForEach(weekdaySymbols, id: \.self) { symbol in
-                    Text(symbol)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                }
+        GeometryReader { geometry in
+            ScrollView([.horizontal, .vertical]) {
+                LazyVGrid(columns: columns, spacing: 6) {
+                    ForEach(weekdaySymbols, id: \.self) { symbol in
+                        Text(symbol)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                    }
 
-                ForEach(dates, id: \.self) { date in
-                    monthCell(date)
+                    ForEach(dates, id: \.self) { date in
+                        monthCell(date)
+                    }
                 }
+                .padding(12)
+                .frame(minWidth: geometry.size.width)
             }
-            .padding(12)
         }
     }
 
@@ -221,30 +222,34 @@ struct TaskMonthGrid: View {
         let isCurrentMonth = calendar.isDate(date, equalTo: anchorDate, toGranularity: .month)
 
         return VStack(alignment: .leading, spacing: 7) {
-                HStack {
-                    Button {
-                        onSelectDate(date)
-                    } label: {
+            HStack {
+                Button {
+                    onSelectDate(date)
+                } label: {
                     Text(Self.dayFormatter.string(from: date))
                         .font(.caption.weight(isSelected ? .bold : .medium))
                         .foregroundStyle(isSelected ? Color.white : isCurrentMonth ? Color.primary : Color.secondary)
                         .frame(width: 24, height: 24)
                         .background(isSelected ? Color.accentColor : Color.clear)
                         .clipShape(Circle())
-                    }
-                    .buttonStyle(.plain)
+                }
+                .buttonStyle(.plain)
 
-                    Spacer(minLength: 0)
+                Spacer(minLength: 0)
 
-                    if !dayTodos.isEmpty {
+                if !dayTodos.isEmpty {
+                    Button { onSelectDate(date) } label: {
                         Text("\(dayTodos.filter(\.isCompleted).count)/\(dayTodos.count)")
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
+                    .buttonStyle(.plain)
                 }
+            }
 
-                ForEach(dayTodos.prefix(2)) { todo in
-                    let label = HStack(spacing: 4) {
+            ForEach(dayTodos.prefix(2)) { todo in
+                let label = Button { onEdit(todo) } label: {
+                    HStack(spacing: 4) {
                         Circle()
                             .fill(todo.area.map { Color(hex: $0.colorHex) } ?? .secondary)
                             .frame(width: 5, height: 5)
@@ -253,39 +258,54 @@ struct TaskMonthGrid: View {
                     }
                     .font(.caption2)
                     .foregroundStyle(todo.isCompleted ? .secondary : .primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .contextMenu {
+                    MacTaskContextMenu(todo: todo, onEdit: { onEdit(todo) }, onError: onError)
+                }
 
-                    if canDrag(todo) {
-                        label.draggable("task:\(todo.id.uuidString)")
+                if canDrag(todo) {
+                    label.draggable("task:\(todo.id.uuidString)")
+                } else {
+                    label
+                }
+            }
+
+            if !dayTodos.isEmpty {
+                Button { onSelectDate(date) } label: {
+                    if dayTodos.contains(where: { $0.taskType == .habit && !$0.isCompleted }) {
+                        Label(String(localized: "習慣一覧"), systemImage: "exclamationmark.circle.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.red)
                     } else {
-                        label
+                        Text(String(localized: "残り \(dayTodos.filter { !$0.isCompleted }.count)"))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                     }
                 }
-
-                if dayTodos.contains(where: { $0.taskType == .habit && !$0.isCompleted }) {
-                    Label(String(localized: "習慣一覧"), systemImage: "exclamationmark.circle.fill")
-                        .font(.caption2)
-                        .foregroundStyle(.red)
-                } else {
-                    Text(dayTodos.isEmpty ? "" : String(localized: "残り \(dayTodos.filter { !$0.isCompleted }.count)"))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer(minLength: 0)
+                .buttonStyle(.plain)
             }
-            .padding(8)
-            .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
-            .background(isCurrentMonth ? Color.primary.opacity(0.04) : Color.primary.opacity(0.018))
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            .overlay {
-                RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(isSelected ? Color.accentColor.opacity(0.5) : Color.primary.opacity(0.07))
-            }
-            .opacity(isCurrentMonth ? 1 : 0.55)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            onSelectDate(date)
+
+            Spacer(minLength: 0)
         }
+        .padding(8)
+        .frame(maxWidth: .infinity, minHeight: 88, alignment: .topLeading)
+        .background {
+            Rectangle()
+                .fill(isCurrentMonth ? Color.primary.opacity(0.04) : Color.primary.opacity(0.018))
+                .contentShape(Rectangle())
+                .onTapGesture { onSelectDate(date) }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay {
+            RoundedRectangle(cornerRadius: 6)
+                .strokeBorder(isSelected ? Color.accentColor.opacity(0.5) : Color.primary.opacity(0.07))
+                .allowsHitTesting(false)
+        }
+        .opacity(isCurrentMonth ? 1 : 0.55)
+        .contentShape(Rectangle())
         .dropDestination(for: String.self) { payloads, _ in
             guard let payload = payloads.first,
                   payload.hasPrefix("task:"),
@@ -323,8 +343,7 @@ private struct TaskBoardCard: View {
     let todo: Todo
     let onToggle: () -> Void
     let onEdit: () -> Void
-    let onStartFlow: () -> Void
-    let onDelete: () -> Void
+    let onError: (String) -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -335,29 +354,32 @@ private struct TaskBoardCard: View {
             }
             .buttonStyle(.plain)
 
-            VStack(alignment: .leading, spacing: 5) {
-                Text(TodoDisplay.title(for: todo))
-                    .font(titleIsPlaceholder ? .subheadline.weight(.medium).italic() : .subheadline.weight(.medium))
-                    .foregroundStyle(titleIsPlaceholder ? Color.secondary.opacity(0.7) : Color.primary)
-                    .strikethrough(todo.isCompleted)
-                    .lineLimit(3)
+            Button(action: onEdit) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(TodoDisplay.title(for: todo))
+                        .font(titleIsPlaceholder ? .subheadline.weight(.medium).italic() : .subheadline.weight(.medium))
+                        .foregroundStyle(titleIsPlaceholder ? Color.secondary.opacity(0.7) : Color.primary)
+                        .strikethrough(todo.isCompleted)
+                        .lineLimit(3)
 
-                HStack(spacing: 5) {
-                    Text(verbatim: "\(todo.area?.symbolName ?? DefaultAreas.taskInboxSymbol) \(TodoDisplay.flowContextName(for: todo))")
-                        .foregroundStyle(tint)
+                    HStack(spacing: 5) {
+                        Text(verbatim: "\(todo.area?.symbolName ?? DefaultAreas.taskInboxSymbol) \(TodoDisplay.flowContextName(for: todo))")
+                            .foregroundStyle(tint)
 
-                    Spacer(minLength: 0)
+                        Spacer(minLength: 0)
 
-                    if todo.measurement != .checkbox {
-                        Text(summary)
+                        if todo.measurement != .checkbox {
+                            Text(summary)
+                        }
                     }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 }
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
-            .onTapGesture(count: 2, perform: onEdit)
+            .buttonStyle(.plain)
         }
         .padding(9)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -366,11 +388,7 @@ private struct TaskBoardCard: View {
         .opacity(todo.isCompleted ? 0.55 : 1)
         .contentShape(Rectangle())
         .contextMenu {
-            Button(String(localized: "Flowを開始"), systemImage: "play.fill", action: onStartFlow)
-            Divider()
-            Button(String(localized: "編集"), systemImage: "pencil", action: onEdit)
-            Divider()
-            Button(String(localized: "削除"), systemImage: "trash", role: .destructive, action: onDelete)
+            MacTaskContextMenu(todo: todo, onEdit: onEdit, onError: onError)
         }
     }
 

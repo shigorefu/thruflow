@@ -40,23 +40,20 @@ struct ConnectorSetupSections: View {
     var body: some View {
         Group {
             Section {
-                ConnectorProviderRow(provider: provider, connection: connection)
+                ConnectorProviderRow(provider: provider, isConnected: connection != nil)
                     .task {
                         guard !didLoadDraft else { return }
                         didLoadDraft = true
                         connectors.errorMessage = nil
                         restoreSelection()
-                        if connection != nil {
-                            await connectors.loadSources(for: provider)
-                        }
                     }
                     .onChange(of: connection?.account.id) { _, _ in
                         restoreSelection()
                     }
 
 
-                if connection != nil {
-                    ConnectorActivationToggle(provider: provider)
+                if let connection {
+                    ConnectorActivationToggle(provider: provider, connectors: connectors, isEnabled: connection.isEnabled, isBusy: isBusy)
                 }
                 if connection == nil {
                     authorization

@@ -20,17 +20,33 @@ struct ThruFlowApp: App {
     @StateObject private var settings: AppSettings
     @StateObject private var onboarding: OnboardingStore
     @StateObject private var connectors: ConnectorStore
+    @StateObject private var editorWindows = MacEditorWindows()
     @StateObject private var taskReminders = TaskReminderScheduler()
     @NSApplicationDelegateAdaptor(MacOSAppDelegate.self) private var appDelegate
 
     private let sharedModelContainer: ModelContainer
     private let appDefaults: UserDefaults
+    private let usesLiveServices: Bool
 
     init() {
         let arguments = ProcessInfo.processInfo.arguments
         let isScreenshotMode = ScreenshotMode.isEnabled(arguments: arguments)
-        let defaults = ScreenshotMode.configuredDefaults(arguments: arguments)
-        let liveActivities: any LiveActivityService = isScreenshotMode
+        let isDemo = AppModelContainerFactory.usesDemoData
+        let usesLiveServices = !isDemo && !isScreenshotMode
+        self.usesLiveServices = usesLiveServices
+        let defaults: UserDefaults
+        if isDemo {
+            let domain = "com.shigorefu.thruflow.demo.preferences"
+            guard let demoDefaults = UserDefaults(suiteName: domain) else {
+                preconditionFailure("Unable to open demo preferences")
+            }
+            demoDefaults.removePersistentDomain(forName: domain)
+            demoDefaults.set(true, forKey: "onboarding.didComplete.v1")
+            defaults = demoDefaults
+        } else {
+            defaults = ScreenshotMode.configuredDefaults(arguments: arguments)
+        }
+        let liveActivities: any LiveActivityService = !usesLiveServices
             ? NoopLiveActivityService()
             : MacOSFlowWidgetService()
 
@@ -38,27 +54,40 @@ struct ThruFlowApp: App {
         sharedModelContainer = AppModelContainerFactory.make()
         _activeFlowStore = StateObject(wrappedValue: ActiveFlowStore(
             defaults: defaults,
-            notifications: isScreenshotMode ? ScreenshotFlowNotificationService() : nil,
+            notifications: usesLiveServices ? nil : ScreenshotFlowNotificationService(),
             liveActivities: liveActivities
         ))
-        _settings = StateObject(wrappedValue: AppSettings(defaults: defaults))
+        let settings = AppSettings(defaults: defaults)
+        _settings = StateObject(wrappedValue: settings)
+        if !ScreenshotMode.isEnabled(), !AppModelContainerFactory.usesDemoData,
+           ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
+           !ProcessInfo.processInfo.arguments.contains("--uitesting") {
+            DotsWidgetSnapshotCoordinator.shared.start(container: sharedModelContainer,
+                calendar: settings.effectiveCalendar, dayBoundary: settings.dayBoundary)
+        }
         _onboarding = StateObject(wrappedValue: OnboardingStore(defaults: defaults, arguments: arguments))
-        _connectors = StateObject(wrappedValue: ConnectorStore(defaults: defaults))
+        _connectors = StateObject(wrappedValue: ConnectorStore(
+            defaults: defaults, credentials: isDemo ? InMemoryConnectorCredentials() : nil
+        ))
     }
 
     var body: some Scene {
         WindowGroup("ThruFlow", id: MacOSWindowID.main) {
-            MacOSRootView()
+            MacOSRootView(connectors: connectors)
                 .id(onboarding.applicationDataResetRevision)
                 .onboardingJourney(store: onboarding)
                 .persistenceIssuePresenter()
                 .environmentObject(activeFlowStore)
                 .environmentObject(onboarding)
                 .environmentObject(connectors)
+                .environmentObject(editorWindows)
                 .appSettingsEnvironment(settings)
                 .defaultAppStorage(appDefaults)
                 .onAppear {
                     guard !ScreenshotMode.isEnabled() else { return }
+                    if usesLiveServices {
+                        connectors.observeUserActions(modelContainer: sharedModelContainer)
+                    }
                     taskReminders.start(
                         modelContext: sharedModelContainer.mainContext,
                         calendar: settings.effectiveCalendar
@@ -80,7 +109,6 @@ struct ThruFlowApp: App {
                         modelContext: sharedModelContainer.mainContext,
                         calendar: settings.effectiveCalendar
                     )
-                    await connectors.runForegroundSync(modelContext: sharedModelContainer.mainContext)
                 }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     activeFlowStore.flushPendingModeChange()
@@ -102,14 +130,31 @@ struct ThruFlowApp: App {
                             .allowsHitTesting(false)
                             .accessibilityHidden(true)
                     }
-                    if !onboarding.isPresented, !ScreenshotMode.isEnabled() {
+                    if !onboarding.isPresented, usesLiveServices {
                         ProductWidgetSnapshotSyncView()
+                            .environment(\.calendar, settings.effectiveCalendar)
+                            .environment(\.appDayBoundary, settings.dayBoundary)
                         ReviewRequestGate()
                     }
                 }
         }
         .modelContainer(sharedModelContainer)
         .defaultSize(width: 1_280, height: 800)
+
+        WindowGroup("ThruFlow", id: MacEditorWindows.sceneID, for: UUID.self) { $requestID in
+            MacEditorWindow(id: requestID)
+                .environmentObject(editorWindows)
+                .environmentObject(activeFlowStore)
+                .environmentObject(onboarding)
+                .environmentObject(connectors)
+                .appSettingsEnvironment(settings)
+                .defaultAppStorage(appDefaults)
+                .persistenceIssuePresenter()
+        }
+        .modelContainer(sharedModelContainer)
+        .defaultSize(width: 620, height: 700)
+        .windowResizability(.contentMinSize)
+        .commandsRemoved()
 
         MenuBarExtra {
             FlowMiniPlayerView(style: .dashboard, taskSuggestionsBelow: true)

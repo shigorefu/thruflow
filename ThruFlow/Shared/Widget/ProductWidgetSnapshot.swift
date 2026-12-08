@@ -1,12 +1,12 @@
 import Foundation
 
-enum TaskWidgetMeasurement: String, Codable, Equatable {
+nonisolated enum TaskWidgetMeasurement: String, Sendable, Codable, Equatable {
     case checkbox
     case focusBlocks
     case minutes
 }
 
-struct TaskWidgetItemSnapshot: Codable, Equatable, Identifiable {
+nonisolated struct TaskWidgetItemSnapshot: Sendable, Codable, Equatable, Identifiable {
     var id: UUID
     var title: String
     var areaSymbol: String
@@ -48,7 +48,7 @@ struct TaskWidgetItemSnapshot: Codable, Equatable, Identifiable {
     }
 }
 
-struct TasksWidgetSnapshot: Codable, Equatable {
+nonisolated struct TasksWidgetSnapshot: Sendable, Codable, Equatable {
     var generatedAt: Date
     var date: Date
     var items: [TaskWidgetItemSnapshot]
@@ -58,7 +58,7 @@ struct TasksWidgetSnapshot: Codable, Equatable {
     }
 }
 
-struct DotsWidgetDaySnapshot: Codable, Equatable, Identifiable {
+nonisolated struct DotsWidgetDaySnapshot: Sendable, Codable, Equatable, Identifiable {
     var date: Date
     var focusedSeconds: Int
     var mixedColorHex: String?
@@ -66,7 +66,7 @@ struct DotsWidgetDaySnapshot: Codable, Equatable, Identifiable {
     var id: Date { date }
 }
 
-struct DotsWidgetSnapshot: Codable, Equatable {
+nonisolated struct DotsWidgetSnapshot: Sendable, Codable, Equatable {
     var generatedAt: Date
     var days: [DotsWidgetDaySnapshot]
 }

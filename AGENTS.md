@@ -53,7 +53,8 @@ historical. Update the owning document and decision record when behavior changes
 | Task | Read |
 | --- | --- |
 | Product behavior and release scope | [Product](docs/PRODUCT.md), [Decisions](docs/DECISIONS.md), [Roadmap](docs/ROADMAP.md) |
-| Layers, ownership, and target boundaries | [Architecture](docs/ARCHITECTURE.md) |
+| Layers, ownership, and target boundaries | [Architecture](docs/ARCHITECTURE.md), [Feature development](docs/FEATURE_DEVELOPMENT.md) |
+| Scheduling, resource use, and regression evidence | [Performance](docs/PERFORMANCE.md), [Testing](docs/TESTING.md) |
 | Timer, Task, Habit, history, and progress rules | [Domain model](docs/DOMAIN_MODEL.md), [Technical plan](docs/TECHNICAL_PLAN.md) |
 | SwiftData, migrations, or cross-device sync | [Data model](docs/DATA_MODEL.md), [CloudKit](docs/CLOUDKIT.md) |
 | Screens, navigation, and interaction | [UX flows](docs/UX_FLOWS.md), [Vocabulary](docs/VOCABULARY.md) |
@@ -72,6 +73,12 @@ Read the documents relevant to the task rather than loading all documentation.
 - `ThruFlow/Shared/Domain` owns models and business rules;
   `Shared/Application` coordinates use cases and persistence;
   `Shared/Connectors` owns provider, credential, and OAuth adapters.
+- Scope feature state, subscriptions and async work to the consumer lifetime.
+  Use relevant events or the nearest semantic deadline; justify new polling.
+  Cancel hidden presentation work, reject stale results and keep app-owned
+  timer/sync/notification correctness independent of view visibility.
+- Measure performance with paired Release runs and the same isolated fixture;
+  do not claim CPU, energy, memory or device gains from source changes alone.
 - Keep timer, progress, history, and persistence behavior outside SwiftUI views
   and independently testable. Follow the dependency rules in Architecture.
 - `ThruFlow/Platforms/{macOS,iOS,watchOS}` owns platform presentation;
@@ -102,26 +109,6 @@ the lead agent must check the corresponding behavior on both macOS and iOS/iPadO
 This is standing authorization to delegate the bounded reviews below; an explicit
 user restriction on delegation or scope takes precedence. Documentation-only
 changes do not require platform agents.
-
-### Model selection
-
-- Use **GPT-6.1 Sol** (`gpt-6.1-sol`) for implementation, orchestration,
-  and logic reviews, including large refactors and changes to application logic. Start at medium reasoning
-  for implementation and high reasoning for logic reviews.
-- Use **GPT-6.1 Terra** (`gpt-6.1-terra`) at medium reasoning for simple UI
-  checks that do not change business rules, validation, state transitions,
-  persistence, or UI-to-command behavior. If a check reveals a logic issue,
-  escalate it to the agent responsible for logic rather than expanding Terra's
-  scope silently.
-- Use **GPT-6 Luna** (`gpt-6-luna`) at medium reasoning for the localization
-  agent. Preserve all localization review requirements below. Give it the
-  affected strings, UI context, relevant guidelines, and explicit file ownership.
-- Select subagent models explicitly. With the current `spawn_agent` interface,
-  use `fork_turns="none"` when setting `model` or `reasoning_effort`, and supply
-  a self-contained task. If a required model is unavailable, disclose the blocker
-  instead of silently substituting it. If the lead cannot switch its own model,
-  ask the user to select the required model before the affected work begins;
-  never claim that a model switch occurred without confirmation.
 
 ### Required agreement for logic changes
 

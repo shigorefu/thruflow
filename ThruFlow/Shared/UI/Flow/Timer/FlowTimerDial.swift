@@ -60,6 +60,7 @@ struct FlowTimerDial: View {
     let style: Style
 
     var slices: [FlowTimerRingSlice] = []
+    var ringAnimationMode: FlowMode? = nil
 
     var body: some View {
         ZStack {
@@ -70,7 +71,8 @@ struct FlowTimerDial: View {
                 progress: progress,
                 tint: tint,
                 slices: slices,
-                lineWidth: style.lineWidth
+                lineWidth: style.lineWidth,
+                animationMode: ringAnimationMode
             )
 
             VStack(spacing: style.contentSpacing) {

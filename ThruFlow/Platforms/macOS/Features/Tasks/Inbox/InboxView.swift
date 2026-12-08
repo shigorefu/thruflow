@@ -65,9 +65,7 @@ struct InboxView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .navigationTitle(String(localized: "Inbox"))
-        .sheet(item: $editingTodo) { todo in
-            TodoFormView(mode: .edit(todo))
-        }
+        .macTaskEditor(item: $editingTodo)
     }
 
     private func schedule(_ todo: Todo, to date: Date?) {
@@ -135,5 +133,6 @@ private struct InboxTodoRow: View {
 
 #Preview {
     InboxView()
+        .environmentObject(MacEditorWindows())
         .modelContainer(for: [Area.self, Todo.self, FlowSession.self, FlowSegment.self, FlowBreak.self], inMemory: true)
 }

@@ -45,10 +45,15 @@ struct FlowStreamSurface: View, Equatable {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.locale) private var locale
+    @State private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
     @State private var paletteTransition = FlowPaletteTransition()
     @State private var animationClock = FlowAnimationClock()
     @State private var impulseStartedAt: Date?
     @State private var reactionState = FlowStreamReactionState()
+#if os(macOS)
+    @State private var metalRenderingFailed = false
+#endif
 
     init(
         blocks: Double,
@@ -94,8 +99,9 @@ struct FlowStreamSurface: View, Equatable {
             isActive: isActive,
             mode: mode
         )
-        let colors = (paletteTransition.target.isEmpty ? resolvedRibbonHexes : paletteTransition.target).map { Color(hex: $0) }
-        let previousColors = (paletteTransition.previous.isEmpty ? resolvedRibbonHexes : paletteTransition.previous).map { Color(hex: $0) }
+        let ribbonHexes = resolvedRibbonHexes
+        let colors = (paletteTransition.target.isEmpty ? ribbonHexes : paletteTransition.target).map { Color(hex: $0) }
+        let previousColors = (paletteTransition.previous.isEmpty ? ribbonHexes : paletteTransition.previous).map { Color(hex: $0) }
         let appearance = DailyFlowAppearance(seed: dailySeed)
         let background = resolvedBackground(identityReveal: state.identityReveal)
 
@@ -103,15 +109,77 @@ struct FlowStreamSurface: View, Equatable {
         watchSurface(
             state: state,
             colors: colors,
+            previousColors: previousColors,
             appearance: appearance,
             background: background
         )
 #else
-        TimelineView(.animation(
-            minimumInterval: FlowRenderCadence.frameInterval(isActive: isActive),
-            paused: animationIsPaused
-        )) { timeline in
-            GeometryReader { proxy in
+        let isPaused = animationIsPaused
+        // Resolve layout size outside the per-frame subtree.
+        Group {
+#if os(macOS)
+            if !metalRenderingFailed, let resources = MacFlowMetalResources.shared {
+                MacFlowMetalStream(
+                    resources: resources, state: state, appearance: appearance,
+                    colors: colors, previousColors: previousColors, background: background,
+                    isActive: isActive, mode: mode, breakStyle: breakStyle,
+                    paused: isPaused, renderingEnabled: isRenderingEnabled,
+                    lowPower: lowPower, dark: colorScheme == .dark,
+                    reduceMotion: reduceMotion, paletteTransition: paletteTransition,
+                    reactionState: reactionState, impulseStartedAt: impulseStartedAt,
+                    clock: animationClock,
+                    label: String(localized: "今日のFlow", locale: locale),
+                    value: Self.accessibilityValue(progress: state.progress, flowCount: flowCount,
+                                                   breakStyle: breakStyle, locale: locale),
+                    onFailure: { metalRenderingFailed = true }
+                )
+            } else {
+                swiftUIStream(state: state, colors: colors, previousColors: previousColors,
+                              appearance: appearance, background: background, isPaused: isPaused)
+            }
+#else
+            swiftUIStream(state: state, colors: colors, previousColors: previousColors,
+                          appearance: appearance, background: background, isPaused: isPaused)
+#endif
+        }
+        .task(id: paletteRequest) { await updatePalette() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
+        .onChange(of: completedHalfBlocks) { oldValue, newValue in
+            guard newValue > oldValue else { return }
+            impulseStartedAt = .now
+        }
+        .onAppear {
+            animationClock.suspend()
+            synchronizeBreakInteraction()
+        }
+        .onChange(of: animationIsPaused) { _, _ in
+            animationClock.suspend()
+        }
+        .onDisappear {
+            animationClock.suspend()
+        }
+        .onChange(of: breakInteraction?.sequence) { _, _ in
+            synchronizeBreakInteraction()
+        }
+        .onChange(of: breakStyle) { _, newValue in
+            guard newValue == .none else { return }
+            reactionState.clearConfirmedBreak()
+        }
+#endif
+    }
+
+#if !os(watchOS)
+    private func swiftUIStream(
+        state: FlowVisualState, colors: [Color], previousColors: [Color],
+        appearance: DailyFlowAppearance, background: Color, isPaused: Bool
+    ) -> some View {
+        GeometryReader { proxy in
+            TimelineView(.animation(
+                minimumInterval: FlowRenderCadence.frameInterval(isActive: isActive, lowPower: lowPower),
+                paused: isPaused
+            )) { timeline in
                 Rectangle()
                     .fill(background)
                     .colorEffect(
@@ -120,7 +188,7 @@ struct FlowStreamSurface: View, Equatable {
                             .float(Float(animationClock.phase(
                                 at: ProcessInfo.processInfo.systemUptime,
                                 visualState: state,
-                                isPaused: animationIsPaused
+                                isPaused: isPaused
                             ))),
                             .float(isActive ? 1 : 0),
                             .float(Float(state.progress)),
@@ -160,43 +228,24 @@ struct FlowStreamSurface: View, Equatable {
                     .compositingGroup()
             }
         }
-        .task(id: paletteRequest) { await updatePalette() }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(localized: "今日のFlow"))
-        .accessibilityValue(accessibilityValue(state, breakStyle: breakStyle))
-        .onChange(of: completedHalfBlocks) { oldValue, newValue in
-            guard newValue > oldValue else { return }
-            impulseStartedAt = .now
-        }
-        .onAppear {
-            animationClock.suspend()
-            synchronizeBreakInteraction()
-        }
-        .onChange(of: animationIsPaused) { _, _ in
-            animationClock.suspend()
-        }
-        .onDisappear {
-            animationClock.suspend()
-        }
-        .onChange(of: breakInteraction?.sequence) { _, _ in
-            synchronizeBreakInteraction()
-        }
-        .onChange(of: breakStyle) { _, newValue in
-            guard newValue == .none else { return }
-            reactionState.clearConfirmedBreak()
-        }
-#endif
+        .accessibilityLabel(String(localized: "今日のFlow", locale: locale))
+        .accessibilityValue(Self.accessibilityValue(progress: state.progress, flowCount: flowCount, breakStyle: breakStyle, locale: locale))
+        .accessibilityAddTraits(.isImage)
+        .accessibilityIdentifier("flow.stream")
     }
+#endif
 
 #if os(watchOS)
     private func watchSurface(
         state: FlowVisualState,
         colors: [Color],
+        previousColors: [Color],
         appearance: DailyFlowAppearance,
         background: Color
     ) -> some View {
         TimelineView(.animation(
-            minimumInterval: FlowRenderCadence.frameInterval(isActive: isActive),
+            minimumInterval: FlowRenderCadence.frameInterval(isActive: isActive, lowPower: lowPower),
             paused: animationIsPaused
         )) { timeline in
             Canvas { context, size in
@@ -216,6 +265,7 @@ struct FlowStreamSurface: View, Equatable {
                     phase: phase,
                     state: state,
                     colors: colors,
+                    previousColors: previousColors,
                     appearance: appearance,
                     restRequestProgress: restRequestProgress(at: timeline.date),
                     regularBreakProgress: regularBreakProgress(at: timeline.date),
@@ -225,8 +275,13 @@ struct FlowStreamSurface: View, Equatable {
         }
         .task(id: paletteRequest) { await updatePalette() }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(localized: "今日のFlow"))
-        .accessibilityValue(accessibilityValue(state, breakStyle: breakStyle))
+        .accessibilityLabel(String(localized: "今日のFlow", locale: locale))
+        .accessibilityValue(Self.accessibilityValue(progress: state.progress, flowCount: flowCount, breakStyle: breakStyle, locale: locale))
+        .accessibilityAddTraits(.isImage)
+        .accessibilityIdentifier("flow.stream")
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) { _ in
+            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
         .onChange(of: completedHalfBlocks) { oldValue, newValue in
             guard newValue > oldValue else { return }
             impulseStartedAt = .now
@@ -247,6 +302,7 @@ struct FlowStreamSurface: View, Equatable {
         phase: Double,
         state: FlowVisualState,
         colors: [Color],
+        previousColors: [Color],
         appearance: DailyFlowAppearance,
         restRequestProgress: Double,
         regularBreakProgress: Double,
@@ -261,21 +317,26 @@ struct FlowStreamSurface: View, Equatable {
         let idleAmount = !isActive && breakStyle == .none ? 1.0 : 0.0
         let baseWidth = max(5, size.height * (0.070 + state.volume * 0.044))
         let amplitude = size.height * (0.06 + state.detail * 0.035)
+        // The palette sweep is the same for every ribbon of a frame. Without a
+        // running transition `previous == target`, so a solid color is enough.
+        let isPaletteTransitioning = paletteTransition.startedAt != nil
+        let sweep = paletteTransition.progress(at: .now)
+        let edge = 1.15 - sweep * 1.3
 
         for ribbon in 0..<ribbonCount {
             let progress = Double(ribbon) / Double(max(ribbonCount - 1, 1))
             let color = colors[ribbon]
-            let previousHex = paletteTransition.previous.indices.contains(ribbon)
-                ? paletteTransition.previous[ribbon] : resolvedRibbonHexes[ribbon]
-            let oldColor = Color(hex: previousHex)
-            let sweep = paletteTransition.progress(at: .now)
-            let edge = 1.15 - sweep * 1.3
-            let gradient = Gradient(stops: [
-                .init(color: oldColor, location: max(0, min(1, edge - 0.15))),
-                .init(color: color, location: max(0, min(1, edge + 0.15)))
-            ])
-            let shading = GraphicsContext.Shading.linearGradient(gradient,
-                startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0))
+            let shading: GraphicsContext.Shading
+            if isPaletteTransitioning {
+                let gradient = Gradient(stops: [
+                    .init(color: previousColors[ribbon], location: max(0, min(1, edge - 0.15))),
+                    .init(color: color, location: max(0, min(1, edge + 0.15)))
+                ])
+                shading = .linearGradient(gradient,
+                    startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0))
+            } else {
+                shading = .color(color)
+            }
             let path = watchRibbonPath(
                 ribbon: ribbon,
                 ribbonCount: ribbonCount,
@@ -439,7 +500,16 @@ struct FlowStreamSurface: View, Equatable {
     }
 
     private var animationIsPaused: Bool {
-        reduceMotion || isUITesting || scenePhase != .active || !isRenderingEnabled
+        reduceMotion || Self.isUITesting || sceneIsInactive || !isRenderingEnabled
+    }
+
+    private var sceneIsInactive: Bool {
+#if os(macOS)
+        // The Mac dashboard owns window, tab and viewport eligibility.
+        false
+#else
+        scenePhase != .active
+#endif
     }
 
     private var completedHalfBlocks: Int {
@@ -476,28 +546,27 @@ struct FlowStreamSurface: View, Equatable {
         reactionState.consume(breakInteraction, breakStyle: breakStyle)
     }
 
-    private var isUITesting: Bool {
-        ProcessInfo.processInfo.arguments.contains("--uitesting")
-    }
+    // Launch arguments cannot change during a process lifetime.
+    private static let isUITesting = ProcessInfo.processInfo.arguments.contains("--uitesting")
 
-    private func accessibilityValue(
-        _ state: FlowVisualState,
-        breakStyle: FlowStreamBreakStyle
+    static func accessibilityValue(
+        progress: Double, flowCount: Int, breakStyle: FlowStreamBreakStyle,
+        locale: Locale = .current
     ) -> String {
         switch breakStyle {
         case .regular:
-            return String(localized: "休憩")
+            return String(localized: "休憩", locale: locale)
         case .long:
-            return String(localized: "長休憩")
+            return String(localized: "長休憩", locale: locale)
         case .none:
             break
         }
 
-        return switch state.progress {
-        case ..<0.01: String(localized: "まだFlowはありません")
-        case ..<0.34: String(localized: "小さなフロー")
-        case ..<0.84: String(localized: "育っているフロー")
-        default: String(localized: "満ちているフロー")
+        return switch progress {
+        case ..<0.01 where flowCount == 0: String(localized: "まだFlowはありません", locale: locale)
+        case ..<0.34: String(localized: "小さなフロー", locale: locale)
+        case ..<0.84: String(localized: "育っているフロー", locale: locale)
+        default: String(localized: "満ちているフロー", locale: locale)
         }
     }
 }

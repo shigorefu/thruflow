@@ -15,6 +15,8 @@ struct AreaListView: View {
     @AppStorage("directionKanbanColumnOrder") private var areaGroupOrderRaw = AreaGroupOrder.encode(AreaGroupOrder.defaultValue)
 
     var isVisible = true
+    var isWindowVisible = true
+    private var presentationActive: Bool { isVisible && isWindowVisible }
 
     @State private var data: MacAreaListData?
     @State private var startsDataSource = false
@@ -33,16 +35,11 @@ struct AreaListView: View {
 
     private var areas: [Area] { data?.areas ?? [] }
 
-    private var visibleAreas: [Area] {
-        areas
-            .filter { !DefaultAreas.isTaskInbox($0) }
-            .filter { showingArchived ? $0.isArchived : !$0.isArchived }
-            .sorted(by: areaSort)
+    private var board: MacAreaBoardSnapshot? {
+        showingArchived ? data?.archivedBoard : data?.activeBoard
     }
 
-    private var areaGroups: [AreaGroup] {
-        AreaGroup.groups(for: visibleAreas, order: areaGroupOrder)
-    }
+    private var visibleAreas: [Area] { board?.areas ?? [] }
 
     private var areaGroupOrder: [AreaType] {
         AreaGroup.order(from: areaGroupOrderRaw)
@@ -55,10 +52,10 @@ struct AreaListView: View {
 
     var body: some View {
         Group {
-            if let data {
+            if let data, let board {
                 AreaBoard(
-                    areaGroups: areaGroups,
-                    visibleAreas: visibleAreas,
+                    areaGroups: board.groups,
+                    visibleAreas: board.areas,
                     projectsByArea: data.projectsByArea,
                     draggedAreaID: $draggedAreaID,
                     dropTargetID: $dropTargetID,
@@ -101,8 +98,8 @@ struct AreaListView: View {
             }
         }
         .background {
-            if isVisible && startsDataSource {
-                MacAreaListDataSource { result in
+            if presentationActive && startsDataSource {
+                MacAreaListDataSource(order: areaGroupOrder) { result in
                     switch result {
                     case .success(let newData):
                         let wasUncached = data == nil
@@ -118,8 +115,8 @@ struct AreaListView: View {
                 }
             }
         }
-        .task(id: isVisible) {
-            guard isVisible else {
+        .task(id: presentationActive) {
+            guard presentationActive else {
                 startsDataSource = false
                 return
             }
@@ -127,8 +124,8 @@ struct AreaListView: View {
             guard !Task.isCancelled else { return }
             startsDataSource = true
         }
-        .task(id: isVisible && data != nil) {
-            guard isVisible, data != nil, !hasNormalizedSortIndexes else { return }
+        .task(id: presentationActive && data != nil) {
+            guard presentationActive, data != nil, !hasNormalizedSortIndexes else { return }
             await Task.yield()
             guard !Task.isCancelled else { return }
             normalizeSortIndexesIfNeeded()
@@ -222,18 +219,6 @@ struct AreaListView: View {
         }
 
         _ = modelContext.saveReporting(.areaUpdate)
-    }
-
-    private func areaSort(_ lhs: Area, _ rhs: Area) -> Bool {
-        if lhs.sortIndex != rhs.sortIndex {
-            return lhs.sortIndex < rhs.sortIndex
-        }
-
-        if lhs.type != rhs.type {
-            return typeOrder(lhs.type) < typeOrder(rhs.type)
-        }
-
-        return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
     }
 
     private func typeOrder(_ type: AreaType) -> Int {

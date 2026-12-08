@@ -25,8 +25,10 @@ panel; compact iPhone/folded Duo retains the plus button. Panels have an opaque
 system background and preserve drafts across layout changes without forcing focus.
 
 Suggestions float above the mobile composer. Mac menu-bar capture places them
-below the field; owned forms close with the host window. Title suggestions copy
-text only, never another Task's identity or progress. Quick syntax can select an
+below the field; owned forms close with the host window. Task title suggestions
+use history from the selected Area. A new Task without an explicit Area uses
+Inbox history. Flow uses the Area of the Task being renamed, including when the
+memo title field is empty. Selecting a suggestion copies only its title. Quick syntax can select an
 Area, priority, date, duration or clock time; time hints use `9:00`. The time
 control is a dropdown containing the clock and reminder preference. See the
 parser and its tests for supported aliases; English aliases work in every locale.
@@ -45,14 +47,26 @@ Search covers the Task database rather than just the selected date. Compact
 period strips use native snapping; dragging does not mutate dates until the
 selection settles. Task moves still obey Habit scheduling rules.
 
-On Mac, the Task editor opens in a native sheet. The title and Area icon stay
+On Mac, a primary click on Task content in the Tasks calendar, search/backlog
+lists or Flow dashboard opens the same independent native Task editor window.
+These surfaces share the same Task context menu and action eligibility. The
+progress control remains separate, while drag-and-drop and swipe commands
+retain their existing behavior. iOS keeps its native Task editor sheet. The title and Area icon stay
 above the scrolling grouped form. When the Task allows changing Area, select it
 in the form row or click the icon to open the same Area grid used by the Flow
 picker. The first section also contains notes, tags, and any source link.
 Classification and progress, then scheduling and reminders, follow in separate
-sections. Save and Cancel stay in the sheet toolbar.
+sections. Save and Cancel stay in the editor toolbar.
 
 ## Flow player
+
+On iOS, each tab in Today's Tasks shows the number of completed items over the
+total for that group. Empty groups show zero. The labels appear without counts
+while today's groups load. Swiping the Statistics card slides to the next or
+previous page in the direction of the gesture, including when wrapping around.
+With Reduce Motion enabled, the page changes immediately.
+
+On Mac, Task and Habit headings include the completed count over the total, or zero for an empty group. The Statistics header names the current page. Its arrows slide between pages in either direction; Reduce Motion switches pages immediately. Distribution rows show their duration beside the label.
 
 On wide Mac windows, the Flow dashboard aligns Tasks, Habits, and Statistics
 in one row. On narrow windows, the timer and stream stack with a fixed gap and
@@ -65,10 +79,12 @@ then Edit and Move when available, with Delete in its own final group. Task and
 Habit headings navigate to their corresponding Tasks groups. On mobile, the
 player places its dial beside the controls, including expanded Duo.
 
+The Mac Flow player's Task/Area picker popover is 320 points wide, matching the
+wide dashboard's timer card, and retains its 460-point height.
+
 The compact Statistics carousel ranks Task/Area time rows by recorded duration.
 The longest row fills the common left-to-right bar width; other rows use that
-same maximum as their denominator, and the scale labels that maximum duration
-on the right and zero at the shared left edge. Row durations remain actual
+same maximum as their denominator. On both platforms, the header names the active page and the bars omit endpoint labels. Row durations remain actual
 recorded time. The donut retains each row's share of the full daily total.
 The seven-day trend centers thicker bars in seven equal-width day cells across
 the plot. Completion uses a larger ring and percentage with larger row text and
@@ -81,9 +97,12 @@ context changes; pauses add no colored time. The planned-end setting applies to
 focus only; rest displays elapsed time on the dashboard timeline.
 
 Finishing focus and starting rest open a form with Task name, eligible Project
-and result memo. Typing in Task name suggests up to three matching titles from
-local Task history. Selecting one fills the title draft without submitting the
-memo or switching the timer. Watch shows matches after system text entry.
+and result memo. Focusing Task name shows up to three titles from local Task
+history, including when the field is empty. Typing filters the list. Selecting a
+title fills the draft and closes the popup until the user edits or refocuses the
+field. Submitting the form applies the draft. Watch shows matches after system
+text entry. The Mac Task picker matches the timer panel width on the dashboard
+and in the menu bar.
 Switching Tasks opens the same form only after at least 60
 focused seconds in the current segment. Switching waits for submission; the current
 Task keeps receiving elapsed time while the form is open. The new Task begins
@@ -94,8 +113,39 @@ not count toward this threshold.
 
 Focus does not automatically stop or start rest. Five-minute adjustments preserve
 elapsed time and at least one remaining minute. The rest ring is neutral and
-drains; the focus ring fills. Stream motion pauses when inactive and respects
-Reduce Motion; rendering never controls timer or persistence state.
+drains; the focus ring fills. On Mac, iPhone and iPad, Play starts visible ribbon
+motion even before the first credited minute. Bends travel along each ribbon,
+carrying its brighter colour and soft glow. The daily seed and accumulated focus shape the stream. A credited session below half a Block uses the
+small-stream VoiceOver description. A visible focus stream keeps moving when
+keyboard focus changes. Scrolling the stream out of view, hiding or minimizing
+the window, leaving the active iOS scene, and Reduce Motion suspend its animation.
+The timer and persistence have their own lifetimes.
+
+Mac, iPhone and iPad share the Metal ribbon renderer, including the first
+credited minute's weighted Area palette and the 2.4-second right-to-left colour
+sweep. An empty stream appears before dashboard loading completes. Watch keeps
+its compact Canvas presentation. Motion and playback correctness remain
+independent; a covered player or stream does not pause focused time.
+
+The iOS dashboard retains its Task filter, statistics page and distribution mode
+per window. Its summary, stream, timeline and statistics update independently.
+Hidden routes and offscreen animated surfaces suspend presentation work. iOS 18+
+uses the native sidebar-adaptable tabs; the iOS 17 fallback keeps one set of tab
+navigation stacks inside the split-view detail across compact/regular changes.
+On iPad, Connectors and Settings align with the other sidebar items and open
+sheets over the selected screen. The selected destination stays highlighted.
+
+On Mac, today's timeline reads the live timer plan independently of its loaded
+recorded-day snapshot. Selecting a focus mode updates the active endpoint
+immediately; a clean mode-only persistence commit reuses that snapshot. Ordinary
+history edits, mixed saves, remote changes and day rollover still refresh it.
+A fresh focus plan appears immediately with the real session identity before
+its first credited minute; this presentation does not add focused time.
+Timeline bars grow or retract from their left edge over one second, including
+insertion and removal. Both the elapsed fill and the planned extent retain rounded
+ends during motion. Adjacent elapsed segments share a straight color boundary.
+Rapid mode changes continue from the current visible width. Reduce Motion
+applies these changes immediately.
 
 ## History
 
@@ -104,6 +154,64 @@ items represent actual sessions and breaks. Selecting a timeline item opens its
 detail; editing completed history recalculates progress through shared commands.
 Habit occurrences keep their individual dates and identities. A series can be
 shown as a connected rail without merging its stored records.
+
+On Mac, the same full-width header spans both columns in History, Tasks, and Statistics. It
+centers the period selector and places the selected date beside Previous/Today/Next on the right.
+The Mac task composer sits below the task list or board. It spans the search results when the calendar is hidden.
+History groups Filter and Add together. Tasks groups its backlog actions together and places the All/Tasks/Habits filter in an icon menu on the right. Search expands separately using the same control as Statistics.
+Wide windows use one row; narrower windows reflow the same controls into two
+rows. Right panes retain the mini-calendar or year picker and summaries, without
+duplicating navigation. Day content starts directly with its timeline. Calendar,
+Task and Area modes use this same header; global search retains its existing
+results presentation.
+
+On iOS, History and Statistics use the system search field in the navigation
+bar. The close button beside the field clears the query, hides the keyboard and
+collapses search. The clear button inside the field and Backspace let the user
+edit or replace the query while search stays open.
+
+The History toolbar `+` opens the shared retrospective record form. On macOS,
+all History modes open independent native windows; full Task creation/editing
+uses the same window presentation. Each window retains its initial date,
+context, Area and Project while the main workspace remains usable. Opening the
+same saved Task again focuses its existing draft. Saving successfully, cancelling
+or using the native close button closes that editor; cancel/close discard only
+its unsaved draft. Existing Area/Project sheets are preserved when opening a
+Task editor from them. iOS retains its system sheets.
+
+While a Mac Calendar record window is open, its unsaved interval appears as a
+shaded, noninteractive draft: a chronological card in Day, a time-positioned
+block in Week, and highlighted intersecting dates in Month. Time edits update
+that window's draft immediately; multiple windows retain independent drafts.
+Closing, cancelling or successfully recording removes only that draft. These
+in-memory decorations never enter history totals, progress, persistence or sync.
+Task/Area mode record windows do not add this Calendar focus-interval decoration.
+
+Calendar record blocks reveal downward from their top edge over one second.
+On Mac, opening a draft previews the interval this way. Saving reveals the
+record, and cancelling or closing the editor retracts the draft upward. On
+Mac and iOS, deleting a record retracts it toward its top edge. On iOS the
+calendar keeps a display snapshot during editing so the transition is visible
+when the sheet closes. The form opens with the date and time selected in the
+calendar. Reduce Motion makes these transitions immediate.
+
+The record form retains its mode-specific target picker, date/time controls and
+focus settings. Mac Calendar opens the Task, Habit and Area target tabs in a
+popup from the target button, including an explicit `タスクなし` choice. Its add
+Task action reuses the timer quick composer with the record date fixed. Creating
+a Task selects it without resetting the record draft or recording Flow. A Task
+explicitly saved there remains saved even if the record form is then cancelled. On Mac Calendar, eligible Tasks and Habits and quick
+Task creation use the logical app day containing the record start, with the
+configured calendar and day boundary (02:00 with a 04:00 boundary belongs to the
+previous day). No Task returns the existing Other/first active Area fallback.
+
+Task and Area modes share one prepared report for the selected period or explicit
+global search. Changing display filters or opening an editor reuses that report;
+record, relationship, search or calendar-policy changes refresh it. Visible live
+rest durations/rails follow the current time; static rows catch up on activation
+or relevant input changes. Opening a live rest editor resolves its current end
+time before seeding the draft. Hidden History retains selection and presentation
+without a live display clock.
 
 ## Habit settings
 
@@ -119,6 +227,8 @@ Disabling a Project Habit ignores its inactive settings; storage failures remain
 retryable. Mac weekly movement uses the same eligibility rule.
 
 ## Statistics
+
+On Mac the workspace header centers a single selector for Week, Month, Year and Choose Period and date navigation on the right. The toolbar groups the Area filter and CSV export, with Search in a separate control.
 
 Week, month and year presets show their calendar grids; custom ranges show only
 chronological cells for the selected range, without weekday labels or padding.
@@ -180,9 +290,14 @@ have content or are loading. Each keeps its existing calculation and filters;
 there is no combined percentage. Sections use natural heights inside a single
 surface without nested card backgrounds.
 
-Wide iOS layouts retain the other analysis-card pairs and two trend modes.
-Those pairs and the metric tiles within each overview row share the height of
-the tallest card in that row. Narrow layouts stack the report in reading order. Daily
+iOS uses the Mac card surfaces, metric styling, segmented Distribution control
+and all four Quality modes. Phone layouts stack cards in reading order. Daily
+Focus and Distribution retain their state when moving into a shared row on wider
+layouts. The other four cards load as independent rows. Quality stays full
+width and Dots sits above the combined metrics within the 1,000-point report
+limit. Paired cards and metric tiles share the tallest natural row height.
+Accessibility text sizes retain stacked layouts and full labels. Grouped charts
+use tap selection and put their legends below the plot on narrow cards. Daily
 Focus Time shows actual focus per elapsed logical day and scrolls horizontally
 through long ranges. On Mac and iOS its bars occupy 70 percent of each day slot,
 including the unchanged gaps for zero-focus days. The minute axis starts at
@@ -206,19 +321,28 @@ are skipped, connecting the neighboring points. Days with other scheduled
 obligations still appear, and Focus mode continues to show actual time.
 
 Mac has a persistent calendar column; mobile uses native sheets and a vertical
-report. Widgets retain their separate compact snapshots.
+report. Reopening the same report restores its loaded cards. Scrolling to a new card requests its data.
+Returning to Tasks preserves the selected date and any valid calendar projection.
+Widgets retain their separate compact snapshots.
 
 ## Connectors and Settings
 
 Provider switches pause or resume synchronization after setup.
 After connection, mapping rows pair local Areas with provider lists/projects.
-Toggl explains Keychain access in setup and shows failures in red below its name.
+The connector list contains Apple Reminders and Todoist on Mac, iPhone and iPad.
+Each provider row updates from its own connection state. Authorization/import
+busy state still serializes actions across providers. Opening or leaving this
+list does not start synchronization; disconnect preserves imported Tasks and
+Flow history.
 See [Connectors](CONNECTORS.md) for authentication and synchronization behavior.
 
 Settings owns appearance, language, calendar/day-boundary preferences, timeline
 presentation, support, onboarding replay and confirmed data-reset actions.
 Mac theme and language controls use dropdowns. Chinese selections show an
 AI-translation notice and support link. Changing language requires a restart.
+Preference sections share the same controls/values across clients while the
+native Settings window or sheet owns navigation. Reset confirmation and progress
+stay with the data section, including the existing active-Flow restriction.
 
 ## Motion
 
@@ -231,8 +355,10 @@ Tasks uses a system loading indicator for the initial list and a short
 top-to-bottom reveal for up to five visible rows. History reveals the selected
 period's records inside its calendar. Areas reveals its groups with their
 Projects. Statistics shows a loading indicator in each pending card. Cards
-fade in and animate to their content height individually when data is ready, including after a period
-change. An exact cached result can begin its reveal immediately. Background
+fade in individually when data is ready, including after a period change. Mac
+also animates card height. iOS draws cards at their natural height to avoid
+repeated chart measurements. An exact cached result can begin its reveal
+immediately. Background
 refreshes update displayed values in place. Reveal animations follow Reduce
 Motion and leave the controls interactive.
 In the compact Flow Statistics card, time-allocation bars share a left-hand

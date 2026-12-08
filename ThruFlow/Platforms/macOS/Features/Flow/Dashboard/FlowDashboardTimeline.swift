@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import SwiftData
 import SwiftUI
 
@@ -6,11 +7,13 @@ struct FlowDashboardTimeline: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.locale) private var locale
+    @Environment(\.calendar) private var calendar
+    @Environment(\.appDayBoundary) private var dayBoundary
     @Environment(\.modelContext) private var modelContext
     @EnvironmentObject private var activeFlowStore: ActiveFlowStore
     @EnvironmentObject private var settings: AppSettings
 
-    let snapshot: FlowDashboardSnapshot
+    let snapshot: MacFlowDashboardCards.Timeline
     let now: Date
     @Binding var hoveredTimelineItem: TimelineItem?
     @Binding var selectedTimelineItem: TimelineItem?
@@ -19,9 +22,19 @@ struct FlowDashboardTimeline: View {
     private let historyEditor = FlowHistoryEditor()
     private let breakEditor = FlowBreakEditor()
 
+    // Observe command state at the consumer, independent of TimelineView's
+    // retained clock-content closure and immutable day projection.
+    private var timerState: FlowTimerState? { activeFlowStore.timerState }
+
+    private var displayedSnapshot: MacFlowDashboardCards.Timeline {
+        snapshot.presentingActiveFocus(session: activeFlowStore.activeSession, timerState: timerState,
+                                       now: now, calendar: calendar, dayBoundary: dayBoundary)
+    }
+
     var body: some View {
+        let snapshot = displayedSnapshot
         let activeTimerEndAt = settings.showsTimelinePlannedEnd
-            ? activeFlowStore.activeTimerTimelineEndAt(now: now)
+            ? timerState.flatMap { FlowTimerEngine().timelineEndAt(for: $0, now: now) }
             : nil
         let range = FlowTimelineRange(
             date: now,
@@ -55,89 +68,19 @@ struct FlowDashboardTimeline: View {
                             Capsule()
                                 .strokeBorder(Color.primary.opacity(0.06))
                         }
-
-                    ForEach(snapshot.seriesSpans) { span in
-                        let displayedEndAt = span.id == activeSeriesID
-                            ? (activeTimerEndAt ?? span.endedAt)
-                            : span.endedAt
-                        let width = intervalWidth(
-                            from: span.startedAt,
-                            to: displayedEndAt,
-                            range: range,
-                            totalWidth: proxy.size.width,
-                            minimumWidth: 12
-                        )
-
-                        Capsule()
-                            .fill(Color.secondary.opacity(0.42))
-                            .frame(width: width, height: 18)
-                            .position(
-                                x: intervalCenter(
-                                    from: span.startedAt,
-                                    to: displayedEndAt,
-                                    range: range,
-                                    totalWidth: proxy.size.width
-                                ),
-                                y: proxy.size.height / 2
+                        .overlay(alignment: .leading) {
+                            TimelineBarsNativeSurface(
+                                bars: timelineBars(snapshot: snapshot, range: range,
+                                                   activeTimerEndAt: activeTimerEndAt,
+                                                   activeSeriesID: activeSeriesID,
+                                                   totalWidth: proxy.size.width),
+                                reduceMotion: reduceMotion,
+                                isDark: colorScheme == .dark
                             )
+                            .transaction { $0.animation = nil }
+                            .frame(width: proxy.size.width, height: 18)
                             .allowsHitTesting(false)
-                    }
-
-                    ForEach(snapshot.sessionGroups) { group in
-                        let displayedEndAt = group.isActive
-                            ? (activeTimerEndAt ?? group.endedAt)
-                            : group.endedAt
-                        let width = intervalWidth(
-                            from: group.startedAt,
-                            to: displayedEndAt,
-                            range: range,
-                            totalWidth: proxy.size.width,
-                            minimumWidth: 5
-                        )
-                        let height: CGFloat = 18
-
-                        ZStack(alignment: .leading) {
-                            ForEach(group.segments) { segment in
-                                let segmentStart = max(0, segment.startedAt.timeIntervalSince(group.startedAt))
-                                let segmentDuration = max(1, segment.endedAt.timeIntervalSince(segment.startedAt))
-                                let groupDuration = max(
-                                    1,
-                                    displayedEndAt.timeIntervalSince(group.startedAt)
-                                )
-
-                                Rectangle()
-                                    .fill(Color(hex: segment.colorHex))
-                                    .frame(
-                                        width: max(1, width * segmentDuration / groupDuration),
-                                        height: height
-                                    )
-                                    .offset(x: width * segmentStart / groupDuration)
-                            }
                         }
-                        .frame(width: width, height: height, alignment: .leading)
-                        .background {
-                            if group.isActive && activeTimerEndAt != nil {
-                                Color(hex: group.segments.first?.colorHex ?? "#8E8E93")
-                                    .opacity(0.2)
-                            }
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: height / 2))
-                        .shadow(
-                            color: Color(hex: group.segments.first?.colorHex ?? "#8E8E93")
-                                .opacity(group.isActive ? 0.55 : 0.40),
-                            radius: group.isActive ? 5 : 4
-                        )
-                        .position(
-                            x: intervalCenter(
-                                from: group.startedAt,
-                                to: displayedEndAt,
-                                range: range,
-                                totalWidth: proxy.size.width
-                            ),
-                            y: proxy.size.height / 2
-                        )
-                        .allowsHitTesting(false)
-                    }
 
                     ForEach(snapshot.breaks) { flowBreak in
                         let width = intervalWidth(
@@ -297,8 +240,11 @@ struct FlowDashboardTimeline: View {
             }
         }
         .animation(
-            reduceMotion ? nil : .easeInOut(duration: 0.38),
-            value: timelineAnimationDates(range: range, activeTimerEndAt: activeTimerEndAt)
+            reduceMotion ? nil : .easeInOut(duration: 1),
+            value: TimelineAnimationRevision(
+                dates: timelineAnimationDates(range: range, activeTimerEndAt: activeTimerEndAt),
+                ids: snapshot.seriesSpans.map(\.id) + snapshot.sessionGroups.map(\.id) + snapshot.segments.map(\.id)
+            )
         )
     }
 
@@ -306,7 +252,56 @@ struct FlowDashboardTimeline: View {
         range: FlowTimelineRange,
         activeTimerEndAt: Date?
     ) -> [Date] {
-        [range.start, range.end] + (activeTimerEndAt.map { [$0] } ?? [])
+        let snapshot = displayedSnapshot
+        return [range.start, range.end] + (activeTimerEndAt.map { [$0] } ?? [])
+            + snapshot.seriesSpans.flatMap { [$0.startedAt, $0.endedAt] }
+            + snapshot.sessionGroups.flatMap { [$0.startedAt, $0.endedAt] }
+            + snapshot.segments.flatMap { [$0.startedAt, $0.endedAt] }
+    }
+
+    private func timelineBars(
+        snapshot: MacFlowDashboardCards.Timeline, range: FlowTimelineRange,
+        activeTimerEndAt: Date?, activeSeriesID: UUID?, totalWidth: CGFloat
+    ) -> [TimelineLayerBar] {
+        let runtimeSessionID = activeFlowStore.activeSession?.id
+        let groups = snapshot.sessionGroups.filter { group in
+            timelineRetainsSessionGroup(group, runtimeSessionID: runtimeSessionID)
+        }
+        let series = snapshot.seriesSpans.map { span in
+            TimelineLayerBar(
+                id: "series-\(span.id)", x: totalWidth * range.fraction(for: span.startedAt),
+                width: intervalWidth(from: span.startedAt,
+                                     to: span.id == activeSeriesID ? (activeTimerEndAt ?? span.endedAt) : span.endedAt,
+                                     range: range, totalWidth: totalWidth, minimumWidth: 12),
+                recordedWidth: 0, color: .secondaryLabelColor.withAlphaComponent(0.42),
+                shadowOpacity: 0, segments: []
+            )
+        }
+        return series + groups.map { group in
+            let end = group.isActive && group.id == runtimeSessionID ? (activeTimerEndAt ?? group.endedAt) : group.endedAt
+            let duration = max(1, end.timeIntervalSince(group.startedAt))
+            let width = intervalWidth(from: group.startedAt, to: end, range: range,
+                                      totalWidth: totalWidth, minimumWidth: 5)
+            let color = NSColor(Color(hex: group.segments.first?.colorHex ?? "#8E8E93"))
+            return TimelineLayerBar(
+                id: "session-\(group.id)", x: totalWidth * range.fraction(for: group.startedAt),
+                width: width,
+                recordedWidth: min(width, max(1, width * max(1, group.endedAt.timeIntervalSince(group.startedAt)) / duration)),
+                color: color.withAlphaComponent(0.2),
+                shadowOpacity: group.isActive ? 0.55 : 0.40,
+                // Fade plan opacity together with contraction on completion;
+                // historical gaps stay transparent at rest. Removal retains
+                // the previous paint while the whole native bar retracts.
+                plannedOpacity: group.isActive && group.id == runtimeSessionID && activeTimerEndAt != nil ? 1 : 0,
+                segments: group.segments.map { segment in
+                    TimelineLayerSegment(
+                        x: width * max(0, segment.startedAt.timeIntervalSince(group.startedAt)) / duration,
+                        width: max(1, width * max(1, segment.endedAt.timeIntervalSince(segment.startedAt)) / duration),
+                        color: NSColor(Color(hex: segment.colorHex))
+                    )
+                }
+            )
+        }
     }
 
     private var timelineTrackColor: Color {
@@ -388,7 +383,7 @@ struct FlowDashboardTimeline: View {
 
     private func timelineItem(
         at x: CGFloat,
-        snapshot: FlowDashboardSnapshot,
+        snapshot: MacFlowDashboardCards.Timeline,
         range: FlowTimelineRange,
         totalWidth: CGFloat
     ) -> TimelineItem? {
@@ -453,8 +448,22 @@ struct FlowDashboardTimeline: View {
             return
         }
 
-        _ = modelContext.saveReporting(.flowUpdate)
+        guard modelContext.saveReporting(.flowUpdate) else { return }
     }
+}
+
+private struct TimelineAnimationRevision: Equatable {
+    let dates: [Date]
+    let ids: [UUID]
+}
+
+/// The cached input may briefly retain a discarded active item. Its native
+/// renderer should exit from the previous presentation, without a one-frame
+/// elapsed-only replacement. Completed stored sessions remain visible history.
+func timelineRetainsSessionGroup(_ group: FlowDashboardSessionGroup, runtimeSessionID: UUID?) -> Bool {
+    guard group.isActive, group.id != runtimeSessionID,
+          let session = group.segments.first?.session else { return true }
+    return session.modelContext != nil && !session.isDeleted && session.endedAt != nil
 }
 
 enum TimelineItem: Equatable {

@@ -3,6 +3,7 @@ import SwiftData
 import SwiftUI
 
 struct HistoryTimeGrid: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.appDayBoundary) private var dayBoundary
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
@@ -10,6 +11,7 @@ struct HistoryTimeGrid: View {
     let selectedDate: Date
     let range: HistoryCalendarRange
     let items: [HistoryCalendarItem]
+    var recordDrafts: [MacHistoryRecordDraft] = []
     let hourRange: Range<Int>
     let hourHeight: CGFloat
     let selectedItemID: String?
@@ -81,11 +83,16 @@ struct HistoryTimeGrid: View {
                             hourGrid(dayWidth: dayWidth, contentWidth: contentWidth)
                                 .allowsHitTesting(false)
                             emptyTimeSelectionLayer(dayWidth: dayWidth)
+                            recordDraftBlocks(dayWidth: dayWidth)
                             timedItems(dayWidth: dayWidth)
                             manualFlowDraftBlock(dayWidth: dayWidth)
                             currentTimeLine(dayWidth: dayWidth)
                         }
                         .frame(width: contentWidth, height: hourHeight * CGFloat(hourRange.count))
+                        .animation(reduceMotion ? nil : .historyCalendarRecord, value: items.map(\.id))
+                        .animation(reduceMotion ? nil : .historyCalendarRecord, value: recordDrafts.map(\.id))
+                        .animation(reduceMotion ? nil : .historyCalendarRecord, value: manualFlowDraft?.id)
+                        .id(days.first)
                     } header: {
                         VStack(spacing: 0) {
                             dayHeader(dayWidth: dayWidth)
@@ -151,7 +158,7 @@ struct HistoryTimeGrid: View {
 
     @ViewBuilder
     private func timedItems(dayWidth: CGFloat) -> some View {
-        ForEach(Array(days.enumerated()), id: \.offset) { dayIndex, day in
+        ForEach(Array(days.enumerated()), id: \.element) { dayIndex, day in
             let dayItems = timedItems(on: day)
             let seriesBlocks = HistoryCalendarSeriesProjector().project(dayItems)
             let placements = seriesPlacementMap(for: seriesBlocks, day: day)
@@ -204,7 +211,8 @@ struct HistoryTimeGrid: View {
         let itemFrame = frame(from: block.startedAt, to: block.endedAt, on: day)
         return HistorySeriesBackdrop()
             .frame(width: max(32, width - 3), height: itemFrame.height)
-            .offset(
+            .transition(reduceMotion ? .identity : .historyCalendarRecord)
+            .calendarBlockOrigin(
                 x: timeAxisWidth + CGFloat(dayIndex) * dayWidth + 4
                     + CGFloat(placement.lane) * width,
                 y: itemFrame.y
@@ -233,7 +241,8 @@ struct HistoryTimeGrid: View {
         }
         .frame(width: max(32, width - 3), height: itemFrame.height, alignment: .topLeading)
         .clipped()
-        .offset(
+        .transition(reduceMotion ? .identity : .historyCalendarRecord)
+        .calendarBlockOrigin(
             x: timeAxisWidth + CGFloat(dayIndex) * dayWidth + 4 + CGFloat(placement.lane) * width
                 + dragTranslation(for: item).width,
             y: itemFrame.y + dragTranslation(for: item).height
@@ -270,7 +279,8 @@ struct HistoryTimeGrid: View {
             onSelectSeries(block)
         }
         .frame(width: max(32, width - 3), height: max(18, itemFrame.height))
-        .offset(
+        .transition(reduceMotion ? .identity : .historyCalendarRecord)
+        .calendarBlockOrigin(
             x: timeAxisWidth + CGFloat(dayIndex) * dayWidth + 4
                 + CGFloat(placement.lane) * width,
             y: itemFrame.y
@@ -306,6 +316,26 @@ struct HistoryTimeGrid: View {
     }
 
     @ViewBuilder
+    private func recordDraftBlocks(dayWidth: CGFloat) -> some View {
+        ForEach(Array(days.enumerated()), id: \.element) { dayIndex, day in
+            let visible = visibleInterval(on: day)
+            let drafts = recordDrafts.filter { $0.clipped(to: visible) != nil }
+            ForEach(drafts) { draft in
+                if let interval = draft.clipped(to: visible) {
+                    let y = CGFloat(interval.start.timeIntervalSince(visible.start) / 3600) * hourHeight
+                    let height = max(minimumVisibleDraftHeight, CGFloat(interval.duration / 3600) * hourHeight)
+                    MacHistoryRecordDraftCard(interval: interval)
+                        .frame(width: dayWidth - 8, height: height, alignment: .topLeading)
+                        .clipped()
+                        .transition(reduceMotion ? .identity : .historyCalendarRecord)
+                        .calendarBlockOrigin(x: timeAxisWidth + CGFloat(dayIndex) * dayWidth + 4, y: y)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
     private func manualFlowDraftBlock(dayWidth: CGFloat) -> some View {
         if let draft = manualFlowDraft,
            let dayIndex = days.firstIndex(where: { calendar.isDate($0, inSameDayAs: draft.startedAt) }) {
@@ -320,7 +350,8 @@ struct HistoryTimeGrid: View {
 
                 HistoryManualFlowDraftView(startedAt: draft.startedAt, endedAt: draft.endedAt)
                     .frame(width: dayWidth - 8, height: height, alignment: .topLeading)
-                    .offset(x: timeAxisWidth + CGFloat(dayIndex) * dayWidth + 4, y: y)
+                    .transition(reduceMotion ? .identity : .historyCalendarRecord)
+                    .calendarBlockOrigin(x: timeAxisWidth + CGFloat(dayIndex) * dayWidth + 4, y: y)
                     .allowsHitTesting(false)
             }
         }

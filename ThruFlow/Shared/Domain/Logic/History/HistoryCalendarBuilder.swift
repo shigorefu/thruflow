@@ -137,6 +137,12 @@ enum HistoryCalendarItemKind: String, CaseIterable, Hashable {
 }
 
 struct HistoryCalendarItem: Identifiable {
+    private enum Source: Equatable {
+        case live
+        case snapshot(seriesID: UUID?)
+    }
+
+    private var source = Source.live
     let id: String
     let kind: HistoryCalendarItemKind
     let startedAt: Date
@@ -181,43 +187,57 @@ struct HistoryCalendarItem: Identifiable {
         self.flowSegment = flowSegment
     }
 
+    /// Keeps outgoing calendar rows drawable while their editor deletes the underlying records.
+    @MainActor
+    func presentationSnapshot() -> Self {
+        var item = Self(
+            id: id, kind: kind, startedAt: startedAt, endedAt: endedAt,
+            title: displayTitle, subtitle: displaySubtitle, symbol: displaySymbol,
+            colorHex: displayColorHex, areaType: displayAreaType,
+            session: nil, flowBreak: nil, todo: nil
+        )
+        item.source = .snapshot(seriesID: seriesID)
+        return item
+    }
+
     var durationSeconds: Int {
         max(0, Int(endedAt.timeIntervalSince(startedAt)))
     }
 
     @MainActor
     var displayTitle: String {
-        guard kind == .flow else { return title }
+        guard kind == .flow, source == .live else { return title }
         return currentTodo.map(TodoDisplay.title(for:))
             ?? "(\(currentArea?.name ?? String(localized: "その他")))"
     }
 
     @MainActor
     var displaySubtitle: String {
-        guard kind == .flow else { return subtitle }
+        guard kind == .flow, source == .live else { return subtitle }
         return currentArea?.name ?? String(localized: "その他")
     }
 
     @MainActor
     var displaySymbol: String {
-        guard kind == .flow else { return symbol }
+        guard kind == .flow, source == .live else { return symbol }
         return currentArea?.symbolName ?? "📝"
     }
 
     @MainActor
     var displayColorHex: String {
-        guard kind == .flow else { return colorHex }
+        guard kind == .flow, source == .live else { return colorHex }
         return currentArea?.colorHex ?? "#8E8E93"
     }
 
     @MainActor
     var displayAreaType: AreaType {
-        guard kind == .flow else { return areaType }
+        guard kind == .flow, source == .live else { return areaType }
         return currentArea?.type ?? areaType
     }
 
     var seriesID: UUID? {
-        flowBreak?.seriesID ?? session.map { $0.seriesID ?? $0.id }
+        if case let .snapshot(seriesID) = source { return seriesID }
+        return flowBreak?.seriesID ?? session.map { $0.seriesID ?? $0.id }
     }
 
     var seriesBlockID: String {

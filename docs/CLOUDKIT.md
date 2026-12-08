@@ -27,6 +27,31 @@ it owns shipped user data. A new Debug store repopulates from Development
 CloudKit on its first signed run. Widgets continue using App Group snapshots
 and never open either SwiftData store.
 
+## Ordinary macOS Xcode Run
+
+The shared `ThruFlow` scheme runs the macOS app with the Release configuration.
+The macOS target explicitly requests the `Production` CloudKit environment in
+Release and `Development` in Debug through `CLOUDKIT_ENVIRONMENT`. This keeps
+the signed environment aligned with the existing store selection: ordinary Run
+uses `default.store`, while Debug uses `default-development.store`. The APNs
+environment setting is separate and does not select the CloudKit database.
+
+The scheme's Test action remains Debug. Demo, onboarding, screenshot, iOS and
+Watch schemes retain their existing configurations. No records are copied
+between environments, and neither persistent store is reset. Ordinary macOS
+Run uses the existing Release APNs configuration and optimized executable;
+CloudKit access still requires valid signing and an available iCloud account.
+
+Verification on 2026-11-28: the signed macOS Release build completed using
+`DerivedData/macOS-Release`. Both its generated `.xcent` and the built app's
+signed entitlements contain CloudKit environment `Production` and container
+`iCloud.com.shigorefu.thruflow`; `codesign --verify --deep --strict` passed.
+Resolved Debug build settings retain `CLOUDKIT_ENVIRONMENT = Development` and
+`DEBUG`. The existing Apple Development profile supplies the development APNs
+entitlement independently of CloudKit. The app was not launched, no live schema
+was inspected or changed, and real cross-device exchange remains unverified by
+this configuration check.
+
 ## Persistence Naming Compatibility
 
 Version 1.2.0 renames application symbols and files to `Area`, but does not
@@ -162,11 +187,9 @@ provisioning profiles for the app and each embedded extension. These signing
 assets stay outside the repository and must be checked in Xcode and App Store
 Connect as part of every release gate.
 
-Toggl Track export adds the optional String `FlowSession.recordingDeviceID`.
-Before releasing it, deploy that additive field through the normal Development
-and Production schema gates. Legacy nil values are retained; do not backfill
-ownership. Tokens and the export outbox are device-local. Two-device verification
-must confirm that only the Flow's originating device exports its completed record.
+The former Toggl integration added the optional String `FlowSession.recordingDeviceID`.
+Version 1.5.1 retains the deployed field for compatibility with existing devices.
+New sessions use the nil default. Removing the exporter changes application code only.
 
 ### 1.3.1 Habit occurrence field
 
@@ -457,3 +480,43 @@ processed builds, including Watch inside the iOS package. The maintainer reports
 that application checks are complete; no new independent physical-device sync
 or notification check is claimed for the rebuilt binary. Documentation-only
 follow-ups do not change this candidate source or justify another upload.
+
+
+## 1.5.1 modernization inspection attempt — 2026-11-28
+
+A read-only schema export for the existing Production container was attempted
+while validating the 1.5.1 modernization. `cktool` could not read its authentication
+token from Keychain (error `-50`), so no live schema was retrieved or compared.
+The web CloudKit Console redirected to Apple login and did not expose the schema.
+No persisted model/schema changes, store resets or CloudKit record mutations are
+part of the modernization. Earlier schema evidence remains historical. The live
+Production gate and actual Mac/iPhone exchange are unverified for this candidate;
+retry with available authenticated access before distribution. See
+[Release](RELEASE.md#151-modernization-validation--2026-11-28).
+
+## Active timer scheduling verification — 2026-12-04
+
+The change separates processing of ingested timer state from general local
+maintenance. Stored record types, fields and indexes are unchanged. A
+read-only export of the live Production schema for team `BR727PS795` and
+container `iCloud.com.shigorefu.thruflow` could not proceed because
+`cktool` had no management token. The signed Mac run and the separate-context
+regression exercise different parts of the flow; neither verifies the live
+schema or the transport latency between physical devices.
+
+
+## Local iPhone beta and Production data previews
+
+An iPhone build compiled with `THRUFLOW_LOCAL_BETA` uses its own application
+container. To refresh the preview, transfer a consistent SQLite export to
+`Library/Application Support/ProductionPreview-import.store` in that beta
+container and relaunch the beta. The export captures the data present on the
+source Mac at export time. Later Production changes require another export.
+
+At cold launch the beta opens the imported database read-only, makes a new
+SQLite backup under `ProductionPreview-copies`, and opens that working copy with
+SwiftData CloudKit mirroring disabled. Changes made in the preview last until
+the next cold launch. A successful mount releases older working generations.
+Without an import, or if preparing or mounting the import fails, the beta opens
+its independent local database. Production App Group, iCloud and APNs
+entitlements are unnecessary for the preview.

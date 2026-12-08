@@ -46,13 +46,12 @@ MacとiPhoneのフロー画面です。バージョン1.4.0のデモデータを
 
 ## 外部サービス連携
 
-Mac・iPhone・iPadで、以下のサービスに対応しています。
+1.5.1では、Mac・iPhone・iPadで次の2つのサービスからタスクを取り込めます。
 
 - **Appleリマインダー** — 選択したリストから未完了のタスクを取り込みます。
 - **Todoist** — 選択したプロジェクトから未完了のタスクを取り込みます。
-- **Toggl Track** — 集中時間を記録したデバイスから、連携先のTogglプロジェクトへ完了した作業時間を送信します。
 
-リマインダーとTodoistのチェック式タスクでは、完了する操作と未完了に戻す操作を双方向に同期します。TodoistとTogglの認証情報は、デバイスのキーチェーンに保存されます。
+リマインダーとTodoistのチェック式タスクでは、完了する操作と未完了に戻す操作を双方向に同期します。Todoistの認証情報は、デバイスのキーチェーンに保存されます。
 
 外部サービス連携の設定方法と制限については、[連携ガイド](docs/CONNECTORS.md)をご覧ください。
 
@@ -89,7 +88,7 @@ Mac・iPhone・iPadで、以下のサービスに対応しています。
 
 - [画面と操作の流れ](docs/UX_FLOWS.md) — 各画面と使い方。
 - [製品概要](docs/PRODUCT.md) — 機能とアプリの動作ルール。
-- [アーキテクチャ](docs/ARCHITECTURE.md) — 開発者向けのプロジェクト構成。
+- [アーキテクチャ](docs/ARCHITECTURE.md)と、Mac・iPhone・iPadの[画面ごとのデータ管理](docs/ARCHITECTURE.md#screen-data-and-card-ownership)。
 - [ロードマップ](docs/ROADMAP.md)・[変更履歴](CHANGELOG.md)。
 - [プライバシーポリシー](PRIVACY.md)。
 

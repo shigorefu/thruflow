@@ -2,6 +2,7 @@
 import SwiftUI
 
 struct IOSHistorySeriesWeekTimeline: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.appDayBoundary) private var dayBoundary
     @Environment(\.calendar) private var calendar
 
@@ -13,47 +14,52 @@ struct IOSHistorySeriesWeekTimeline: View {
     private let hourHeight: CGFloat = 64
     private let headerHeight: CGFloat = 48
     private let timeGutter: CGFloat = 42
-    private let minimumColumnWidth: CGFloat = 132
     private let projector = HistoryCalendarSeriesProjector()
 
     var body: some View {
-        GeometryReader { geometry in
-            let columnWidth = resolvedColumnWidth(for: geometry.size.width)
-
-            ScrollView([.horizontal, .vertical]) {
-                ZStack(alignment: .topLeading) {
-                    timelineBackground(columnWidth: columnWidth)
-                    emptyTimeSelectionLayer(columnWidth: columnWidth)
-                    seriesBlocks(columnWidth: columnWidth)
-                    currentTimeLine(columnWidth: columnWidth)
-                }
-                .frame(
-                    width: timeGutter + columnWidth * CGFloat(days.count),
-                    height: headerHeight + hourHeight * CGFloat(hourRange.count)
-                )
+        let days = dayColumns()
+        let hourRange = hourRange(for: days)
+        IOSHistoryWeekTimelineLayout(
+            dayCount: days.count,
+            timeGutter: timeGutter,
+            contentHeight: headerHeight + hourHeight * CGFloat(hourRange.count)
+        ) { columnWidth in
+            ZStack(alignment: .topLeading) {
+                timelineBackground(days: days, hourRange: hourRange, columnWidth: columnWidth)
+                emptyTimeSelectionLayer(days: days, hourRange: hourRange, columnWidth: columnWidth)
+                seriesBlocks(days: days, hourRange: hourRange, columnWidth: columnWidth)
+                currentTimeLine(days: days, hourRange: hourRange, columnWidth: columnWidth)
             }
-            .defaultScrollAnchor(.topLeading)
         }
     }
 
-    private var days: [Date] {
-        (0..<7).compactMap {
-            calendar.date(byAdding: .day, value: $0, to: interval.start)
-        }
+    private struct DayColumn: Identifiable {
+        let date: Date
+        let interval: DateInterval
+        let items: [HistoryCalendarItem]
+
+        var id: Date { date }
     }
 
-    private var hourRange: Range<Int> {
-        let hours = days.flatMap { day -> [Int] in
+    private func dayColumns() -> [DayColumn] {
+        (0..<7).compactMap { offset in
+            guard let date = calendar.date(byAdding: .day, value: offset, to: interval.start) else { return nil }
             let dayInterval = HistoryCalendarRange.day.interval(
-                containing: day,
-                calendar: calendar,
-                dayBoundary: dayBoundary
+                containing: date, calendar: calendar, dayBoundary: dayBoundary
             )
-            return itemsForDay(day).flatMap { item -> [Int] in
-                let start = max(0, Int(item.startedAt.timeIntervalSince(dayInterval.start) / 3_600))
+            return DayColumn(date: date, interval: dayInterval, items: items.filter {
+                $0.startedAt < dayInterval.end && $0.endedAt > dayInterval.start
+            })
+        }
+    }
+
+    private func hourRange(for days: [DayColumn]) -> Range<Int> {
+        let hours = days.flatMap { day in
+            day.items.flatMap { item -> [Int] in
+                let start = max(0, Int(item.startedAt.timeIntervalSince(day.interval.start) / 3_600))
                 let end = min(
                     24,
-                    Int(ceil(item.endedAt.timeIntervalSince(dayInterval.start) / 3_600))
+                    Int(ceil(item.endedAt.timeIntervalSince(day.interval.start) / 3_600))
                 )
                 return [start, end]
             }
@@ -72,25 +78,19 @@ struct IOSHistorySeriesWeekTimeline: View {
         return lower..<max(lower + 1, upper)
     }
 
-    private func resolvedColumnWidth(for availableWidth: CGFloat) -> CGFloat {
-        let dayCount = CGFloat(max(days.count, 1))
-        let availableDaysWidth = max(availableWidth - timeGutter, 0)
-        return max(minimumColumnWidth, availableDaysWidth / dayCount)
-    }
-
-    private func timelineBackground(columnWidth: CGFloat) -> some View {
+    private func timelineBackground(days: [DayColumn], hourRange: Range<Int>, columnWidth: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
-            ForEach(Array(days.enumerated()), id: \.offset) { index, day in
-                Text(day, format: .dateTime.weekday(.abbreviated).day())
-                    .font(.caption.weight(calendar.isDateInToday(day) ? .bold : .medium))
+            ForEach(Array(days.enumerated()), id: \.element.id) { index, day in
+                Text(day.date, format: .dateTime.weekday(.abbreviated).day())
+                    .font(.caption.weight(calendar.isDateInToday(day.date) ? .bold : .medium))
                     .foregroundStyle(
-                        calendar.isDateInToday(day)
+                        calendar.isDateInToday(day.date)
                             ? Color.accentColor
                             : Color.secondary
                     )
                     .frame(width: columnWidth, height: headerHeight)
                     .background(
-                        calendar.isDateInToday(day)
+                        calendar.isDateInToday(day.date)
                             ? Color.accentColor.opacity(0.07)
                             : Color.clear
                     )
@@ -125,9 +125,9 @@ struct IOSHistorySeriesWeekTimeline: View {
         }
     }
 
-    private func seriesBlocks(columnWidth: CGFloat) -> some View {
-        ForEach(Array(days.enumerated()), id: \.offset) { dayIndex, day in
-            let blocks = projector.project(itemsForDay(day))
+    private func seriesBlocks(days: [DayColumn], hourRange: Range<Int>, columnWidth: CGFloat) -> some View {
+        ForEach(Array(days.enumerated()), id: \.element.id) { dayIndex, day in
+            let blocks = projector.project(day.items)
             let placements = projector.placements(for: blocks)
 
             ForEach(blocks) { block in
@@ -143,21 +143,22 @@ struct IOSHistorySeriesWeekTimeline: View {
                     width: width,
                     height: blockHeight(block)
                 )
-                .offset(
+                .transition(reduceMotion ? .identity : .historyCalendarRecord)
+                .calendarBlockOrigin(
                     x: timeGutter
                         + CGFloat(dayIndex) * columnWidth
                         + 3
                         + lane * width,
-                    y: blockY(block, on: day)
+                    y: blockY(block, on: day, hourRange: hourRange)
                 )
             }
         }
     }
 
-    private func emptyTimeSelectionLayer(columnWidth: CGFloat) -> some View {
+    private func emptyTimeSelectionLayer(days: [DayColumn], hourRange: Range<Int>, columnWidth: CGFloat) -> some View {
         let height = hourHeight * CGFloat(hourRange.count)
 
-        return ForEach(Array(days.enumerated()), id: \.offset) { dayIndex, day in
+        return ForEach(Array(days.enumerated()), id: \.element.id) { dayIndex, day in
             Color.clear
                 .contentShape(Rectangle())
                 .frame(width: columnWidth, height: height)
@@ -169,22 +170,17 @@ struct IOSHistorySeriesWeekTimeline: View {
                     SpatialTapGesture()
                         .onEnded { value in
                             let y = min(max(0, value.location.y), height)
-                            onAddRecord(date(on: day, y: y))
+                            onAddRecord(date(on: day, y: y, hourRange: hourRange))
                         }
                 )
         }
     }
 
     @ViewBuilder
-    private func currentTimeLine(columnWidth: CGFloat) -> some View {
-        if let dayIndex = days.firstIndex(where: calendar.isDateInToday) {
+    private func currentTimeLine(days: [DayColumn], hourRange: Range<Int>, columnWidth: CGFloat) -> some View {
+        if let dayIndex = days.firstIndex(where: { calendar.isDateInToday($0.date) }) {
             let day = days[dayIndex]
-            let dayInterval = HistoryCalendarRange.day.interval(
-                containing: day,
-                calendar: calendar,
-                dayBoundary: dayBoundary
-            )
-            let elapsed = Date.now.timeIntervalSince(dayInterval.start) / 3_600
+            let elapsed = Date.now.timeIntervalSince(day.interval.start) / 3_600
             if elapsed >= Double(hourRange.lowerBound),
                elapsed <= Double(hourRange.upperBound) {
                 HStack(spacing: 0) {
@@ -202,27 +198,12 @@ struct IOSHistorySeriesWeekTimeline: View {
         }
     }
 
-    private func itemsForDay(_ day: Date) -> [HistoryCalendarItem] {
-        let dayInterval = HistoryCalendarRange.day.interval(
-            containing: day,
-            calendar: calendar,
-            dayBoundary: dayBoundary
-        )
-        return items.filter {
-            $0.startedAt < dayInterval.end && $0.endedAt > dayInterval.start
-        }
-    }
-
     private func blockY(
         _ block: HistoryCalendarSeriesBlock,
-        on day: Date
+        on day: DayColumn,
+        hourRange: Range<Int>
     ) -> CGFloat {
-        let dayInterval = HistoryCalendarRange.day.interval(
-            containing: day,
-            calendar: calendar,
-            dayBoundary: dayBoundary
-        )
-        let elapsed = block.startedAt.timeIntervalSince(dayInterval.start) / 3_600
+        let elapsed = block.startedAt.timeIntervalSince(day.interval.start) / 3_600
         return headerHeight
             + CGFloat(elapsed - Double(hourRange.lowerBound)) * hourHeight
             + 1
@@ -236,23 +217,20 @@ struct IOSHistorySeriesWeekTimeline: View {
         )
     }
 
-    private func date(on day: Date, y: CGFloat) -> Date {
-        let dayInterval = HistoryCalendarRange.day.interval(
-            containing: day,
-            calendar: calendar,
-            dayBoundary: dayBoundary
-        )
+    private func date(on day: DayColumn, y: CGFloat, hourRange: Range<Int>) -> Date {
         let hours = Double(hourRange.lowerBound) + Double(y / hourHeight)
         let snappedMinutes = (Int((hours * 60).rounded()) / 5) * 5
         return calendar.date(
             byAdding: .minute,
             value: snappedMinutes,
-            to: dayInterval.start
-        ) ?? dayInterval.start
+            to: day.interval.start
+        ) ?? day.interval.start
     }
 }
 
 private struct IOSHistoryWeekSeriesBlock: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     let block: HistoryCalendarSeriesBlock
     let action: () -> Void
 
@@ -312,7 +290,8 @@ private struct IOSHistoryWeekSeriesBlock: View {
                     : Color(hex: item.displayColorHex)
             )
             .frame(height: max(2, CGFloat(itemRatio) * height))
-            .offset(y: max(0, CGFloat(startRatio) * height))
+            .transition(reduceMotion ? .identity : .historyCalendarRecord)
+            .calendarBlockOrigin(x: 0, y: max(0, CGFloat(startRatio) * height))
     }
 }
 #endif

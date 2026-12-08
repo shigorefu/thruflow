@@ -4,6 +4,7 @@
 //
 //
 
+import os
 import Foundation
 import UserNotifications
 
@@ -39,7 +40,12 @@ final class SystemFlowUserNotificationCenter: FlowUserNotificationCenter {
         _ request: UNNotificationRequest,
         withCompletionHandler completionHandler: (@Sendable ((any Error)?) -> Void)?
     ) {
-        center.add(request, withCompletionHandler: completionHandler)
+        let signposter = FlowPerformanceSignposts.signposter
+        let interval = signposter.beginInterval("FlowNotificationSystemAdd", id: signposter.makeSignpostID())
+        center.add(request) { error in
+            signposter.endInterval("FlowNotificationSystemAdd", interval)
+            completionHandler?(error)
+        }
     }
 
     func removePendingNotificationRequests(withIdentifiers identifiers: [String]) {
@@ -209,7 +215,10 @@ final class LocalFlowNotificationService: FlowNotificationService {
             trigger: trigger
         )
 
+        let signposter = FlowPerformanceSignposts.signposter
+        let addInterval = signposter.beginInterval("FlowNotificationAdd", id: signposter.makeSignpostID())
         center.add(request) { [weak self] error in
+            signposter.endInterval("FlowNotificationAdd", addInterval)
             guard let self else { return }
             let isStale = self.withStateLock {
                 scheduledGeneration != self.generation

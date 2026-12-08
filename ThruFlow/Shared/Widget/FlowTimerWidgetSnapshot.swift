@@ -76,7 +76,7 @@ extension FlowLiveActivityContent {
 }
 
 struct FlowTimerWidgetSnapshotStore {
-    static let appGroupIdentifier = "group.com.shigorefu.thruflow"
+    nonisolated static let appGroupIdentifier = "group.com.shigorefu.thruflow"
     static let widgetKind = "FlowTimerWidget"
 
     private static let snapshotKey = "flow.timerWidget.snapshot"

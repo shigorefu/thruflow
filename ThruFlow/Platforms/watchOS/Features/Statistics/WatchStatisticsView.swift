@@ -9,22 +9,10 @@ struct WatchStatisticsView: View {
     @EnvironmentObject private var activeFlowStore: ActiveFlowStore
 
     @Query private var todos: [Todo]
-    @Query private var sessions: [FlowSession]
-    @Query private var flowBreaks: [FlowBreak]
+    let isVisible: Bool
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { timeline in
-            let snapshot = FlowDashboardBuilder(
-                calendar: calendar,
-                dayBoundary: dayBoundary
-            ).build(
-                date: timeline.date,
-                sessions: sessions,
-                breaks: flowBreaks,
-                activeSessionID: activeFlowStore.activeSession?.id,
-                activeFocusSeconds: activeFlowStore.actualFocusSeconds(now: timeline.date)
-            )
-
+        WatchFlowDashboardProjection(isVisible: isVisible) { snapshot in
             ScrollView {
                 VStack(spacing: 10) {
                     Gauge(value: completionProgress) {

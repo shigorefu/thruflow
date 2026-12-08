@@ -458,7 +458,8 @@ struct FlowHistoryInspectorView: View {
     private func performHistoryMutation(_ mutation: () throws -> Void) -> Bool {
         do {
             try mutation()
-            return modelContext.saveReporting(.historyUpdate)
+            guard modelContext.saveReporting(.historyUpdate) else { return false }
+            return true
         } catch {
             modelContext.rollback()
             PersistenceIssueCenter.shared.report(error, operation: .historyUpdate)

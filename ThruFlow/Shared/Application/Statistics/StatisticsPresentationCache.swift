@@ -1,43 +1,54 @@
 import Foundation
+import Observation
 
-/// Retains a small set of report projections when their view is removed.
-struct StatisticsPresentationCache {
+struct StatisticsReportKey: Hashable {
+    let filter: StatisticsPeriodFilter
+    let calendar: Calendar
+    let dayBoundary: AppDayBoundary
+    let logicalDay: Date
+    let persistenceRevision: Int
+}
+
+/// One window owns the last four report presentations, including cards that
+/// completed before the user left. Active reads remain owned by the visible view.
+@MainActor @Observable
+final class StatisticsPresentationCache {
     private struct Entry {
-        let snapshot: StatisticsPeriodSnapshot
-        let calendar: Calendar
-        let dayBoundary: AppDayBoundary
-
-        func matches(
-            _ filter: StatisticsPeriodFilter,
-            calendar: Calendar,
-            dayBoundary: AppDayBoundary
-        ) -> Bool {
-            snapshot.filter == filter && self.calendar == calendar && self.dayBoundary == dayBoundary
-        }
+        let key: StatisticsReportKey
+        var cards = StatisticsPresentationCards()
+        var snapshot: StatisticsPeriodSnapshot?
     }
 
     private var entries: [Entry] = []
+    private(set) var persistenceRevision = 0
 
-    func snapshot(
-        for filter: StatisticsPeriodFilter,
-        calendar: Calendar,
-        dayBoundary: AppDayBoundary
-    ) -> StatisticsPeriodSnapshot? {
-        entries.first { $0.matches(filter, calendar: calendar, dayBoundary: dayBoundary) }?.snapshot
+    func recordChange(_ notification: Notification) {
+        guard PersistenceChangeScope.affects(notification, entities: [
+            "FlowSession", "FlowSegment", "FlowBreak", "Todo", "Direction", "Project"
+        ]) else { return }
+        persistenceRevision &+= 1
     }
 
-    mutating func store(
-        _ snapshot: StatisticsPeriodSnapshot,
-        calendar: Calendar,
-        dayBoundary: AppDayBoundary
-    ) {
-        entries.removeAll { entry in
-            entry.calendar != calendar || entry.dayBoundary != dayBoundary ||
-                entry.snapshot.filter == snapshot.filter
-        }
-        entries.insert(Entry(snapshot: snapshot, calendar: calendar, dayBoundary: dayBoundary), at: 0)
-        if entries.count > 4 {
-            entries.removeLast()
-        }
+    func cards(for key: StatisticsReportKey) -> StatisticsPresentationCards? {
+        entries.first { $0.key == key }?.cards
+    }
+
+    func snapshot(for key: StatisticsReportKey) -> StatisticsPeriodSnapshot? {
+        entries.first { $0.key == key }?.snapshot
+    }
+
+    func missing(_ demanded: Set<StatisticsCardKind>, for key: StatisticsReportKey) -> Set<StatisticsCardKind> {
+        guard let prepared = cards(for: key) else { return demanded }
+        return demanded.filter { prepared[$0] == nil }
+    }
+
+    func apply(_ update: StatisticsPresentationUpdate, for key: StatisticsReportKey) {
+        guard key.persistenceRevision == persistenceRevision else { return }
+        var entry = entries.first { $0.key == key } ?? Entry(key: key)
+        entry.cards.apply(update)
+        if case .report(let snapshot) = update { entry.snapshot = snapshot }
+        entries.removeAll { $0.key.filter == key.filter }
+        entries.insert(entry, at: 0)
+        if entries.count > 4 { entries.removeLast() }
     }
 }

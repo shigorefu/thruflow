@@ -1,4 +1,5 @@
 import http.client
+import io
 import json
 import os
 from pathlib import Path
@@ -6,8 +7,9 @@ import subprocess
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, PropertyMock
 import uuid
 
 import server
@@ -30,6 +32,20 @@ def snapshot(events, revision=1):
     return {"revision": revision, "events": events}
 
 
+def live_event(fire_at=1000, **changes):
+    value = {"activityID": str(uuid.uuid4()), "token": "d" * 64, "environment": "sandbox",
+             "sessionID": str(uuid.uuid4()), "version": str(uuid.uuid4()),
+             "modeRawValue": "twentyFiveFive", "status": "focus", "timerKind": "focus",
+             "timerStartedAt": fire_at - 61 - server.REFERENCE_DATE_OFFSET,
+             "plannedEndAt": fire_at - 1 - server.REFERENCE_DATE_OFFSET}
+    value.update(changes)
+    return value
+
+
+def live_snapshot(value, revision=1):
+    return {"revision": revision, "event": value}
+
+
 class FakeAPNs:
     def __init__(self, responses=None, ready=True):
         self.ready = ready
@@ -50,7 +66,7 @@ class StoreTests(unittest.TestCase):
         self.store.register(INSTALLATION, SECRET, REGISTRATION, 999)
 
     def tearDown(self):
-        self.store.db.close()
+        self.store.close()
 
     def row(self):
         return self.store.db.execute("SELECT * FROM events").fetchone()
@@ -194,13 +210,13 @@ class StoreTests(unittest.TestCase):
             store.register(INSTALLATION, SECRET, REGISTRATION, 999)
             store.replace(INSTALLATION, SECRET, snapshot([event()]), 999)
             store.claim(1000)
-            store.db.close()
+            store.close()
             store = server.Store(path)
             self.assertIsNotNone(store.claim(1001))
-            store.db.close()
+            store.close()
             store = server.Store(path)
             self.assertIsNone(store.claim(1026))
-            store.db.close()
+            store.close()
 
 
 class ValidationTests(unittest.TestCase):
@@ -296,7 +312,7 @@ class WorkerTests(unittest.TestCase):
         self.now = 1000
 
     def tearDown(self):
-        self.store.db.close()
+        self.store.close()
 
     def test_retry_is_bounded_and_ends_before_local_grace(self):
         apns = FakeAPNs([503] * 10)
@@ -337,24 +353,488 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(apns.sent, [])
 
 
+class SchedulingTests(unittest.TestCase):
+    def setUp(self):
+        self.store = server.Store(":memory:")
+        self.store.register(INSTALLATION, SECRET, REGISTRATION, 999)
+        self.apns = FakeAPNs()
+        self.worker = server.Worker(self.store, self.apns, lambda: 1000)
+
+    def tearDown(self):
+        self.store.close()
+
+    def collect_waits(self, limit=1):
+        waits = []
+        def wait(generation, stopped, timeout):
+            waits.append(timeout)
+            if len(waits) >= limit:
+                self.worker.stop()
+        self.store.wait = wait
+        return waits
+
+    def test_empty_worker_waits_for_maintenance_without_polling(self):
+        waits = self.collect_waits()
+        with patch.object(self.store, "claim", wraps=self.store.claim) as claim:
+            self.worker.run()
+        self.assertEqual(waits, [3600])
+        self.assertEqual(claim.call_count, 1)
+
+    def test_wait_uses_nearest_event_and_retry_deadline(self):
+        self.store.replace(INSTALLATION, SECRET, snapshot([event(1100), event(1050, identifier="earlier")]), 999)
+        self.assertEqual(self.store.next_deadline(), 1050)
+        waits = self.collect_waits()
+        self.worker.run()
+        self.assertEqual(waits, [50])
+        self.store.replace(INSTALLATION, SECRET, snapshot([event(1000)], 2), 1000)
+        self.apns.responses = [503]
+        self.worker.step()
+        self.assertEqual(self.store.next_deadline(), 1001)
+
+    def test_commit_between_empty_claim_and_wait_is_not_lost(self):
+        original_wait = self.store.wait
+        calls = []
+        def wait(generation, stopped, timeout):
+            calls.append(timeout)
+            if len(calls) == 1:
+                self.store.replace(INSTALLATION, SECRET, snapshot([event()]), 1000)
+                # A lost wake would block for an hour here.
+                original_wait(generation, stopped, 0.1)
+            else:
+                self.worker.stop()
+        self.store.wait = wait
+        self.worker.run()
+        self.assertEqual(len(self.apns.sent), 1)
+        self.assertEqual(len(calls), 2)
+
+    def test_sleeping_worker_wakes_for_committed_earlier_schedule_and_stops(self):
+        self.store.replace(INSTALLATION, SECRET, snapshot([event(2000)]), 999)
+        waiting, sent = threading.Event(), threading.Event()
+        original_wait = self.store.wait
+        def wait(*args):
+            waiting.set()
+            original_wait(*args)
+        self.store.wait = wait
+        self.apns.before_send = lambda _: sent.set()
+        thread = threading.Thread(target=self.worker.run)
+        thread.start()
+        try:
+            self.assertTrue(waiting.wait(1))
+            self.store.replace(INSTALLATION, SECRET, snapshot([event()], 2), 1000)
+            self.assertTrue(sent.wait(1))
+        finally:
+            self.worker.stop()
+            thread.join(1)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(len(self.apns.sent), 1)
+
+    def test_only_committed_writes_advance_generation(self):
+        generation = self.store.generation
+        value = snapshot([event()])
+        self.store.replace(INSTALLATION, SECRET, value, 999)
+        self.assertGreater(self.store.generation, generation)
+        generation = self.store.generation
+        self.store.replace(INSTALLATION, SECRET, value, 999)
+        with self.assertRaises(server.RequestError):
+            self.store.replace(INSTALLATION, OTHER_SECRET, snapshot([], 2), 999)
+        self.assertEqual(self.store.generation, generation)
+        self.store.revoke(INSTALLATION, SECRET, 1000)
+        self.assertGreater(self.store.generation, generation)
+
+    def test_token_disable_waits_until_expiry_instead_of_spinning(self):
+        self.store.replace(INSTALLATION, SECRET, snapshot([event(), event(1001, identifier="second")]), 999)
+        self.apns.responses = [410]
+        self.worker.step()
+        self.assertGreater(self.store.next_deadline(), 1026)
+        self.assertAlmostEqual(self.store.next_deadline(), 1026)
+        self.assertIsNone(self.store.claim(1026.001))
+        self.assertIsNone(self.store.next_deadline())
+
+    def test_transient_store_failures_back_off_and_worker_survives(self):
+        for name in ("maintain", "claim", "next_deadline"):
+            with self.subTest(operation=name):
+                self.worker = server.Worker(self.store, self.apns, lambda: 1000)
+                waits = self.collect_waits(2)
+                original = getattr(self.store, name)
+                calls = []
+                def flaky(*args):
+                    calls.append(args)
+                    if len(calls) == 1:
+                        raise server.sqlite3.OperationalError("fixture busy")
+                    return original(*args)
+                with patch.object(self.store, name, side_effect=flaky):
+                    self.worker.run()
+                self.assertEqual(waits, [1, 3600])
+
+    def test_failed_current_lookup_retains_claim_for_next_step(self):
+        self.store.replace(INSTALLATION, SECRET, snapshot([event()]), 999)
+        with patch.object(self.store, "current", side_effect=server.sqlite3.OperationalError("fixture busy")):
+            with self.assertRaises(server.sqlite3.Error):
+                self.worker.step()
+        self.assertTrue(self.worker.step())
+        self.assertEqual(len(self.apns.sent), 1)
+        self.assertEqual(self.store.db.execute("SELECT state FROM events").fetchone()[0], "sent")
+
+    def test_failed_finish_is_retried_without_duplicate_transport(self):
+        self.store.replace(INSTALLATION, SECRET, snapshot([event()]), 999)
+        waits = self.collect_waits(2)
+        original = self.store.finish
+        calls = []
+        def flaky(*args):
+            calls.append(args)
+            if len(calls) == 1:
+                raise server.sqlite3.OperationalError("fixture busy")
+            return original(*args)
+        with patch.object(self.store, "finish", side_effect=flaky):
+            self.worker.run()
+        self.assertEqual(waits, [1, 3600])
+        self.assertEqual(len(self.apns.sent), 1)
+        self.assertEqual(self.store.db.execute("SELECT state FROM events").fetchone()[0], "sent")
+
+    def test_recovered_claim_past_deadline_expires_without_transport(self):
+        self.store.replace(INSTALLATION, SECRET, snapshot([event()]), 999)
+        with patch.object(self.store, "current", side_effect=server.sqlite3.OperationalError("fixture busy")):
+            with self.assertRaises(server.sqlite3.Error):
+                self.worker.step()
+        self.worker.clock = lambda: 1026
+        self.worker.step()
+        self.assertEqual(self.apns.sent, [])
+        self.assertEqual(self.store.db.execute("SELECT state FROM events").fetchone()[0], "expired")
+
+    def test_token_disable_and_delivery_finish_roll_back_together(self):
+        self.store.replace(INSTALLATION, SECRET, snapshot([event()]), 999)
+        self.apns.responses = [410]
+        self.store.db.execute("""CREATE TEMP TRIGGER fail_disable BEFORE UPDATE OF token ON installations
+            BEGIN SELECT RAISE(FAIL, 'fixture busy'); END""")
+        with self.assertRaises(server.sqlite3.Error):
+            self.worker.step()
+        self.assertEqual(self.store.db.execute("SELECT state FROM events").fetchone()[0], "sending")
+        self.assertEqual(self.store.db.execute("SELECT token FROM installations").fetchone()[0], TOKEN)
+        self.store.db.execute("DROP TRIGGER fail_disable")
+        self.worker.step()
+        self.assertEqual(len(self.apns.sent), 1)
+        self.assertEqual(self.store.db.execute("SELECT state FROM events").fetchone()[0], "expired")
+        self.assertEqual(self.store.db.execute("SELECT token FROM installations").fetchone()[0], "")
+
+    def test_second_process_cannot_reset_inflight_event(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = str(Path(temporary) / "queue.sqlite3")
+            store = server.Store(path)
+            try:
+                store.register(INSTALLATION, SECRET, REGISTRATION, 999)
+                store.replace(INSTALLATION, SECRET, snapshot([event()]), 999)
+                claimed = store.claim(1000)
+                result = subprocess.run([__import__("sys").executable, "-c",
+                    "import server,sys; server.Store(sys.argv[1])", path],
+                    cwd=Path(server.__file__).parent, capture_output=True, timeout=3)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(b"already has a service owner", result.stderr)
+                self.assertTrue(store.current(claimed))
+                # Ordinary read-only SQLite inspection remains supported.
+                with server.sqlite3.connect("file:" + path + "?mode=ro", uri=True) as reader:
+                    self.assertEqual(reader.execute("SELECT state FROM events").fetchone()[0], "sending")
+            finally:
+                store.close()
+            reopened = server.Store(path)
+            try:
+                self.assertIsNotNone(reopened.claim(1001))
+            finally:
+                reopened.close()
+
+
+class LiveActivityTests(unittest.TestCase):
+    def setUp(self):
+        self.store = server.Store(":memory:")
+        self.store.register(INSTALLATION, SECRET, dict(REGISTRATION, platform="iOS"), 999)
+
+    def tearDown(self):
+        self.store.close()
+
+    def put(self, value, revision=1, now=999):
+        return self.store.replace_live_activity(INSTALLATION, SECRET, live_snapshot(value, revision), now)
+
+    def test_lanes_have_independent_revisions_and_cancellations(self):
+        self.store.replace(INSTALLATION, SECRET, snapshot([event(1001)], 7), 999)
+        self.put(live_event(), 1)
+        self.assertEqual(self.store.revision(INSTALLATION, SECRET), 7)
+        self.assertEqual(self.store.live_activity_revision(INSTALLATION, SECRET), 1)
+        self.store.replace(INSTALLATION, SECRET, snapshot([], 8), 999)
+        claimed = self.store.claim(1000)
+        self.assertEqual(claimed["transport_kind"], "liveactivity")
+        self.assertTrue(self.store.current(claimed))
+        self.put(None, 2, 1000)
+        self.assertFalse(self.store.current(claimed))
+        self.store.replace(INSTALLATION, SECRET, snapshot([event(1001)], 9), 1000)
+        self.assertEqual(self.store.claim(1001)["transport_kind"], "alert")
+
+    def test_live_410_never_disables_alert_token(self):
+        self.put(live_event())
+        self.store.replace(INSTALLATION, SECRET, snapshot([event(1001)]), 999)
+        apns = FakeAPNs([410, 200])
+        worker = server.Worker(self.store, apns, lambda: 1001)
+        worker.step()
+        self.assertEqual(self.store.db.execute("SELECT token FROM installations").fetchone()[0], TOKEN)
+        worker.step()
+        self.assertEqual([value["transport_kind"] for value in apns.sent], ["liveactivity", "alert"])
+        self.assertEqual(apns.sent[0]["token"], "d" * 64)
+
+    def test_alert_410_does_not_disable_activity_token_or_idle_deadline(self):
+        self.store.replace(INSTALLATION, SECRET, snapshot([event()]), 999)
+        self.put(live_event(1001))
+        first = self.store.claim(1000)
+        self.store.finish(first, 410, 1000)
+        self.assertEqual(self.store.next_deadline(), 1001)
+        second = self.store.claim(1001)
+        self.assertEqual(second["transport_kind"], "liveactivity")
+        self.assertTrue(self.store.current(second))
+
+    def test_superseded_claim_and_revocation_cannot_finish_new_version(self):
+        self.put(live_event())
+        first = self.store.claim(1000)
+        self.put(live_event(1002), 2, 1000)
+        self.assertFalse(self.store.current(first))
+        self.store.finish(first, 410, 1000)
+        second = self.store.claim(1002)
+        self.assertTrue(self.store.current(second))
+        self.store.revoke(INSTALLATION, SECRET, 1002)
+        self.assertFalse(self.store.current(second))
+        self.assertEqual(self.store.db.execute("SELECT count(*) FROM events").fetchone()[0], 0)
+
+    def test_retry_and_late_registration_use_existing_bounded_worker(self):
+        self.put(live_event(), now=1026)
+        self.assertIsNone(self.store.claim(1026))
+        self.assertEqual(self.store.db.execute("SELECT state FROM events").fetchone()[0], "expired")
+        self.put(live_event(2000), 2, 1999)
+        apns = FakeAPNs([503] * 10)
+        worker = server.Worker(self.store, apns, lambda: 2000)
+        for now in [2000, 2001, 2003, 2007, 2015, 2023]:
+            worker.clock = lambda now=now: now
+            worker.step()
+        self.assertEqual(len(apns.sent), 5)
+        row = self.store.db.execute("SELECT state,activity_token,activity_state FROM events").fetchone()
+        self.assertEqual(tuple(row), ("expired", "", ""))
+
+    def test_version_immutability_idempotence_and_ack_negotiation(self):
+        value = live_event()
+        generation = self.store.generation
+        self.put(value)
+        self.assertEqual(self.store.generation, generation + 1)
+        self.put(value)
+        self.assertEqual(self.store.generation, generation + 1)
+        self.put(value, 2)
+        for replacement in [dict(value, token="e" * 64), dict(value, sessionID=str(uuid.uuid4()))]:
+            with self.assertRaises(server.RequestError) as error:
+                self.put(replacement, 3)
+            self.assertEqual(error.exception.code, "version_reused")
+        with self.assertRaises(server.RequestError) as error:
+            self.put(None, 1)
+        self.assertEqual(error.exception.code, "stale_revision")
+        self.store.register(INSTALLATION, SECRET, dict(REGISTRATION, platform="iOS"), 1000)
+        self.assertEqual(self.store.live_activity_revision(INSTALLATION, SECRET), 2)
+
+    def test_payload_preserves_reference_dates_without_alert_or_user_text(self):
+        value = live_event()
+        self.put(value)
+        claimed = self.store.claim(1000)
+        payload = server.live_activity_payload(claimed, 1000)
+        self.assertEqual(set(payload["aps"]), {"timestamp", "event", "content-state"})
+        self.assertEqual(payload["aps"]["timestamp"], 1000)
+        self.assertEqual(payload["aps"]["event"], "update")
+        state = payload["aps"]["content-state"]
+        self.assertEqual(state["plannedEndAt"], value["plannedEndAt"])
+        self.assertEqual(state["updateVersion"], value["version"])
+        self.assertTrue(state["isBoundaryUpdate"])
+        self.assertEqual(state["remainingSeconds"], -1)
+        self.assertEqual(state["updatedAt"], value["plannedEndAt"] + 1)
+        self.assertEqual(state["directionName"], "")
+        self.assertEqual(state["taskTitle"], "")
+        self.assertLess(len(server.canonical(payload).encode()), 4000)
+
+    def test_validation_is_strict_and_adaptive_break_only(self):
+        for changes in [{"taskTitle": "Private"}, {"status": "paused"}, {"timerKind": "breakTime"},
+                        {"modeRawValue": "adaptive"}, {"plannedEndAt": float("nan")},
+                        {"plannedEndAt": True}, {"token": "invalid"}]:
+            with self.subTest(changes=changes), self.assertRaises(server.RequestError):
+                server.validate_live_activity(live_snapshot(live_event(**changes)), 999)
+        revision, events, _ = server.validate_live_activity(live_snapshot(live_event(
+            modeRawValue="adaptive", status="breakTime", timerKind="breakTime")), 999)
+        self.assertEqual(revision, 1)
+        self.assertEqual(json.loads(events[0]["activity_state"])["timerKind"], "breakTime")
+        with self.assertRaises(server.RequestError):
+            server.validate_events(snapshot([event(identifier=server.LIVE_ACTIVITY_IDENTIFIER)]), 999)
+
+    def test_apns_transport_uses_activity_token_topic_and_push_type(self):
+        self.put(live_event())
+        claimed = self.store.claim(1000)
+        apns = server.APNs()
+        with patch.object(server.APNs, "ready", new_callable=PropertyMock, return_value=True), \
+             patch.object(apns, "authorization", return_value="test-auth"), \
+             patch.object(server.subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout=b"200")) as run:
+            self.assertEqual(apns.send(claimed, 1000), 200)
+        config = run.call_args.kwargs["input"].decode()
+        self.assertIn("apns-push-type: liveactivity", config)
+        self.assertIn(apns.topic + ".push-type.liveactivity", config)
+        self.assertIn("/3/device/" + "d" * 64, config)
+        self.assertNotIn("/3/device/" + TOKEN, config)
+        self.assertNotIn("mutable-content", config)
+        self.assertNotIn("d" * 64, " ".join(run.call_args.args[0]))
+
+    def test_additive_migration_preserves_legacy_alert_and_independent_lane(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "queue.sqlite")
+            old = server.Store(path)
+            old.register(INSTALLATION, SECRET, dict(REGISTRATION, platform="iOS"), 999)
+            old.replace(INSTALLATION, SECRET, snapshot([event()]), 999)
+            old.close()
+            with sqlite3.connect(path) as legacy:
+                for column in ["transport_kind", "activity_token", "activity_environment", "activity_state"]:
+                    legacy.execute("ALTER TABLE events DROP COLUMN " + column)
+                for column in ["live_activity_revision", "live_activity_snapshot_hash"]:
+                    legacy.execute("ALTER TABLE installations DROP COLUMN " + column)
+            migrated = server.Store(path)
+            try:
+                self.assertEqual(migrated.claim(1000)["transport_kind"], "alert")
+                migrated.replace_live_activity(INSTALLATION, SECRET, live_snapshot(live_event(1001)), 1000)
+                self.assertEqual(migrated.claim(1001)["transport_kind"], "liveactivity")
+            finally:
+                migrated.close()
+
+
+class FlowModeTests(unittest.TestCase):
+    def setUp(self):
+        self.store = server.Store(":memory:")
+        self.addCleanup(self.store.close)
+        self.mac = str(uuid.uuid4())
+        self.store.register(self.mac, SECRET, REGISTRATION, 990)
+        self.store.register(INSTALLATION, OTHER_SECRET, dict(REGISTRATION, platform="iOS"), 990)
+        self.registration = live_event(1100, channel="e" * 64, remainingSeconds=70, progress=0.2,
+            runtime={"updatedAt": 990 - server.REFERENCE_DATE_OFFSET, "revision": 1, "mutationID": str(uuid.uuid4())})
+        self.mode = {key: self.registration[key] for key in server.MODE_FIELDS}
+        self.mode.update(modeRawValue="fiftyTen", plannedEndAt=2000 - server.REFERENCE_DATE_OFFSET,
+            runtime={"updatedAt": 995 - server.REFERENCE_DATE_OFFSET, "revision": 2, "mutationID": str(uuid.uuid4())})
+
+    def subscribe(self, registration=None, revision=1):
+        self.store.replace_live_activity(INSTALLATION, OTHER_SECRET,
+                                         live_snapshot(registration or self.registration, revision), 995)
+
+    def publish(self, mode=None, now=996):
+        return self.store.publish_mode(self.mac, SECRET, mode or self.mode, now)
+
+    def test_remote_mode_replaces_boundary_and_stale_retry(self):
+        self.subscribe()
+        self.assertEqual(self.publish(), 2)
+        pending = self.store.claim(996)
+        state = server.live_activity_payload(pending, 996)["aps"]
+        self.assertEqual(state["stale-date"], 2001)
+        self.assertEqual(state["content-state"]["updateVersion"], self.registration["version"])
+        self.assertEqual(state["content-state"]["modeRawValue"], "fiftyTen")
+        self.assertEqual(state["content-state"]["runtime"], self.mode["runtime"])
+        self.assertEqual(state["content-state"]["taskTitle"], "")
+        self.assertFalse(state["content-state"]["isBoundaryUpdate"])
+        self.store.finish(pending, 200, 996)
+        self.publish()
+        self.publish(dict(self.mode, runtime=self.registration["runtime"]))
+        self.assertIsNone(self.store.claim(1100))
+        revised = self.store.claim(2001)
+        self.assertTrue(server.live_activity_payload(revised, 2001)["aps"]["content-state"]["isBoundaryUpdate"])
+        self.assertEqual(revised["token"], self.registration["token"])
+
+    def test_same_second_changes_have_ordered_apns_timestamps(self):
+        self.subscribe()
+        self.publish()
+        first = self.store.claim(996)
+        self.store.finish(first, 200, 996.1)
+        self.publish(dict(self.mode, modeRawValue="sprint", runtime=dict(self.mode["runtime"], revision=3)), 996.2)
+        self.publish(dict(self.mode, modeRawValue="adaptive", runtime=dict(self.mode["runtime"], revision=4)), 996.3)
+        # The queued intermediate state was never delivered, but replacing it
+        # must still preserve the later timestamp reserved after the first send.
+        self.assertIsNone(self.store.claim(996.9))
+        final = self.store.claim(997)
+        self.assertEqual(server.live_activity_payload(final, 997)["aps"]["content-state"]["modeRawValue"], "adaptive")
+
+    def test_late_registration_rotation_and_adaptive_cancellation(self):
+        self.publish(dict(self.mode, modeRawValue="adaptive"))
+        self.subscribe()
+        pending = self.store.claim(996)
+        self.assertNotIn("stale-date", server.live_activity_payload(pending, 996)["aps"])
+        self.subscribe(dict(self.registration, token="f"*64, version=str(uuid.uuid4())), revision=2)
+        self.assertFalse(self.store.current(pending))
+        rotated = self.store.claim(997)
+        self.assertEqual(rotated["token"], "f"*64)
+        self.store.finish(rotated, 200, 997)
+        self.assertIsNone(self.store.claim(4000))
+        self.store.replace_live_activity(INSTALLATION, OTHER_SECRET, live_snapshot(None, 3), 997)
+        self.assertIsNone(self.store.db.execute("SELECT 1 FROM flow_channels WHERE receiver=1").fetchone())
+
+    def test_wrong_channel_and_session_cannot_reach_activity(self):
+        self.subscribe()
+        self.publish(dict(self.mode, channel="f"*64))
+        self.assertIsNone(self.store.claim(996))
+        higher = dict(self.mode["runtime"], revision=3)
+        self.publish(dict(self.mode, sessionID=str(uuid.uuid4()), runtime=higher))
+        self.assertIsNone(self.store.claim(996))
+        with self.assertRaises(server.RequestError):
+            self.store.publish_mode(INSTALLATION, OTHER_SECRET, self.mode, 996)
+        with self.assertRaises(server.RequestError):
+            self.store.publish_mode(self.mac, OTHER_SECRET, self.mode, 996)
+        with self.assertRaises(server.RequestError):
+            self.publish(dict(self.mode, taskTitle="private"))
+        with self.assertRaises(server.RequestError):
+            self.publish(dict(self.mode, channel=self.mode["sessionID"]))
+        self.store.revoke(INSTALLATION, OTHER_SECRET, 999)
+        self.assertIsNone(self.store.claim(2000))
+
+    def test_local_newer_snapshot_does_not_regress_to_remote_mode(self):
+        self.publish()
+        newer = dict(self.mode["runtime"], revision=3)
+        self.subscribe(dict(self.registration, runtime=newer))
+        self.assertIsNone(self.store.claim(1000))
+        due = self.store.claim(1100)
+        self.assertEqual(server.live_activity_payload(due, 1100)["aps"]["content-state"]["runtime"], newer)
+
+
 class HTTPTests(unittest.TestCase):
     def setUp(self):
         self.store = server.Store(":memory:")
         self.apns = FakeAPNs(ready=False)
+        self.path = "/v1/installations/" + INSTALLATION
+        self.offline_http = os.environ.get("THRUFLOW_HTTP_TEST_TRANSPORT") == "memory"
+        if self.offline_http:
+            return
         self.http = server.Server(("127.0.0.1", 0), self.store, self.apns)
         self.thread = threading.Thread(target=lambda: self.http.serve_forever(poll_interval=0.01), daemon=True)
         self.thread.start()
-        self.path = "/v1/installations/" + INSTALLATION
 
     def tearDown(self):
+        if self.offline_http:
+            self.store.close()
+            return
         self.http.shutdown()
         self.thread.join(timeout=2)
         self.http.server_close()
-        self.store.db.close()
+        self.store.close()
 
     def request(self, method, path, payload=None, secret=SECRET, raw=None):
-        conn = http.client.HTTPConnection("127.0.0.1", self.http.server_port, timeout=3)
         data = raw if raw is not None else json.dumps(payload).encode() if payload is not None else None
+        if self.offline_http:
+            class MemorySocket:
+                def __init__(self, incoming):
+                    self.incoming, self.outgoing = incoming, bytearray()
+                def makefile(self, mode, *args):
+                    return io.BytesIO(self.incoming)
+                def settimeout(self, timeout):
+                    pass
+                def sendall(self, data):
+                    self.outgoing.extend(data)
+            headers = f"{method} {path} HTTP/1.0\r\nAuthorization: Bearer {secret}\r\nContent-Type: application/json\r\n"
+            if data is not None or method == "PUT":
+                headers += f"Content-Length: {len(data or b'')}\r\n"
+            wire = MemorySocket(headers.encode() + b"\r\n" + (data or b""))
+            server.Handler(wire, ("127.0.0.1", 0), SimpleNamespace(store=self.store, apns=self.apns))
+            response = http.client.HTTPResponse(MemorySocket(bytes(wire.outgoing)))
+            response.begin()
+            return response.status, json.loads(response.read())
+        conn = http.client.HTTPConnection("127.0.0.1", self.http.server_port, timeout=3)
         conn.request(method, path, body=data, headers={"Authorization": "Bearer " + secret, "Content-Type": "application/json"})
         response = conn.getresponse()
         result = response.status, json.loads(response.read())
@@ -363,7 +843,7 @@ class HTTPTests(unittest.TestCase):
 
     def test_readiness_false_registers_but_never_acknowledges_schedule(self):
         self.assertEqual(self.request("GET", "/health"), (200, {"ready": False}))
-        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": False, "revision": 0}))
+        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": False, "revision": 0, "flowModeSupported": True, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
         status, body = self.request("PUT", self.path + "/schedule", snapshot([]))
         self.assertEqual((status, body["error"]), (503, "provider_unavailable"))
         self.assertIsNone(self.store.db.execute("SELECT revision FROM installations").fetchone()[0])
@@ -376,14 +856,14 @@ class HTTPTests(unittest.TestCase):
 
     def test_validated_snapshot_ack_revision_idempotence_and_cancel(self):
         self.apns.ready = True
-        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": True, "revision": 0}))
+        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": True, "revision": 0, "flowModeSupported": True, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
         value = snapshot([event(fire_at=time.time() + 10)])
         self.assertEqual(self.request("PUT", self.path + "/schedule", value), (200, {"accepted": True, "revision": 1}))
         self.assertEqual(self.request("PUT", self.path + "/schedule", value)[0], 200)
         self.assertEqual(self.request("PUT", self.path + "/schedule", snapshot([]))[0], 409)
         self.assertEqual(self.request("PUT", self.path + "/schedule", snapshot([], 2))[0], 200)
         self.assertEqual(self.store.db.execute("SELECT state FROM events").fetchone()[0], "cancelled")
-        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": True, "revision": 2}))
+        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": True, "revision": 2, "flowModeSupported": True, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
 
     def test_delete_revokes_existing_and_pre_enrollment_identity_without_readiness(self):
         self.request("PUT", self.path, REGISTRATION)
@@ -397,6 +877,27 @@ class HTTPTests(unittest.TestCase):
         self.assertEqual(self.request("DELETE", self.path + "/schedule")[0], 404)
         self.assertEqual(self.request("DELETE", self.path + "?debug=1")[0], 404)
         self.assertEqual(self.request("DELETE", self.path, raw=b"x")[0], 400)
+
+    def test_live_activity_endpoint_negotiates_separate_revision_and_null_cancel(self):
+        self.apns.ready = True
+        self.request("PUT", self.path, dict(REGISTRATION, platform="iOS"))
+        value = live_snapshot(live_event())
+        self.assertEqual(self.request("PUT", self.path + "/live-activity", value),
+                         (200, {"accepted": True, "revision": 1}))
+        status, enrolled = self.request("PUT", self.path, dict(REGISTRATION, platform="iOS"))
+        self.assertEqual(status, 200)
+        self.assertEqual(enrolled["revision"], 0)
+        self.assertTrue(enrolled["liveActivitySupported"])
+        self.assertTrue(enrolled["liveActivityReady"])
+        self.assertEqual(enrolled["liveActivityRevision"], 1)
+        self.apns.ready = False
+        _, unavailable = self.request("PUT", self.path, dict(REGISTRATION, platform="iOS"))
+        self.assertTrue(unavailable["liveActivitySupported"])
+        self.assertFalse(unavailable["liveActivityReady"])
+        self.assertEqual(self.request("PUT", self.path + "/live-activity", live_snapshot(None, 2))[0], 200)
+        self.apns.ready = True
+        self.assertEqual(self.request("PUT", self.path + "/live-activity", value)[0], 409)
+        self.assertEqual(self.request("PUT", self.path + "/live-activity", value, secret=OTHER_SECRET)[0], 401)
 
     def test_malformed_json_unicode_size_and_route_are_bounded(self):
         self.assertEqual(self.request("PUT", self.path, raw=b"{broken")[0], 400)

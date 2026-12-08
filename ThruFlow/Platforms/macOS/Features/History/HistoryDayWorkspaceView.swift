@@ -10,14 +10,13 @@ import SwiftUI
 struct HistoryDayWorkspaceView: View {
     @Environment(\.appDayBoundary) private var dayBoundary
     @Environment(\.calendar) private var calendar
-    @Environment(\.locale) private var locale
 
     @Binding var selectedDate: Date
     let items: [HistoryCalendarItem]
+    var recordDrafts: [MacHistoryRecordDraft] = []
     @Binding var selectedItemID: String?
     @Binding var manualFlowDraft: HistoryFlowCreationDraft?
     @Binding var visibleKinds: Set<HistoryCalendarItemKind>
-    let sidebarHeader: AnyView
     var historySessions: [FlowSession] = []
     var showsInspector = true
     let onEdit: (HistoryCalendarItem) -> Void
@@ -48,7 +47,6 @@ struct HistoryDayWorkspaceView: View {
                         selectedDate: $selectedDate,
                         selectedItem: selectedItem,
                         manualFlowDraft: $manualFlowDraft,
-                        sidebarHeader: sidebarHeader,
                         historySessions: historySessions,
                         onEdit: onEdit,
                         onDropOnDay: onDropOnDay
@@ -82,32 +80,15 @@ struct HistoryDayWorkspaceView: View {
     }
 
     private var timelinePanel: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(selectedDate.formatted(.dateTime.locale(locale).month().day()))
-                        .font(.headline)
-                    Text(selectedDate.formatted(.dateTime.locale(locale).weekday(.wide)))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer()
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 14)
-
-            Divider()
-
-            HistoryVerticalTimelineView(
-                items: items,
-                selectedItemID: selectedItemID,
-                gapInterval: dayInterval
-            ) { item in
-                manualFlowDraft = nil
-                selectedItemID = item.id
-                onEdit(item)
-            }
+        HistoryVerticalTimelineView(
+            items: items,
+            selectedItemID: selectedItemID,
+            gapInterval: dayInterval,
+            recordDrafts: recordDrafts
+        ) { item in
+            manualFlowDraft = nil
+            selectedItemID = item.id
+            onEdit(item)
         }
     }
 

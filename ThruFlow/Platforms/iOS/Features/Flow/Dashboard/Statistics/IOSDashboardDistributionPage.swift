@@ -3,11 +3,11 @@ import SwiftUI
 
 struct IOSDashboardDistributionPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let snapshot: FlowDashboardSnapshot
+    let snapshot: IOSFlowDashboardCards.Distribution
     @Binding var distributionMode: IOSDashboardDistributionMode
 
     var body: some View {
-        let rows = distributionRows(in: snapshot)
+        let rows = snapshot.rows
         let scale = DashboardDistributionBarScale(focusSeconds: rows.map(\.focusSeconds))
         VStack(spacing: 12) {
             Picker(String(localized: "集計単位"), selection: $distributionMode) {
@@ -40,9 +40,6 @@ struct IOSDashboardDistributionPage: View {
                         )
                     }
                 }
-                if !rows.isEmpty {
-                    DashboardDistributionScale(maximum: focusText(scale.maximumFocusSeconds))
-                }
             }
             .productContentFade(on: distributionMode)
 
@@ -57,7 +54,7 @@ struct IOSDashboardDistributionPage: View {
 
     private func distributionDonut(
         rows: [IOSDashboardDistributionRow],
-        snapshot: FlowDashboardSnapshot
+        snapshot: IOSFlowDashboardCards.Distribution
     ) -> some View {
         ZStack {
             Circle()
@@ -87,34 +84,9 @@ struct IOSDashboardDistributionPage: View {
         .animation(reduceMotion ? nil : .smooth(duration: 0.24), value: snapshot.totalFocusSeconds)
     }
 
-    private func distributionRows(in snapshot: FlowDashboardSnapshot) -> [IOSDashboardDistributionRow] {
-        switch distributionMode {
-        case .task:
-            snapshot.taskSummaries.map {
-                IOSDashboardDistributionRow(
-                    id: $0.id,
-                    symbol: $0.symbol,
-                    title: $0.title,
-                    colorHex: $0.colorHex,
-                    focusSeconds: $0.focusSeconds
-                )
-            }
-        case .area:
-            snapshot.areaSummaries.map {
-                IOSDashboardDistributionRow(
-                    id: $0.id.uuidString,
-                    symbol: $0.symbol,
-                    title: $0.name,
-                    colorHex: $0.colorHex,
-                    focusSeconds: $0.focusSeconds
-                )
-            }
-        }
-    }
-
     private func distributionSlices(
         rows: [IOSDashboardDistributionRow],
-        snapshot: FlowDashboardSnapshot
+        snapshot: IOSFlowDashboardCards.Distribution
     ) -> [IOSDashboardFlowSlice] {
         guard snapshot.totalFocusSeconds > 0 else { return [] }
 
@@ -150,7 +122,7 @@ enum IOSDashboardDistributionMode: String, CaseIterable, Identifiable {
     var title: String { self == .task ? String(localized: "タスク別") : String(localized: "方向別") }
 }
 
-private struct IOSDashboardDistributionRow: Identifiable {
+struct IOSDashboardDistributionRow: Identifiable, Equatable {
     let id: String
     let symbol: String
     let title: String

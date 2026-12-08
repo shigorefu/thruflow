@@ -219,7 +219,7 @@ struct StatisticsHeatmapBuilder: Sendable {
         return days
     }
 
-    nonisolated private func makeDay(date: Date, contributions: [StatisticsFlowRecord]) -> StatisticsDay {
+    nonisolated func makeDay(date: Date, contributions: [StatisticsFlowRecord]) -> StatisticsDay {
         let totalSeconds = contributions.reduce(0) { $0 + $1.focusSeconds }
         let weightedColors = contributions.compactMap { contribution -> WeightedHexColor? in
             guard let colorHex = contribution.areaColorHex else { return nil }

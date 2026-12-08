@@ -17,15 +17,38 @@ private nonisolated struct URLSessionConnectorTransport: ConnectorHTTPTransport 
 /// https://developer.todoist.com/api/v1/
 @MainActor
 final class TodoistConnectorClient: ConnectorClient {
+    private let worker: TodoistConnectorWorker
+
+    init(accessToken: String, session: URLSession = .shared) {
+        worker = TodoistConnectorWorker(
+            accessToken: accessToken,
+            transport: URLSessionConnectorTransport(session: session),
+            calendar: .current
+        )
+    }
+
+    init(accessToken: String, transport: any ConnectorHTTPTransport, calendar: Calendar = .current) {
+        worker = TodoistConnectorWorker(accessToken: accessToken, transport: transport, calendar: calendar)
+    }
+
+    func account() async throws -> ConnectorAccount { try await worker.account() }
+    func sources() async throws -> [ConnectorSource] { try await worker.sources() }
+    func tasks(sourceIDs: Set<String>) async throws -> [ConnectorTask] {
+        try await worker.tasks(sourceIDs: sourceIDs)
+    }
+    func completedTasks(sourceIDs: Set<String>, since: Date, until: Date) async throws -> [ConnectorTask] {
+        try await worker.completedTasks(sourceIDs: sourceIDs, since: since, until: until)
+    }
+    func setCompletion(taskID: String, sourceIDs: Set<String>, change: ConnectorCompletionChange) async throws {
+        try await worker.setCompletion(taskID: taskID, sourceIDs: sourceIDs, change: change)
+    }
+}
+
+/// HTTP decoding, pagination, validation, and provider mapping stay off the UI actor.
+private actor TodoistConnectorWorker {
     private let accessToken: String
     private let transport: any ConnectorHTTPTransport
     private let calendar: Calendar
-
-    init(accessToken: String, session: URLSession = .shared) {
-        self.accessToken = accessToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        self.transport = URLSessionConnectorTransport(session: session)
-        self.calendar = .current
-    }
 
     init(accessToken: String, transport: any ConnectorHTTPTransport, calendar: Calendar = .current) {
         self.accessToken = accessToken.trimmingCharacters(in: .whitespacesAndNewlines)

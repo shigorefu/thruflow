@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SwiftData
 
 struct ActiveFlowSyncResolution {
@@ -14,7 +15,10 @@ struct ActiveFlowSyncCandidate: Sendable {
 @ModelActor
 actor ActiveFlowSyncReader {
     func candidates() throws -> [ActiveFlowSyncCandidate] {
-        try ActiveFlowSyncCoordinator.fetchCandidates(modelContext: modelContext).map {
+        let signposter = FlowPerformanceSignposts.signposter
+        let interval = signposter.beginInterval("ActiveFlowFastProbe")
+        defer { signposter.endInterval("ActiveFlowFastProbe", interval) }
+        return try ActiveFlowSyncCoordinator.fetchCandidates(modelContext: modelContext).map {
             ActiveFlowSyncCandidate(id: $0.id, version: $0.runtimeVersion)
         }
     }

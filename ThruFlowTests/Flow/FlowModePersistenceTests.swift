@@ -107,6 +107,79 @@ struct FlowModePersistenceTests {
         #expect(fixture.area.name == "Unrelated unsaved edit")
     }
 
+    @Test func cleanModeSaveReusesDashboardRevisionButLaterHistoryEditInvalidates() throws {
+        let fixture = try Fixture()
+        let store = fixture.store
+        let session = try #require(store.activeSession)
+        let baseline = session.updatedAt
+        let capture = ModeSaveCapture()
+        let token = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: fixture.context, queue: nil) {
+            capture.append(FlowModeOnlySaveScope.shared.contains($0))
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        store.selectMode(.sprint, modelContext: fixture.context, now: fixture.now.addingTimeInterval(10))
+        store.selectMode(.fiftyTen, modelContext: fixture.context, now: fixture.now.addingTimeInterval(20))
+        #expect(store.activeTimerTimelineEndAt(now: fixture.now) == fixture.now.addingTimeInterval(3000))
+        #expect(store.flushPendingModeChange())
+        #expect(capture.values == [true])
+        #expect(store.dashboardDataUpdatedAt(for: session) == baseline)
+
+        session.updatedAt = fixture.now.addingTimeInterval(30)
+        session.actualFocusDurationSeconds = 120
+        try fixture.context.save()
+        #expect(capture.values == [true, false])
+        #expect(store.dashboardDataUpdatedAt(for: session) == session.updatedAt)
+    }
+
+    @Test func dirtyModeSaveAndMixedSaveKeepDashboardInvalidation() throws {
+        let fixture = try Fixture()
+        let session = try #require(fixture.store.activeSession)
+        let capture = ModeSaveCapture()
+        let token = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: fixture.context, queue: nil) {
+            capture.append(FlowModeOnlySaveScope.shared.contains($0))
+        }
+        defer { NotificationCenter.default.removeObserver(token) }
+        fixture.store.selectMode(.sprint, modelContext: fixture.context, now: fixture.now.addingTimeInterval(10))
+        // An edit made during the coalescing interval must not be hidden.
+        fixture.area.name = "Edited during pending mode"
+        #expect(fixture.store.flushPendingModeChange())
+        #expect(capture.values == [false])
+        #expect(fixture.store.dashboardDataUpdatedAt(for: session) == session.updatedAt)
+    }
+
+    @Test func modeOnlyClassifierRejectsUnknownForeignAndMixedNotifications() throws {
+        let fixture = try Fixture()
+        let session = try #require(fixture.store.activeSession)
+        let identifiers = ModelContext.NotificationKey.updatedIdentifiers.rawValue
+        let mode = Notification(name: ModelContext.didSave, object: fixture.context,
+                                userInfo: [identifiers: [session.persistentModelID]])
+        #expect(!FlowModeOnlySaveScope.shared.contains(mode))
+        FlowModeOnlySaveScope.shared.saving(context: fixture.context, session: session.persistentModelID) {
+            #expect(FlowModeOnlySaveScope.shared.contains(mode))
+            #expect(!FlowModeOnlySaveScope.shared.contains(Notification(name: ModelContext.didSave, object: fixture.context)))
+            #expect(!FlowModeOnlySaveScope.shared.contains(Notification(name: ModelContext.didSave, object: NSObject(), userInfo: mode.userInfo)))
+            #expect(!FlowModeOnlySaveScope.shared.contains(Notification(name: ModelContext.didSave, object: fixture.context,
+                userInfo: [identifiers: [session.persistentModelID, fixture.area.persistentModelID]])))
+            #expect(!FlowModeOnlySaveScope.shared.contains(Notification(name: ModelContext.didSave, object: fixture.context,
+                userInfo: [identifiers: [session.persistentModelID], ModelContext.NotificationKey.deletedIdentifiers.rawValue: [fixture.area.persistentModelID]])))
+        }
+        #expect(!FlowModeOnlySaveScope.shared.contains(mode))
+    }
+
+    @Test func normalizedSessionDatesRemainStableWhenModeSaveReordersQuery() throws {
+        let fixture = try Fixture()
+        let session = try #require(fixture.store.activeSession)
+        let later = FlowSession(area: fixture.area, mode: .twentyFiveFive, startedAt: fixture.now.addingTimeInterval(-3600), plannedEndAt: fixture.now, plannedFocusDurationSeconds: 1500, plannedBreakDurationSeconds: 300)
+        later.updatedAt = fixture.now.addingTimeInterval(5)
+        fixture.context.insert(later)
+        try fixture.context.save()
+        let before = [later, session].map { fixture.store.dashboardDataUpdatedAt(for: $0) }.max()
+        fixture.store.selectMode(.sprint, modelContext: fixture.context, now: fixture.now.addingTimeInterval(10))
+        #expect(fixture.store.flushPendingModeChange())
+        let after = [session, later].map { fixture.store.dashboardDataUpdatedAt(for: $0) }.max()
+        #expect(before == after)
+    }
+
     @MainActor
     private final class Fixture {
         let container: ModelContainer
@@ -139,5 +212,20 @@ struct FlowModePersistenceTests {
         func scheduleRunningTooLong(phase: FlowNotificationPhase, fireDate: Date) {}
         func cancelPendingFlowNotifications() {}
         func clearBadge() {}
+    }
+}
+
+private nonisolated final class ModeSaveCapture: @unchecked Sendable {
+    private let lock = NSLock()
+    private var captured: [Bool] = []
+    func append(_ value: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        captured.append(value)
+    }
+    var values: [Bool] {
+        lock.lock()
+        defer { lock.unlock() }
+        return captured
     }
 }

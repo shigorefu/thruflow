@@ -5,6 +5,30 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct ConnectorProviderTests {
+    @Test func duplicateProjectIDsAcrossPagesFailWithoutReturningPartialSources() async {
+        let transport = ConnectorStubTransport([
+            .init(json: #"{"results":[{"id":"same","name":"First"}],"next_cursor":"next"}"#),
+            .init(json: #"{"results":[{"id":"same","name":"Copy"}],"next_cursor":null}"#)
+        ])
+        let client = TodoistConnectorClient(accessToken: "test-token", transport: transport)
+        await #expect(throws: ConnectorProviderError.invalidResponse) {
+            try await client.sources()
+        }
+        #expect(await transport.recordedRequests().count == 2)
+    }
+
+    @Test func duplicateTaskIdentityAcrossSelectedProjectsFailsBeforeImport() async {
+        let transport = ConnectorStubTransport([
+            .init(json: #"{"results":[{"id":"same","project_id":"a","content":"First"}],"next_cursor":null}"#),
+            .init(json: #"{"results":[{"id":"same","project_id":"b","content":"Copy"}],"next_cursor":null}"#)
+        ])
+        let client = TodoistConnectorClient(accessToken: "test-token", transport: transport)
+        await #expect(throws: ConnectorProviderError.ambiguousTaskIdentity) {
+            try await client.tasks(sourceIDs: ["b", "a"])
+        }
+        #expect(await transport.recordedRequests().count == 2)
+    }
+
     @Test func todoistCompletionUsesIdempotentCommandsAndChecksPerCommandStatus() async throws {
         let change = ConnectorCompletionChange(isCompleted: true, createdAt: .now)
         let transport = ConnectorStubTransport([

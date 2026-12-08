@@ -1,4 +1,6 @@
 import Foundation
+import CoreData
+import LocalAuthentication
 import SwiftData
 import Testing
 @testable import ThruFlow
@@ -6,6 +8,182 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct ConnectorStoreTests {
+    nonisolated private static func isOnBackgroundThread() -> Bool {
+        !Thread.isMainThread
+    }
+
+    @Test func automaticKeychainPolicyIsScopedToItsTask() async {
+        #expect(ConnectorKeychainInteraction.allowed)
+        await ConnectorKeychainInteraction.$allowed.withValue(false) {
+            #expect(!ConnectorKeychainInteraction.allowed)
+            #expect(ConnectorKeychainInteraction.context(allowed: ConnectorKeychainInteraction.allowed).interactionNotAllowed)
+            await Task.yield()
+            #expect(!ConnectorKeychainInteraction.allowed)
+        }
+        #expect(ConnectorKeychainInteraction.allowed)
+        #expect(!ConnectorKeychainInteraction.context(allowed: true).interactionNotAllowed)
+    }
+
+    @Test(arguments: [ConnectorProviderID.reminders, .todoist])
+    func committedCheckboxStillDeliversAndAcknowledgesImporterCommands(provider: ConnectorProviderID) async throws {
+        let fixture = try makeFixture()
+        defer { fixture.client.onCompletion = nil; fixture.cleanUp() }
+        let container = try makeContainer()
+        let context = container.mainContext
+        let area = Area(name: "Work", type: .neutral)
+        context.insert(area)
+        try context.save()
+        switch provider {
+        case .reminders: await fixture.store.connectReminders()
+        case .todoist: await fixture.store.connectTodoist(apiToken: "token")
+        }
+        try fixture.store.configure(provider: provider, sourceIDs: ["list-a"], areaID: area.id)
+        fixture.client.currentTasks = [ConnectorTask(id: "task-a", sourceID: "list-a", title: "Imported")]
+        await fixture.store.synchronize(provider: provider, modelContext: context)
+        let todo = try #require(context.fetch(FetchDescriptor<Todo>()).first)
+        todo.setCompleted(true)
+        try context.save()
+        let change = try #require(todo.externalTaskLink?.completionChanges?.first)
+        fixture.client.onCompletion = { #expect(!ConnectorKeychainInteraction.allowed) }
+        fixture.store.observeUserActions(modelContainer: container)
+
+        // An action from another store must not deliver this store's pending work.
+        let unrelated = try makeContainer()
+        ConnectorUserActionCenter.taskCompletionCommitted(todoIDs: [todo.id], modelContext: unrelated.mainContext)
+        await fixture.store.waitForUserRequests()
+        #expect(fixture.client.sentChanges.isEmpty)
+
+        ConnectorUserActionCenter.taskCompletionCommitted(todoIDs: [todo.id], modelContext: context)
+        await fixture.store.waitForUserRequests()
+        let saved = try #require(ModelContext(container).fetch(FetchDescriptor<Todo>()).first)
+        #expect(fixture.client.sentChanges == [change])
+        #expect(saved.isCompleted)
+        #expect(saved.externalTaskLink?.provider == provider)
+        #expect(saved.externalTaskLink?.completionChanges?.isEmpty == true)
+        #expect(saved.externalTaskLink?.acknowledgedCompletionIDs?.contains(change.id) == true)
+        #expect(fixture.store.errorMessage == nil)
+        #expect(ConnectorKeychainInteraction.allowed)
+    }
+
+    @Test func explicitActionWaitsForBusySourceReadInsteadOfBeingDropped() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        let container = try makeContainer()
+        let area = Area(name: "Work", type: .neutral)
+        container.mainContext.insert(area)
+        try container.mainContext.save()
+        await fixture.store.connectTodoist(apiToken: "token")
+        try fixture.store.configure(provider: .todoist, sourceAreaIDs: ["list-a": area.id])
+        fixture.client.suspendsSourceRead = true
+        let options = Task { await fixture.store.loadSources(for: .todoist) }
+        for _ in 0..<100 where fixture.client.sourceContinuation == nil { await Task.yield() }
+        let continuation = try #require(fixture.client.sourceContinuation)
+        fixture.store.requestConfiguredSync(modelContext: container.mainContext)
+        await Task.yield()
+        #expect(fixture.client.taskReadCount == 0)
+        fixture.client.suspendsSourceRead = false
+        continuation.resume()
+        await options.value
+        await fixture.store.waitForUserRequests()
+        #expect(fixture.client.taskReadCount == 1)
+    }
+
+    @Test func registrationAndPersistenceNotificationsDoNotStartConnectorWork() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        let container = try makeContainer()
+        let area = Area(name: "Work", type: .neutral)
+        container.mainContext.insert(area)
+        try container.mainContext.save()
+        await fixture.store.connectTodoist(apiToken: "token")
+        try fixture.store.configure(provider: .todoist, sourceAreaIDs: ["list-a": area.id])
+        fixture.store.observeUserActions(modelContainer: container)
+        NotificationCenter.default.post(name: .NSPersistentStoreRemoteChange, object: nil)
+        NotificationCenter.default.post(name: ModelContext.didSave, object: nil)
+        await fixture.store.waitForUserRequests()
+        #expect(fixture.client.taskReadCount == 0)
+        #expect(fixture.store.connection(for: .todoist)?.lastSyncedAt == nil)
+    }
+
+    @Test func committedActionBurstsCoalesceAndDoNotRepeatWithoutAnotherAction() async throws {
+        let fixture = try makeFixture()
+        defer { fixture.cleanUp() }
+        let container = try makeContainer()
+        let area = Area(name: "Work", type: .neutral)
+        container.mainContext.insert(area)
+        try container.mainContext.save()
+        await fixture.store.connectTodoist(apiToken: "token")
+        try fixture.store.configure(provider: .todoist, sourceAreaIDs: ["list-a": area.id])
+        fixture.store.observeUserActions(modelContainer: container)
+        let todoID = UUID()
+        ConnectorUserActionCenter.taskCompletionCommitted(todoIDs: [todoID], modelContext: container.mainContext)
+        ConnectorUserActionCenter.taskCompletionCommitted(todoIDs: [todoID], modelContext: container.mainContext)
+        ConnectorUserActionCenter.taskCompletionCommitted(todoIDs: [todoID], modelContext: container.mainContext)
+        await fixture.store.waitForUserRequests()
+        #expect(fixture.client.taskReadCount == 1)
+        await fixture.store.waitForUserRequests()
+        #expect(fixture.client.taskReadCount == 1)
+    }
+
+    @Test func backgroundPersistenceOwnsItsContextAndReturnsOnlyValues() async throws {
+        let container = try makeContainer()
+        let area = Area(name: "Work", type: .neutral)
+        container.mainContext.insert(area)
+        try container.mainContext.save()
+        let offMain = try await ConnectorPersistenceActor.perform(modelContainer: container) { _ in
+            Self.isOnBackgroundThread()
+        }
+        #expect(offMain)
+        let todo = Todo(title: "Imported", area: area)
+        todo.externalTaskLinkRawValue = try ExternalTaskLink(provider: .todoist, accountID: "account-a",
+            taskID: "a", sourceID: "list-a", lastSyncedAt: .now).encoded()
+        container.mainContext.insert(todo)
+        try container.mainContext.save()
+        let expectedID = todo.id
+        let prepared = try await ConnectorPersistenceActor.perform(modelContainer: container) { worker in
+            try await worker.prepareImport([ConnectorTask(id: "a", sourceID: "list-a", title: "Imported")],
+                provider: .todoist, accountID: "account-a")
+        }
+        #expect(prepared.existingTodoIDs == [expectedID])
+        let linked = try await ConnectorPersistenceActor.perform(modelContainer: container) { worker in
+            try await worker.linkedTasks(provider: .todoist, accountID: "account-a")
+        }
+        #expect(linked.count == 1)
+        #expect(linked.first?.link.taskID == "a")
+        #expect(try ModelContext(container).fetch(FetchDescriptor<Todo>()).first?.title == "Imported")
+    }
+
+    @Test func failedTaskCommitEmitsNoActionAndSuccessEmitsOne() throws {
+        let container = try makeContainer()
+        let context = container.mainContext
+        let area = Area(name: "Work", type: .neutral)
+        let todo = Todo(title: "Linked", area: area)
+        todo.externalTaskLinkRawValue = try ExternalTaskLink(provider: .todoist, accountID: "a",
+            taskID: "t", sourceID: "s", lastSyncedAt: .now, remoteCompletion: false).encoded()
+        context.insert(area)
+        context.insert(todo)
+        try context.save()
+        var eventCount = 0
+        let observer = NotificationCenter.default.addObserver(forName: ConnectorUserActionCenter.notification,
+            object: nil, queue: .main) { notification in
+                MainActor.assumeIsolated {
+                    guard let request = notification.object as? ConnectorUserActionCenter.Request,
+                          request.modelContainer === container else { return }
+                    eventCount += 1
+                }
+            }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        var draft = TodoDraft(todo: todo)
+        draft.actualProgress = 1
+        #expect(throws: CocoaError.self) {
+            try TaskEditingService(saveChanges: { _ in throw CocoaError(.fileWriteUnknown) })
+                .save(draft: draft, editing: todo, modelContext: context)
+        }
+        #expect(eventCount == 0)
+        _ = try TaskEditingService().save(draft: draft, editing: todo, modelContext: context)
+        #expect(eventCount == 1)
+    }
+
     @Test func legacySourceSelectionResolvesWithoutLosingLists() throws {
         let areaID = UUID()
         let legacy: [String: Any] = [
@@ -664,7 +842,10 @@ struct ConnectorStoreTests {
         var accountError: (any Error)?
         var sourcesError: (any Error)?
         var tasksError: (any Error)?
+        var suspendsSourceRead = false
+        var sourceContinuation: CheckedContinuation<Void, Never>?
         var sourceReadCount = 0
+        var taskReadCount = 0
         var accessTokens: [String?] = []
         var onSourceRead: (() -> Void)?
 
@@ -674,6 +855,7 @@ struct ConnectorStoreTests {
         }
         func sources() async throws -> [ConnectorSource] {
             sourceReadCount += 1
+            if suspendsSourceRead { await withCheckedContinuation { sourceContinuation = $0 } }
             onSourceRead?()
             if let sourcesError { throw sourcesError }
             return currentSources
@@ -691,6 +873,7 @@ struct ConnectorStoreTests {
             }
         }
         func tasks(sourceIDs: Set<String>) async throws -> [ConnectorTask] {
+            taskReadCount += 1
             if let tasksError { throw tasksError }
             return currentTasks.filter { sourceIDs.contains($0.sourceID) }
         }

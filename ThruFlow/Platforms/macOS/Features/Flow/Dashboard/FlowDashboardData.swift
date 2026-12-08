@@ -1,4 +1,6 @@
 #if os(macOS)
+import Combine
+import CoreData
 import SwiftData
 import SwiftUI
 
@@ -13,28 +15,17 @@ struct FlowDashboardData: View {
     @Query private var flowBreaks: [FlowBreak]
     @Query(sort: \Project.createdAt) private var projects: [Project]
     @State private var dayRevision = 0
-    @Binding private var snapshot: FlowDashboardSnapshot?
-    @Binding private var todoGroups: FlowDashboardTodoGroups?
-    @Binding private var trend: FlowDashboardTrend?
-
+    @State private var persistenceRevision = 0
+    @State private var taskRevision = 0
     let areas: [Area]
-    let showsTrend: Bool
+    let cards: MacFlowDashboardCards
 
-    init(
-        areas: [Area],
-        showsTrend: Bool,
-        snapshot: Binding<FlowDashboardSnapshot?>,
-        todoGroups: Binding<FlowDashboardTodoGroups?>,
-        trend: Binding<FlowDashboardTrend?>
-    ) {
+    init(areas: [Area], cards: MacFlowDashboardCards) {
         let cutoff = Calendar.current.date(byAdding: .day, value: -16, to: .now) ?? .distantPast
         let todoUpperBound = Calendar.current.date(byAdding: .day, value: 2, to: .now) ?? .distantFuture
         let missingScheduledDate = Date.distantPast
         self.areas = areas
-        self.showsTrend = showsTrend
-        _snapshot = snapshot
-        _todoGroups = todoGroups
-        _trend = trend
+        self.cards = cards
         _todos = Query(
             filter: #Predicate<Todo> { todo in
                 (todo.scheduledDate ?? missingScheduledDate) >= cutoff &&
@@ -62,24 +53,48 @@ struct FlowDashboardData: View {
             .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
                 dayRevision &+= 1
             }
+            .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)
+                .merge(with: NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange))) { _ in
+                dayRevision &+= 1
+            }
+            .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)
+                .merge(with: NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange))
+                .map { notification in
+                    (notification, FlowModeOnlySaveScope.shared.contains(notification))
+                }
+                .receive(on: RunLoop.main)) { notification, isModeOnlySave in
+                guard !isModeOnlySave else { return }
+                guard PersistenceChangeScope.affects(notification, entities: [
+                    "FlowSession", "FlowSegment", "FlowBreak", "Todo", "Direction", "Project"
+                ]) else { return }
+                persistenceRevision &+= 1
+                if PersistenceChangeScope.affects(notification, entities: ["Todo", "Direction", "Project"]) {
+                    taskRevision &+= 1
+                }
+            }
+            .task(id: FlowDashboardDayScheduleID(calendar: calendar, boundary: dayBoundary.hour, revision: dayRevision)) {
+                do {
+                    let nextDay = AppRefreshSchedule.nextLogicalDay(after: .now, calendar: calendar, dayBoundary: dayBoundary)
+                    try await Task.sleep(for: .seconds(max(0, nextDay.timeIntervalSinceNow)))
+                    guard !Task.isCancelled else { return }
+                    dayRevision &+= 1
+                } catch { }
+            }
             .task(id: habitPreparationID) {
                 await prepareTodayHabits()
-            }
-            .onChange(of: activeFlowStore.phase) { _, _ in
-                refreshSnapshot(now: .now)
             }
             .task(id: snapshotRefreshID) {
                 await refreshDashboardCache()
             }
             .task(id: todoGroupsRefreshID) {
                 guard !Task.isCancelled else { return }
-                todoGroups = FlowDashboardTodoGroupBuilder(
+                cards.todoGroups = FlowDashboardTodoGroupBuilder(
                     calendar: calendar,
                     dayBoundary: dayBoundary
                 ).build(from: todos)
             }
             .task(id: trendRefreshID) {
-                guard showsTrend, !Task.isCancelled else { return }
+                guard cards.requestsTrend, !Task.isCancelled else { return }
                 refreshTrend(now: .now)
             }
     }
@@ -87,16 +102,18 @@ struct FlowDashboardData: View {
     private var snapshotRefreshID: FlowDashboardRefreshID {
         FlowDashboardRefreshID(
             sessionCount: sessions.count,
-            latestSessionUpdate: sessions.first?.updatedAt,
+            latestSessionUpdate: sessions.prefix(2).map { activeFlowStore.dashboardDataUpdatedAt(for: $0) }.max(),
             breakCount: flowBreaks.count,
             latestBreakUpdate: flowBreaks.first?.updatedAt,
             areaCount: areas.count,
             latestAreaUpdate: areas.first?.updatedAt,
             activeSessionID: activeFlowStore.activeSession?.id,
-            phase: activeFlowStore.timerState?.phase.rawValue,
+            timerState: MacFlowDashboardRuntimeRevision(activeFlowStore.timerState),
+            todos: todoGroupsRefreshID,
             calendar: calendar,
             dayBoundaryHour: dayBoundary.hour,
-            dayRevision: dayRevision
+            dayRevision: dayRevision,
+            persistenceRevision: persistenceRevision
         )
     }
 
@@ -106,7 +123,8 @@ struct FlowDashboardData: View {
             latestTodoUpdate: todos.first?.updatedAt,
             calendar: calendar,
             dayBoundaryHour: dayBoundary.hour,
-            dayRevision: dayRevision
+            dayRevision: dayRevision,
+            persistenceRevision: taskRevision
         )
     }
 
@@ -125,41 +143,66 @@ struct FlowDashboardData: View {
     }
 
     private var trendRefreshID: FlowDashboardTrendRefreshID? {
-        guard showsTrend else { return nil }
+        guard cards.requestsTrend else { return nil }
         return FlowDashboardTrendRefreshID(snapshot: snapshotRefreshID, todos: todoGroupsRefreshID)
     }
 
     private func refreshDashboardCache() async {
         guard !Task.isCancelled else { return }
-        refreshSnapshot(now: .now)
+        let request = snapshotRefreshID
+        do {
+            // Actions and persisted query revisions reread through an isolated
+            // context. Visible clock projections reuse these immutable records.
+            let inputDate = Date.now
+            let inputDay = dayBoundary.day(containing: inputDate, calendar: calendar)
+            let input = try await FlowDashboardProjectionActor.loadInput(
+                modelContainer: modelContext.container,
+                date: inputDate,
+                calendar: calendar,
+                dayBoundary: dayBoundary
+            )
+            guard !Task.isCancelled, request == snapshotRefreshID else { return }
+            await refreshSnapshot(input: input, request: request, now: .now)
 
-        while !Task.isCancelled, activeFlowStore.timerState != nil {
-            do {
-                try await Task.sleep(for: .seconds(5))
-            } catch {
-                return
+            while !Task.isCancelled, request == snapshotRefreshID,
+                  activeFlowStore.phase == .focusing || activeFlowStore.phase == .breakTime ||
+                    AppRefreshSchedule.nextFocusedMinute(after: .now, timerState: activeFlowStore.timerState) != nil {
+                let deadline = AppRefreshSchedule.nextProjectionRefresh(
+                    after: .now, timerState: activeFlowStore.timerState, calendar: calendar, dayBoundary: dayBoundary
+                )
+                try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+                guard !Task.isCancelled, request == snapshotRefreshID,
+                      dayBoundary.day(containing: .now, calendar: calendar) == inputDay else { return }
+                await refreshSnapshot(input: input, request: request, now: .now)
             }
-            guard !Task.isCancelled else { return }
-            refreshSnapshot(now: .now)
+        } catch {
+            guard !Task.isCancelled, !(error is CancellationError) else { return }
+            PersistenceIssueCenter.shared.log(error, operation: .dataLoad)
         }
     }
 
-    private func refreshSnapshot(now: Date) {
-        let day = dayBoundary.day(containing: now, calendar: calendar)
-        let interval = dayBoundary.interval(for: day, calendar: calendar)
-        snapshot = FlowDashboardBuilder(calendar: calendar, dayBoundary: dayBoundary).build(
+    private func refreshSnapshot(
+        input: FlowDashboardInput,
+        request: FlowDashboardRefreshID,
+        now: Date
+    ) async {
+        let projection = await FlowDashboardProjectionActor.project(
+            input: input,
             date: now,
-            sessions: sessions.filter { interval.contains($0.startedAt) },
-            breaks: flowBreaks.filter { interval.contains($0.startedAt) },
+            calendar: calendar,
+            dayBoundary: dayBoundary,
             activeSessionID: activeFlowStore.activeSession?.id,
             activeFocusSeconds: activeFlowStore.actualFocusSeconds(now: now),
             visualIdentityID: DailyFlowIdentity.resolve(from: areas)
         )
+        guard !Task.isCancelled, request == snapshotRefreshID,
+              let value = projection.materialize(sessions: sessions, breaks: flowBreaks) else { return }
+        cards.apply(value)
     }
 
     private func refreshTrend(now: Date) {
         let builder = DashboardStatisticsBuilder(calendar: calendar, dayBoundary: dayBoundary)
-        trend = FlowDashboardTrend(
+        cards.trend = FlowDashboardTrend(
             days: builder.days(count: 7, endingOn: now, sessions: sessions, breaks: flowBreaks),
             comparison: builder.comparison(on: now, sessions: sessions, breaks: flowBreaks, todos: todos)
         )
@@ -191,7 +234,13 @@ struct FlowDashboardTrend {
     let comparison: DashboardStatisticsComparison
 }
 
-private struct FlowDashboardRefreshID: Hashable {
+private struct FlowDashboardDayScheduleID: Equatable {
+    let calendar: Calendar
+    let boundary: Int
+    let revision: Int
+}
+
+private struct FlowDashboardRefreshID: Equatable {
     let sessionCount: Int
     let latestSessionUpdate: Date?
     let breakCount: Int
@@ -199,10 +248,12 @@ private struct FlowDashboardRefreshID: Hashable {
     let areaCount: Int
     let latestAreaUpdate: Date?
     let activeSessionID: UUID?
-    let phase: String?
+    let timerState: MacFlowDashboardRuntimeRevision
+    let todos: FlowDashboardTodoRefreshID
     let calendar: Calendar
     let dayBoundaryHour: Int
     let dayRevision: Int
+    let persistenceRevision: Int
 }
 
 private struct FlowDashboardTodoRefreshID: Hashable {
@@ -211,9 +262,10 @@ private struct FlowDashboardTodoRefreshID: Hashable {
     let calendar: Calendar
     let dayBoundaryHour: Int
     let dayRevision: Int
+    let persistenceRevision: Int
 }
 
-private struct FlowDashboardTrendRefreshID: Hashable {
+private struct FlowDashboardTrendRefreshID: Equatable {
     let snapshot: FlowDashboardRefreshID
     let todos: FlowDashboardTodoRefreshID
 }
@@ -231,5 +283,19 @@ private struct FlowDashboardHabitPreparationID: Hashable {
     let latestAreaUpdate: Date?
     let todos: FlowDashboardTodoRefreshID
     let projectRevisions: [FlowDashboardProjectHabitRevision]
+}
+
+/// Recorded input changes with elapsed anchors and phases, not the focus plan.
+struct MacFlowDashboardRuntimeRevision: Equatable {
+    private let state: FlowTimerState?
+
+    init(_ state: FlowTimerState?) {
+        var normalized = state
+        normalized?.mode = .twentyFiveFive
+        normalized?.plannedEndAt = .distantPast
+        normalized?.plannedFocusDurationSeconds = 0
+        normalized?.plannedBreakDurationSeconds = 0
+        self.state = normalized
+    }
 }
 #endif

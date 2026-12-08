@@ -4,6 +4,7 @@
 //
 //
 
+import os
 import AppKit
 import Combine
 import SwiftData
@@ -27,13 +28,18 @@ struct FlowMiniPlayerView: View {
     @Query(sort: \Todo.createdAt, order: .forward) private var todos: [Todo]
 
     @State private var wallClockRevision = Date.now
+    @State private var isWindowVisible = false
+    @State private var selectedTodo: Todo?
+    @State private var selectedArea: Area?
+    @State private var contextPersistenceRevision = 0
     @State private var showsTaskPicker = false
+    @State private var taskPickerPanelWidth: CGFloat = 520
     @State private var showsTaskComposer = false
     @State private var presentsTaskComposerAfterPicker = false
     @State private var taskComposerPresentationTask: Task<Void, Never>?
     @State private var resultText = ""
     @State private var resultTaskTitle = ""
-    @State private var didEditResultTitle = false
+    @State private var showsResultTitleSuggestions = false
     @State private var highlightedResultTitleSuggestionID: String?
     @State private var resultProject: Project?
     @State private var resultTaskSwitchID: UUID?
@@ -46,13 +52,16 @@ struct FlowMiniPlayerView: View {
 
     private let style: Style
     private let taskSuggestionsBelow: Bool
+    private let isVisible: Bool
+    private var presentationActive: Bool { isVisible && isWindowVisible && scenePhase == .active }
     private var todayFilter: TodayTodoFilter {
         TodayTodoFilter(calendar: calendar, dayBoundary: dayBoundary)
     }
 
-    init(style: Style = .header, taskSuggestionsBelow: Bool = false) {
+    init(style: Style = .header, taskSuggestionsBelow: Bool = false, isVisible: Bool = true) {
         self.style = style
         self.taskSuggestionsBelow = taskSuggestionsBelow
+        self.isVisible = isVisible
     }
 
     private var activeAreas: [Area] {
@@ -71,48 +80,47 @@ struct FlowMiniPlayerView: View {
         activeTodos.filter { todayFilter.includes($0, now: date) }
     }
 
-    private var selectedArea: Area? {
-        guard let id = activeFlowStore.selectedAreaID else { return nil }
-        return activeAreas.first { $0.id == id }
-    }
-
-    private var selectedTodo: Todo? {
-        guard let id = activeFlowStore.selectedTodoID else { return nil }
-        return activeTodos.first { $0.id == id }
-    }
-
     var body: some View {
         content
         .background {
-            TimelineView(FlowPlayerSchedule.seconds(active: activeFlowStore.timerState != nil)) { tick in
-                Color.clear
-                    .onChange(of: tick.date) { _, date in
-                        activeFlowStore.refresh(modelContext: modelContext, now: date)
-                    }
-            }
-            TimelineView(FlowPlayerSchedule.appDay(dayBoundary, calendar, revision: wallClockRevision)) { tick in
+            FlowPlayerTimeline(appDaySchedule) { tick in
                 Color.clear
                     .onChange(of: dayBoundary.day(containing: tick.date, calendar: calendar)) { _, _ in
+                        guard presentationActive else { return }
                         reconcileSelectedTodo(now: tick.date)
                     }
             }
         }
         .background {
             MacWindowPresentationAnchor(onHidden: dismissTaskPopovers)
+            MacWindowVisibilityAnchor { isWindowVisible = $0 }
+        }
+        .onChange(of: presentationActive) { _, active in
+            guard active else { return }
+            refreshVisiblePresentation()
+        }
+        .onChange(of: selectedContextRevision, initial: true) { _, _ in
+            resolveSelectedContext()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)
+            .merge(with: NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange))
+            .receive(on: RunLoop.main)) { _ in
+            guard presentationActive else { return }
+            contextPersistenceRevision &+= 1
         }
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else { return }
-            wallClockRevision = .now
-            reconcileSelectedTodo()
+            guard phase == .active, presentationActive else { return }
+            refreshVisiblePresentation()
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)
             .merge(with: NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange))) { _ in
-            wallClockRevision = .now
-            reconcileSelectedTodo()
+            guard presentationActive else { return }
+            refreshVisiblePresentation()
         }
         .onDisappear(perform: dismissTaskPopovers)
         .onAppear {
-            reconcileSelectedTodo()
+            guard presentationActive else { return }
+            refreshVisiblePresentation()
         }
         .onChange(of: activeFlowStore.pendingTaskSwitch?.id) { _, requestID in
             guard requestID != nil else {
@@ -126,9 +134,36 @@ struct FlowMiniPlayerView: View {
             resultProject = nil
         }
         .onChange(of: activeFlowStore.timerState == nil) { _, isIdle in
-            guard isIdle else { return }
+            guard isIdle, presentationActive else { return }
             reconcileSelectedTodo()
         }
+    }
+
+    private func refreshVisiblePresentation() {
+        wallClockRevision = .now
+        activeFlowStore.refresh(modelContext: modelContext)
+        reconcileSelectedTodo()
+    }
+
+    private var selectedContextRevision: MacFlowSelectedContextRevision {
+        MacFlowSelectedContextRevision(
+            isVisible: presentationActive,
+            todoID: activeFlowStore.selectedTodoID,
+            areaID: activeFlowStore.selectedAreaID,
+            todoCount: todos.count,
+            areaCount: areas.count,
+            selectedTodoUpdate: todos.first { $0.id == activeFlowStore.selectedTodoID }?.updatedAt,
+            selectedAreaUpdate: areas.first { $0.id == activeFlowStore.selectedAreaID }?.updatedAt,
+            persistenceRevision: contextPersistenceRevision
+        )
+    }
+
+    private func resolveSelectedContext() {
+        guard presentationActive else { return }
+        let todo = todos.first { $0.id == activeFlowStore.selectedTodoID }
+        selectedTodo = todo.flatMap { !$0.isArchived && !$0.isDeleted ? $0 : nil }
+        let area = areas.first { $0.id == activeFlowStore.selectedAreaID }
+        selectedArea = area.flatMap { !$0.isArchived ? $0 : nil }
     }
 
     private func reconcileSelectedTodo(now: Date = .now) {
@@ -206,15 +241,16 @@ struct FlowMiniPlayerView: View {
     }
 
     private var headerPlayer: some View {
-        HStack(spacing: 12) {
+        let artworkColor = self.artworkColor
+        return HStack(spacing: 12) {
             taskPickerButton
                 .frame(minWidth: style == .dashboard ? 360 : 280, maxWidth: .infinity, alignment: .leading)
 
             modePickerButton
-            TimelineView(displaySchedule) { tick in
+            FlowPlayerTimeline(displaySchedule) { tick in
                 timerCluster(now: tick.date)
             }
-            TimelineView(overtimeSchedule) { tick in
+            FlowPlayerTimeline(overtimeSchedule) { tick in
                 FlowMiniPlayerTransport(
                     style: style,
                     now: tick.date,
@@ -232,14 +268,19 @@ struct FlowMiniPlayerView: View {
                 .strokeBorder(Color.primary.opacity(0.08))
         }
         .shadow(color: .black.opacity(0.10), radius: 14, y: 5)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            updateTaskPickerPanelWidth(width)
+        }
     }
 
     private var dashboardPlayer: some View {
-        FlowTimerPanelShell(
+        let artworkColor = self.artworkColor
+        let timerRingColor = self.timerRingColor
+        return FlowTimerPanelShell(
             style: .dashboard,
             timerAccessibilityLabel: String(localized: "Flowタイマー")
         ) {
-            TimelineView(displaySchedule) { tick in
+            FlowPlayerTimeline(displaySchedule) { tick in
                 FlowTimerPresentation(
                     progress: activeFlowStore.phaseProgress(now: tick.date),
                     tint: timerRingColor,
@@ -248,14 +289,14 @@ struct FlowMiniPlayerView: View {
                     footer: timerPhaseName,
                     slices: activeFlowStore.timerRingSlices(now: tick.date)
                 )
-                .dial(style: .dashboard)
+                .dial(style: .dashboard, ringAnimationMode: activeFlowStore.selectedMode)
             }
         } context: {
             taskPickerButton
         } mode: {
             modePickerButton
         } controls: {
-            TimelineView(overtimeSchedule) { tick in
+            FlowPlayerTimeline(overtimeSchedule) { tick in
                 FlowMiniPlayerTransport(
                     style: style,
                     now: tick.date,
@@ -264,14 +305,28 @@ struct FlowMiniPlayerView: View {
                 )
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            updateTaskPickerPanelWidth(width)
+        }
+    }
+
+    private func updateTaskPickerPanelWidth(_ width: CGFloat) {
+        guard width.isFinite, width > 0 else { return }
+        taskPickerPanelWidth = width
     }
 
     private var displaySchedule: FlowPlayerSchedule {
-        .display(for: activeFlowStore.timerState)
+        .display(for: activeFlowStore.timerState, active: presentationActive)
     }
 
     private var overtimeSchedule: FlowPlayerSchedule {
-        .overtime(for: activeFlowStore.timerState, revision: wallClockRevision)
+        .overtime(for: activeFlowStore.timerState, revision: wallClockRevision, active: presentationActive)
+    }
+
+    private var appDaySchedule: FlowPlayerSchedule {
+        presentationActive
+            ? .appDay(dayBoundary, calendar, revision: wallClockRevision)
+            : .suspended(revision: wallClockRevision)
     }
 
     private func dashboardTimerText(now: Date) -> String {
@@ -298,26 +353,30 @@ struct FlowMiniPlayerView: View {
             taskTitleEditor
         } progress: {
             if let todo = selectedTodo {
-                TimelineView(taskProgressSchedule(for: todo)) { tick in
+                FlowPlayerTimeline(taskProgressSchedule(for: todo)) { tick in
                     TodoProgressControl(
                         todo: todo,
-                        additionalFocusSeconds: liveSelectedTaskFocusSeconds(now: tick.date)
+                        additionalFocusSeconds: liveSelectedTaskFocusSeconds(for: todo, now: tick.date)
                     ) {
                         if todo.setManuallyCompleted(!todo.isCompleted) {
-                            _ = modelContext.saveReporting(.flowUpdate)
+                            guard modelContext.saveReporting(.flowUpdate) else { return }
+                            if !todo.isArchived, !todo.isDeleted,
+                               todo.externalTaskLink?.completionChanges?.isEmpty == false {
+                                ConnectorUserActionCenter.taskCompletionCommitted(todoIDs: [todo.id], modelContext: modelContext)
+                            }
                         }
                     }
                 }
             }
         } detail: {
             if let todo = selectedTodo, todo.measurement != .checkbox {
-                TimelineView(taskProgressSchedule(for: todo)) { tick in
-                    Text(todoRemainingText(todo, additionalFocusSeconds: liveSelectedTaskFocusSeconds(now: tick.date)))
+                FlowPlayerTimeline(taskProgressSchedule(for: todo)) { tick in
+                    Text(todoRemainingText(todo, additionalFocusSeconds: liveSelectedTaskFocusSeconds(for: todo, now: tick.date)))
                 }
             }
         }
         .popover(isPresented: $showsTaskPicker, arrowEdge: .bottom) {
-            TimelineView(FlowPlayerSchedule.appDay(dayBoundary, calendar, revision: wallClockRevision)) { tick in
+            FlowPlayerTimeline(appDaySchedule) { tick in
                 FlowTaskPickerView(
                     areas: activeAreas,
                     todos: todayTodos(at: tick.date),
@@ -333,7 +392,7 @@ struct FlowMiniPlayerView: View {
                         dayBoundary: dayBoundary
                     )
                 }
-                .frame(width: 520, height: 460)
+                .frame(width: taskPickerPanelWidth, height: 460)
             }
         }
         .popover(isPresented: $showsTaskComposer, arrowEdge: .trailing) {
@@ -471,7 +530,7 @@ struct FlowMiniPlayerView: View {
             if let selectedTodo, selectedTodo.measurement != .checkbox {
                 Text(todoRemainingText(
                     selectedTodo,
-                    additionalFocusSeconds: liveSelectedTaskFocusSeconds(now: now)
+                    additionalFocusSeconds: liveSelectedTaskFocusSeconds(for: selectedTodo, now: now)
                 ))
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(artworkColor)
@@ -562,6 +621,7 @@ struct FlowMiniPlayerView: View {
         return TaskTitleSuggestionBuilder().suggestions(
             query: taskTitleDraft,
             todos: todos,
+            areaID: selectedTodo.area?.id,
             excludingTodoID: selectedTodo.id,
             limit: 3
         )
@@ -670,8 +730,8 @@ struct FlowMiniPlayerView: View {
         return segment
     }
 
-    private func liveSelectedTaskFocusSeconds(now: Date) -> Int {
-        guard let selectedTodo, let segment = currentSegment(for: selectedTodo) else { return 0 }
+    private func liveSelectedTaskFocusSeconds(for todo: Todo, now: Date) -> Int {
+        guard let segment = currentSegment(for: todo) else { return 0 }
         return max(0, activeFlowStore.actualFocusSeconds(now: now) - segment.startFocusSeconds)
     }
 
@@ -770,7 +830,7 @@ struct FlowMiniPlayerView: View {
         .onAppear {
             resultTaskSwitchID = activeFlowStore.pendingTaskSwitch?.id
             resultTaskTitle = activeFlowStore.memoTodo?.title ?? ""
-            didEditResultTitle = false
+            showsResultTitleSuggestions = false
             highlightedResultTitleSuggestionID = nil
             resultProject = nil
             Task { @MainActor in
@@ -788,12 +848,15 @@ struct FlowMiniPlayerView: View {
         let sessionID = activeFlowStore.activeSession?.id
         let taskSwitchID = activeFlowStore.pendingTaskSwitch?.id
         let query = resultTaskTitle
-        let suggestions = isResultTitleFocused && didEditResultTitle
-            ? TaskTitleSuggestionBuilder().suggestions(query: query, todos: todos, excludingTodoID: todoID, limit: 3)
+        let suggestions = isResultTitleFocused && showsResultTitleSuggestions
+            ? TaskTitleSuggestionBuilder().suggestions(
+                query: query, todos: todos, areaID: activeFlowStore.memoTodo?.area?.id,
+                excludingTodoID: todoID, limit: 3, allowsEmptyQuery: true
+            )
             : []
 
         let selectSuggestion: (TaskTitleSuggestion) -> Void = { suggestion in
-            guard isResultTitleFocused, didEditResultTitle, resultTaskTitle == query,
+            guard isResultTitleFocused, showsResultTitleSuggestions, resultTaskTitle == query,
                   activeFlowStore.activeSession?.id == sessionID,
                   activeFlowStore.pendingTaskSwitch?.id == taskSwitchID,
                   activeFlowStore.memoTodo?.id == todoID,
@@ -801,7 +864,7 @@ struct FlowMiniPlayerView: View {
             else { return }
 
             resultTaskTitle = suggestion.title
-            didEditResultTitle = false
+            showsResultTitleSuggestions = false
             highlightedResultTitleSuggestionID = nil
         }
 
@@ -810,7 +873,7 @@ struct FlowMiniPlayerView: View {
             set: { title in
                 guard title != resultTaskTitle else { return }
                 resultTaskTitle = title
-                didEditResultTitle = true
+                showsResultTitleSuggestions = true
                 highlightedResultTitleSuggestionID = nil
             }
         ))
@@ -825,11 +888,15 @@ struct FlowMiniPlayerView: View {
         }
         .onKeyPress(.upArrow) { moveResultTitleSuggestionHighlight(in: suggestions, by: -1) }
         .onKeyPress(.downArrow) { moveResultTitleSuggestionHighlight(in: suggestions, by: 1) }
+        .onKeyPress(.escape) {
+            guard !suggestions.isEmpty else { return .ignored }
+            showsResultTitleSuggestions = false
+            highlightedResultTitleSuggestionID = nil
+            return .handled
+        }
         .onChange(of: isResultTitleFocused) { _, isFocused in
-            if !isFocused {
-                didEditResultTitle = false
-                highlightedResultTitleSuggestionID = nil
-            }
+            showsResultTitleSuggestions = isFocused
+            highlightedResultTitleSuggestionID = nil
         }
         .background {
             TaskComposerSuggestionPanel(isPresented: !suggestions.isEmpty, showsBelow: taskSuggestionsBelow) {
@@ -887,6 +954,7 @@ struct FlowMiniPlayerView: View {
     private func handlePrimaryAction() {
         switch activeFlowStore.phase {
         case .idle, .configured, .completed:
+            FlowPerformanceSignposts.signposter.emitEvent("MacFlowStartPressed")
             let area = resolvedStartArea()
             let todo = selectedTodo
 
@@ -995,6 +1063,17 @@ struct FlowMiniPlayerView: View {
 
         return "\(taskText)（\(area.name)）"
     }
+}
+
+private struct MacFlowSelectedContextRevision: Equatable {
+    let isVisible: Bool
+    let todoID: UUID?
+    let areaID: UUID?
+    let todoCount: Int
+    let areaCount: Int
+    let selectedTodoUpdate: Date?
+    let selectedAreaUpdate: Date?
+    let persistenceRevision: Int
 }
 
 private struct TaskTitleEditorBoundsPreferenceKey: PreferenceKey {

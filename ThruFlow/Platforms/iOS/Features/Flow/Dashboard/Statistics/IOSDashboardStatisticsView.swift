@@ -3,74 +3,72 @@ import SwiftUI
 
 struct IOSDashboardStatisticsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let snapshot: FlowDashboardSnapshot?
-    let recentRecords: IOSFlowRecentRecords?
-    let todos: [Todo]
-    let todoGroups: FlowDashboardTodoGroups?
-    let calendar: Calendar
-    let dayBoundary: AppDayBoundary
-
-    @State private var page = IOSDashboardStatisticsPage.distribution
-    @State private var distributionMode = IOSDashboardDistributionMode.task
+    @Bindable var cards: IOSFlowDashboardCards
+    let isVisible: Bool
+    @State private var exposed = false
+    @State private var entryEdge: Edge = .trailing
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Label(String(localized: "統計"), systemImage: "chart.bar.xaxis")
+                Label(cards.statisticsPage.title, systemImage: "chart.bar.xaxis")
                     .font(.headline)
                 Spacer()
                 HStack(spacing: 5) {
                     ForEach(IOSDashboardStatisticsPage.allCases) { value in
                         Circle()
-                            .fill(value == page ? Color.accentColor : Color.secondary.opacity(0.25))
+                            .fill(value == cards.statisticsPage ? Color.accentColor : Color.secondary.opacity(0.25))
                             .frame(width: 5, height: 5)
                     }
                 }
             }
 
-            Text(page.title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-
-            Group {
-                switch page {
-                case .distribution:
-                    if let snapshot {
-                        IOSDashboardDistributionPage(
-                            snapshot: snapshot,
-                            distributionMode: $distributionMode
-                        )
-                    } else {
-                        loadingPage
-                    }
-                case .trend:
-                    if let snapshot, let recentRecords {
-                        IOSDashboardTrendPage(
-                            snapshot: snapshot,
-                            records: recentRecords,
-                            todos: todos,
-                            calendar: calendar,
-                            dayBoundary: dayBoundary
-                        )
-                    } else {
-                        loadingPage
-                    }
-                case .achievement:
-                    if let todoGroups {
-                        IOSDashboardAchievementPage(todoGroups: todoGroups)
-                    } else {
-                        loadingPage
-                    }
-                }
+            ZStack(alignment: .topLeading) {
+                pageContent
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .id(cards.statisticsPage)
+                    .transition(reduceMotion ? .identity : .push(from: entryEdge))
             }
-            .id(page)
-            .transition(reduceMotion ? .identity : .opacity)
+            .clipped()
         }
         .padding(16)
         .frame(maxWidth: .infinity, minHeight: 330, alignment: .topLeading)
         .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 16))
+        .onIOSFlowViewportChange { exposed = $0 }
+        .task(id: isVisible && exposed) {
+            guard !Task.isCancelled else { return }
+            cards.statisticsVisible = isVisible && exposed
+        }
+        .onDisappear { cards.statisticsVisible = false }
         .iosHorizontalPeriodSwipe { offset in
             movePage(offset)
+        }
+    }
+
+    @ViewBuilder
+    private var pageContent: some View {
+        switch cards.statisticsPage {
+        case .distribution:
+            if let snapshot = cards.distribution {
+                IOSDashboardDistributionPage(
+                    snapshot: snapshot,
+                    distributionMode: $cards.distributionMode
+                )
+            } else {
+                loadingPage
+            }
+        case .trend:
+            if let trend = cards.trend {
+                IOSDashboardTrendPage(trend: trend)
+            } else {
+                loadingPage
+            }
+        case .achievement:
+            if let todoGroups = cards.todoGroups {
+                IOSDashboardAchievementPage(todoGroups: todoGroups)
+            } else {
+                loadingPage
+            }
         }
     }
 
@@ -81,16 +79,17 @@ struct IOSDashboardStatisticsView: View {
 
     private func movePage(_ offset: Int) {
         let pages = IOSDashboardStatisticsPage.allCases
-        guard let current = pages.firstIndex(of: page) else { return }
+        guard let current = pages.firstIndex(of: cards.statisticsPage) else { return }
         let next = (current + offset + pages.count) % pages.count
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
-            page = pages[next]
+            entryEdge = offset > 0 ? .trailing : .leading
+            cards.statisticsPage = pages[next]
         }
     }
 
 }
 
-private enum IOSDashboardStatisticsPage: Int, CaseIterable, Identifiable {
+enum IOSDashboardStatisticsPage: Int, CaseIterable, Identifiable {
     case distribution
     case trend
     case achievement

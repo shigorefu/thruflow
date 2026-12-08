@@ -6,7 +6,7 @@
 
 import Foundation
 
-struct RequiredTodoPlanner {
+nonisolated struct RequiredTodoPlanner {
     var calendar: Calendar = .current
     var dayBoundary: AppDayBoundary = .midnight
 
@@ -326,7 +326,7 @@ struct RequiredTodoPlanner {
 }
 
 private extension GoalWeekday {
-    var calendarWeekday: Int {
+    nonisolated var calendarWeekday: Int {
         switch self {
         case .sunday:
             return 1

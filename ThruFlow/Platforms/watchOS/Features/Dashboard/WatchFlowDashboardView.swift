@@ -1,4 +1,5 @@
 #if os(watchOS)
+import Combine
 import Foundation
 import SwiftData
 import SwiftUI
@@ -6,6 +7,7 @@ import SwiftUI
 struct WatchFlowDashboardView: View {
     @Environment(\.appDayBoundary) private var dayBoundary
     @Environment(\.calendar) private var calendar
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.modelContext) private var modelContext
     @EnvironmentObject private var activeFlowStore: ActiveFlowStore
 
@@ -15,6 +17,7 @@ struct WatchFlowDashboardView: View {
 
     private let todoSorter = FlowDashboardTodoSorter()
     @State private var selectedPage = WatchDashboardPage.timer
+    @State private var wallClockRevision = Date.now
 
     init() {
         let page: WatchDashboardPage = switch ScreenshotMode.initialScreen() {
@@ -28,23 +31,36 @@ struct WatchFlowDashboardView: View {
     var body: some View {
         NavigationStack {
             TabView(selection: $selectedPage) {
-                WatchTimerView()
+                WatchTimerView(isVisible: selectedPage == .timer && scenePhase == .active)
                     .tag(WatchDashboardPage.timer)
 
-                WatchFlowStreamView(isVisible: selectedPage == .flow)
+                WatchFlowStreamView(isVisible: selectedPage == .flow && scenePhase == .active)
                     .tag(WatchDashboardPage.flow)
 
                 WatchTasksView()
                     .tag(WatchDashboardPage.tasks)
 
-                WatchStatisticsView()
+                WatchStatisticsView(isVisible: selectedPage == .statistics && scenePhase == .active)
                     .tag(WatchDashboardPage.statistics)
             }
             .tabViewStyle(.verticalPage(transitionStyle: .blur))
         }
-        .onAppear {
-            prepareToday()
-            configureInitialContextIfNeeded()
+        .task(id: logicalDayRequest) {
+            guard scenePhase == .active else { return }
+            repeat {
+                prepareToday()
+                activeFlowStore.reconcileSelectedTodoForCurrentDay(
+                    todos: todos, areas: areas, calendar: calendar, dayBoundary: dayBoundary
+                )
+                configureInitialContextIfNeeded()
+                let deadline = AppRefreshSchedule.nextLogicalDay(after: .now, calendar: calendar, dayBoundary: dayBoundary)
+                do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) }
+                catch { return }
+            } while !Task.isCancelled && scenePhase == .active
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)
+            .merge(with: NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange))) { _ in
+            wallClockRevision = .now
         }
         .onChange(of: areas.map(\.id)) {
             prepareToday()
@@ -57,6 +73,11 @@ struct WatchFlowDashboardView: View {
             prepareToday()
             configureInitialContextIfNeeded()
         }
+    }
+
+    private var logicalDayRequest: WatchLogicalDayRequest {
+        WatchLogicalDayRequest(isActive: scenePhase == .active, calendar: calendar,
+                               dayBoundaryHour: dayBoundary.hour, wallClockRevision: wallClockRevision)
     }
 
     private var projectMaterializationRevisions: [WatchProjectMaterializationRevision] {
@@ -86,6 +107,10 @@ struct WatchFlowDashboardView: View {
     private func prepareToday() {
         let today = dayBoundary.day(containing: .now, calendar: calendar)
         do {
+            if let inbox = try DefaultAreas.bootstrapIfNoActiveArea(modelContext: modelContext),
+               activeFlowStore.timerState == nil, activeFlowStore.selectedAreaID == nil {
+                activeFlowStore.configure(area: inbox, todo: nil)
+            }
             _ = try HabitTodoMaterializer(
                 calendar: calendar,
                 dayBoundary: dayBoundary
@@ -118,6 +143,13 @@ private enum WatchDashboardPage: Hashable {
     case flow
     case tasks
     case statistics
+}
+
+private struct WatchLogicalDayRequest: Equatable {
+    let isActive: Bool
+    let calendar: Calendar
+    let dayBoundaryHour: Int
+    let wallClockRevision: Date
 }
 
 private struct WatchProjectMaterializationRevision: Hashable {

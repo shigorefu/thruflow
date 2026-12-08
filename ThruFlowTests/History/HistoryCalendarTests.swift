@@ -146,6 +146,13 @@ struct HistoryCalendarTests {
         let areaOnlyItem = snapshot.items.first { $0.session?.id == separateSession.id }
         #expect(areaOnlyItem?.todo == nil)
         #expect(areaOnlyItem?.session?.area?.id == area.id)
+
+        let displayed = snapshot.items.map { $0.presentationSnapshot() }
+        let originalTitles = snapshot.items.map(\.displayTitle)
+        flowTodo.title = "Renamed after opening editor"
+        #expect(displayed.map(\.displayTitle) == originalTitles)
+        #expect(displayed.map(\.seriesBlockID) == snapshot.items.map(\.seriesBlockID))
+        #expect(displayed.allSatisfy { $0.session == nil && $0.flowBreak == nil && $0.todo == nil && $0.flowSegment == nil })
     }
 
     @Test func indicatorFilterUsesVisibleAreaTypesAndExcludesBreaks() {

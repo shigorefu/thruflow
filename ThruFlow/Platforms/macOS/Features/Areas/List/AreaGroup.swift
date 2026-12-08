@@ -28,15 +28,6 @@ struct AreaGroup: Identifiable {
         case .nice: "sparkles"
         }
     }
-
-    static func groups(for areas: [Area], order: [AreaType]) -> [AreaGroup] {
-        order.map { type in
-            AreaGroup(
-                type: type,
-                areas: areas.filter { $0.type == type }
-            )
-        }
-    }
 }
 
 struct AreaSectionHeader: View {

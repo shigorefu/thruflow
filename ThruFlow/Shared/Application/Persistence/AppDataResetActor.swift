@@ -8,7 +8,11 @@ import SwiftData
 
 @ModelActor
 actor AppDataResetActor {
-    func reset() throws -> AppDataResetResult {
-        try AppDataResetService().reset(modelContext: modelContext)
+    func reset() async throws -> AppDataResetResult {
+        let result = try AppDataResetService().reset(modelContext: modelContext)
+#if os(iOS) || os(macOS)
+        await DotsWidgetSnapshotCoordinator.shared.didReset(container: modelContainer)
+#endif
+        return result
     }
 }

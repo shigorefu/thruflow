@@ -1,7 +1,6 @@
 import Foundation
 
-@MainActor
-struct ProductWidgetSnapshotBuilder {
+nonisolated struct ProductWidgetSnapshotBuilder {
     private let calendar: Calendar
     private let dayBoundary: AppDayBoundary
     private let todoSorter = FlowDashboardTodoSorter()
@@ -35,6 +34,20 @@ struct ProductWidgetSnapshotBuilder {
         )
     }
 
+    func dotsSnapshot(projection: StatisticsHeatmapResult, now: Date) -> DotsWidgetSnapshot {
+        DotsWidgetSnapshot(
+            generatedAt: now,
+            days: projection.days.map {
+                DotsWidgetDaySnapshot(
+                    date: $0.date,
+                    focusedSeconds: $0.totalFocusSeconds,
+                    mixedColorHex: $0.mixedColorHex
+                )
+            }
+        )
+    }
+
+    @MainActor
     func dotsSnapshot(
         sessions: [FlowSession],
         now: Date = .now
@@ -48,16 +61,7 @@ struct ProductWidgetSnapshotBuilder {
             now: now
         )
 
-        return DotsWidgetSnapshot(
-            generatedAt: now,
-            days: result.days.map {
-                DotsWidgetDaySnapshot(
-                    date: $0.date,
-                    focusedSeconds: $0.totalFocusSeconds,
-                    mixedColorHex: $0.mixedColorHex
-                )
-            }
-        )
+        return dotsSnapshot(projection: result, now: now)
     }
 
     private func makeTaskItem(_ todo: Todo) -> TaskWidgetItemSnapshot {

@@ -6,7 +6,9 @@ struct FlowTimerProgressRing: View {
     let tint: Color
     let slices: [FlowTimerRingSlice]
     let lineWidth: CGFloat
+    var animationMode: FlowMode? = nil
 
+    @State private var animationPolicy = FlowTimerRingAnimationPolicy()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -14,7 +16,12 @@ struct FlowTimerProgressRing: View {
             progress: rawProgress, tint: tint, slices: slices, lineWidth: lineWidth,
             targetProgress: rawProgress
         )
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.38), value: rawProgress)
+        .animation(reduceMotion || !animationPolicy.animatesProgress(
+            mode: animationMode, at: ProcessInfo.processInfo.systemUptime
+        ) ? nil : .easeInOut(duration: FlowTimerRingAnimationPolicy.transitionDuration), value: rawProgress)
+        .onChange(of: animationMode, initial: true) { _, mode in
+            animationPolicy.observe(mode: mode, at: ProcessInfo.processInfo.systemUptime)
+        }
         .accessibilityHidden(true)
     }
 

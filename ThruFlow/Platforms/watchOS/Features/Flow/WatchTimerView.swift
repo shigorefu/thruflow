@@ -11,38 +11,44 @@ struct WatchTimerView: View {
     @Query(sort: \Area.sortIndex) private var areas: [Area]
     @Query private var todos: [Todo]
 
+    let isVisible: Bool
+    @State private var wallClockRevision = Date.now
     @State private var showsMemo = false
     @State private var presentedTaskSwitchID: UUID?
     @State private var isContextPickerVisible = false
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { timeline in
-            GeometryReader { proxy in
-                let isCompact = proxy.size.width < 180
-                let ringSize = isCompact
-                    ? min(66, proxy.size.width * 0.41)
-                    : min(proxy.size.width * 0.44, max(76, proxy.size.height - 112))
+        GeometryReader { proxy in
+            let isCompact = proxy.size.width < 180
+            let ringSize = isCompact
+                ? min(66, proxy.size.width * 0.41)
+                : min(proxy.size.width * 0.44, max(76, proxy.size.height - 112))
 
-                VStack(spacing: 4) {
-                    contextPicker
-                    modePicker(isCompact: isCompact)
+            VStack(spacing: 4) {
+                contextPicker
+                modePicker(isCompact: isCompact)
 
-                    HStack(spacing: isCompact ? 3 : 6) {
-                        WatchTimerRing(now: timeline.date, size: ringSize, tint: primaryTint)
-                        WatchTimerControls(
-                            isCompact: isCompact,
-                            selectedArea: selectedArea,
-                            selectedTodo: selectedTodo,
-                            primaryTint: primaryTint,
-                            showsMemo: $showsMemo
-                        )
-                        .fixedSize(horizontal: true, vertical: false)
+                HStack(spacing: isCompact ? 3 : 6) {
+                    FlowPlayerTimeline(.display(for: activeFlowStore.timerState, active: isVisible)) { timeline in
+                        WatchTimerRing(now: isVisible ? timeline.date : wallClockRevision,
+                                       size: ringSize, tint: primaryTint)
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    WatchTimerControls(
+                        isCompact: isCompact,
+                        selectedArea: selectedArea,
+                        selectedTodo: selectedTodo,
+                        primaryTint: primaryTint,
+                        showsMemo: $showsMemo
+                    )
+                    .fixedSize(horizontal: true, vertical: false)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.horizontal, 4)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 4)
+        }
+        .onChange(of: isVisible) { _, visible in
+            if visible { wallClockRevision = .now }
         }
         .sheet(isPresented: $showsMemo, onDismiss: { presentedTaskSwitchID = nil }) {
             WatchFlowMemoView(todo: activeFlowStore.memoTodo, taskSwitchID: presentedTaskSwitchID) {

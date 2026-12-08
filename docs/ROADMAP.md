@@ -23,7 +23,29 @@ See [release notes](releases/1.4.0.md) for user-facing changes and
 (15) is the latest published version, confirmed by the maintainer on
 2026-11-12. Earlier release checklists are available in Git history.
 
-## 1.5.0 — in development
+## 1.5.1 (18) — release candidate
+
+- Suspend hidden presentation work and restore date-based timer displays promptly.
+- Prepare Flow dashboard projections away from the UI actor.
+- Replace connector polling with coalesced work after explicit relevant actions.
+- Align the Mac Flow picker width and use the normal Production Mac Run scheme.
+- Reuse prepared Tasks calendars and Statistics cards when returning to an unchanged tab on Mac and iOS.
+- Offer Apple Reminders and Todoist as the two supported task importers. Toggl export was retired.
+
+- Modernize housekeeping with scoped persistence events, semantic deadlines and
+  independent visible Statistics card projections.
+- Add feature/lifecycle guidance, reproducible Release sampling and regression
+  checks; calibrate physical-device budgets before declaring performance targets met.
+
+The wider modernization request remains subject to paired performance evidence,
+full tests and native/integration gates. A documented pattern or passing source
+check does not establish that every feature migrated or every budget passed.
+See [Performance](PERFORMANCE.md) and [Testing](TESTING.md).
+
+Publication and submission are not claimed. See [Release](RELEASE.md) for actual
+verification and [Changelog](../CHANGELOG.md) for the candidate notes.
+
+## 1.5.0 — previous release preparation
 
 - Docker-hosted APNs scheduling for Mac/iOS, with local notification fallback.
   See [Notifications](NOTIFICATIONS.md) for actual scope and verification.
@@ -33,7 +55,6 @@ See [release notes](releases/1.4.0.md) for user-facing changes and
 - Webhooks and remote Live Activity delivery.
 - Writing external Task titles or dates back to providers.
 - Local recurrence generation for external Tasks.
-- Toggl history import and propagation of later history edits/deletions.
 - Additional providers and connector management on Watch.
 - Any new pricing or optional paid services.
 

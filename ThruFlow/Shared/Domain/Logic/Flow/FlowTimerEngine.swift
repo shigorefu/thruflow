@@ -7,7 +7,7 @@
 import Foundation
 
 struct FlowTimerEngine {
-    static let minimumCreditableFocusDurationSeconds = 60
+    nonisolated static let minimumCreditableFocusDurationSeconds = 60
     static let seekStepSeconds = 5 * 60
     static let minimumRemainingTimerSeconds = 60
 

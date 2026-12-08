@@ -6,11 +6,8 @@
 
 import Foundation
 
-/// An immutable, render-scoped index for calendar task projections.
-///
-/// SwiftData remains the source of truth. The snapshot only prevents a single
-/// SwiftUI render from repeatedly scanning the complete `@Query` result for
-/// every visible day, week and month cell.
+/// A calendar index for one validated set of Tasks and one logical day.
+/// The workspace can reuse it across visits while the source and calendar match.
 @MainActor
 struct TaskCalendarSnapshot {
     let activeTodos: [Todo]
