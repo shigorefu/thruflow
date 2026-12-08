@@ -27,6 +27,10 @@ struct DayHistorySnapshot {
     }
 
     var areaSummaries: [DayHistoryAreaSummary] {
+        areaSummaries(taskSummaries: taskSummaries)
+    }
+
+    func areaSummaries(taskSummaries: [DayHistoryTaskSummary]) -> [DayHistoryAreaSummary] {
         let flowGroups = Dictionary(grouping: flows, by: \DayHistoryFlow.areaID)
         let todoGroups = Dictionary(grouping: relevantTodos) { todo in
             todo.area?.id

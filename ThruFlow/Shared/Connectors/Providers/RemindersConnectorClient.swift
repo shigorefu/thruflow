@@ -1,16 +1,17 @@
 #if os(macOS) || os(iOS)
 import EventKit
 import Foundation
+import os
 
 /// EventKit reads selected lists and applies explicit completion changes.
 @MainActor
 final class RemindersConnectorClient: ConnectorClient {
-    private let eventStore: EKEventStore
-    private let installationID: String
+    private var eventStore: EKEventStore?
+    private let worker: RemindersConnectorWorker
 
-    init(eventStore: EKEventStore = EKEventStore(), installationID: String? = nil) {
+    init(eventStore: EKEventStore? = nil, installationID: String? = nil) {
         self.eventStore = eventStore
-        self.installationID = installationID ?? Self.localInstallationID()
+        worker = RemindersConnectorWorker(installationID: installationID ?? Self.localInstallationID())
     }
 
     func requestAccess() async throws {
@@ -20,7 +21,9 @@ final class RemindersConnectorClient: ConnectorClient {
         case .notDetermined:
             let granted: Bool
             do {
-                granted = try await eventStore.requestFullAccessToReminders()
+                let permissionStore = eventStore ?? EKEventStore()
+                eventStore = permissionStore
+                granted = try await permissionStore.requestFullAccessToReminders()
             } catch {
                 throw ConnectorProviderError.accessDenied
             }
@@ -36,7 +39,49 @@ final class RemindersConnectorClient: ConnectorClient {
     }
 
     func sources() async throws -> [ConnectorSource] {
+        try await worker.sources()
+    }
+
+    func tasks(sourceIDs: Set<String>) async throws -> [ConnectorTask] {
+        try await worker.tasks(sourceIDs: sourceIDs)
+    }
+
+    func setCompletion(taskID: String, sourceIDs: Set<String>, change: ConnectorCompletionChange) async throws {
+        try await worker.setCompletion(taskID: taskID, sourceIDs: sourceIDs, change: change)
+    }
+
+    private static func localInstallationID() -> String {
+        let key = "connectors.reminders.installationID"
+        if let value = UserDefaults.standard.string(forKey: key), !value.isEmpty {
+            return value
+        }
+        let value = UUID().uuidString
+        UserDefaults.standard.set(value, forKey: key)
+        return value
+    }
+}
+
+/// EventKit objects remain within this serial queue, including asynchronous
+/// fetch results. Only provider values return to application/UI actors.
+private nonisolated struct RemindersConnectorWorker: Sendable {
+    private let queue = DispatchQueue(label: "com.shigorefu.thruflow.reminders", qos: .utility)
+    let installationID: String
+
+    func sources() async throws -> [ConnectorSource] {
+        try Task.checkCancellation()
+        let result: [ConnectorSource] = try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                do { continuation.resume(returning: try readSources()) }
+                catch { continuation.resume(throwing: error) }
+            }
+        }
+        try Task.checkCancellation()
+        return result
+    }
+
+    private func readSources() throws -> [ConnectorSource] {
         try checkAccess()
+        let eventStore = EKEventStore()
         return eventStore.calendars(for: .reminder).map { calendar in
             ConnectorSource(
                 id: calendar.calendarIdentifier,
@@ -46,8 +91,27 @@ final class RemindersConnectorClient: ConnectorClient {
     }
 
     func tasks(sourceIDs: Set<String>) async throws -> [ConnectorTask] {
+        try Task.checkCancellation()
+        let result: [ConnectorTask] = try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                do { try beginTaskFetch(sourceIDs: sourceIDs, continuation: continuation) }
+                catch { continuation.resume(throwing: error) }
+            }
+        }
+        try Task.checkCancellation()
+        return result
+    }
+
+    private func beginTaskFetch(
+        sourceIDs: Set<String>,
+        continuation: CheckedContinuation<[ConnectorTask], any Error>
+    ) throws {
         try checkAccess()
-        guard !sourceIDs.isEmpty else { return [] }
+        guard !sourceIDs.isEmpty else {
+            continuation.resume(returning: [])
+            return
+        }
+        let eventStore = EKEventStore()
         let calendars = eventStore.calendars(for: .reminder).filter {
             sourceIDs.contains($0.calendarIdentifier)
         }
@@ -55,17 +119,22 @@ final class RemindersConnectorClient: ConnectorClient {
             throw ConnectorProviderError.sourceUnavailable
         }
         let predicate = eventStore.predicateForReminders(in: calendars)
-        let reminders: [EKReminder] = try await withCheckedThrowingContinuation { continuation in
-            eventStore.fetchReminders(matching: predicate) { reminders in
-                guard let reminders else {
-                    continuation.resume(throwing: ConnectorProviderError.invalidResponse)
-                    return
+        eventStore.fetchReminders(matching: predicate) { reminders in
+            // EventKit does not specify the callback queue. Transfer ownership
+            // back to this operation's queue before reading any returned object.
+            queue.async(execute: DispatchWorkItem {
+                do {
+                    try checkAccess()
+                    guard let reminders else { throw ConnectorProviderError.invalidResponse }
+                    continuation.resume(returning: try mapTasks(reminders, eventStore: eventStore))
+                } catch {
+                    continuation.resume(throwing: error)
                 }
-                continuation.resume(returning: reminders)
-            }
+            })
         }
-        try Task.checkCancellation()
-        try checkAccess()
+    }
+
+    private func mapTasks(_ reminders: [EKReminder], eventStore: EKEventStore) throws -> [ConnectorTask] {
         var seen = Set<String>()
         return try reminders.map { reminder in
             let id = RemindersTaskIdentity.make(
@@ -106,7 +175,33 @@ final class RemindersConnectorClient: ConnectorClient {
     }
 
     func setCompletion(taskID: String, sourceIDs: Set<String>, change: ConnectorCompletionChange) async throws {
+        try Task.checkCancellation()
+        let cancellation = OSAllocatedUnfairLock(initialState: false)
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                queue.async {
+                    do {
+                        try applyCompletion(
+                            taskID: taskID, sourceIDs: sourceIDs, change: change,
+                            cancellation: cancellation
+                        )
+                        continuation.resume()
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                }
+            }
+        } onCancel: {
+            cancellation.withLock { $0 = true }
+        }
+    }
+
+    private func applyCompletion(
+        taskID: String, sourceIDs: Set<String>, change: ConnectorCompletionChange,
+        cancellation: OSAllocatedUnfairLock<Bool>
+    ) throws {
         try checkAccess()
+        let eventStore = EKEventStore()
         let matches: [EKReminder]
         if taskID.hasPrefix("external:") {
             matches = eventStore.calendarItems(withExternalIdentifier: String(taskID.dropFirst("external:".count)))
@@ -125,7 +220,7 @@ final class RemindersConnectorClient: ConnectorClient {
               reminder.calendar.allowsContentModifications else { throw ConnectorProviderError.sourceUnavailable }
         // Replaying a target state must not complete a second recurrence.
         guard reminder.isCompleted != change.isCompleted else { return }
-        try Task.checkCancellation()
+        guard !cancellation.withLock({ $0 }) else { throw CancellationError() }
         reminder.isCompleted = change.isCompleted
         reminder.completionDate = change.isCompleted ? change.createdAt : nil
         do { try eventStore.save(reminder, commit: true) }
@@ -141,15 +236,6 @@ final class RemindersConnectorClient: ConnectorClient {
         }
     }
 
-    private static func localInstallationID() -> String {
-        let key = "connectors.reminders.installationID"
-        if let value = UserDefaults.standard.string(forKey: key), !value.isEmpty {
-            return value
-        }
-        let value = UUID().uuidString
-        UserDefaults.standard.set(value, forKey: key)
-        return value
-    }
 }
 
 nonisolated enum RemindersTaskIdentity {

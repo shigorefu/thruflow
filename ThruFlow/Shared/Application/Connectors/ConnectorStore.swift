@@ -48,7 +48,6 @@ extension TodoistAuthorization: ConnectorAuthorizing {}
 
 @MainActor
 final class ConnectorStore: ObservableObject {
-    let toggl = TogglExportStore()
     @Published private(set) var connections: [ConnectorConnection] = []
     @Published private(set) var sources: [ConnectorProviderID: [ConnectorSource]] = [:]
     @Published private(set) var busyProvider: ConnectorProviderID?
@@ -59,9 +58,16 @@ final class ConnectorStore: ObservableObject {
     private let authorization: any ConnectorAuthorizing
     private let browser: any ConnectorWebAuthenticating
     private let clientFactory: ((ConnectorProviderID, String?) -> any ConnectorClient)?
-    private let disablesAutomaticSync: Bool
-    private var lastAutomaticSync: Date?
-    private var lastAutomaticOutbox: [UUID] = []
+    private var actionObserver: NSObjectProtocol?
+    private var pendingRequests: [SyncRequest] = []
+    private var syncWorker: Task<Void, Never>?
+    private var providerIdleWaiters: [CheckedContinuation<Void, Never>] = []
+
+    private struct SyncRequest {
+        let providers: Set<ConnectorProviderID>
+        let context: ModelContext
+        let completion: CheckedContinuation<Void, Never>?
+    }
     private static let settingsKey = "connectors.connections.v1"
 
     init(
@@ -81,7 +87,6 @@ final class ConnectorStore: ObservableObject {
         self.authorization = authorization ?? TodoistAuthorization()
         self.browser = browser ?? ConnectorWebAuthenticationFactory.make()
         self.clientFactory = clientFactory
-        self.disablesAutomaticSync = isolated
         if let data = self.defaults.data(forKey: Self.settingsKey) {
             do {
                 let decoded = try JSONDecoder().decode([ConnectorConnection].self, from: data)
@@ -108,7 +113,7 @@ final class ConnectorStore: ObservableObject {
 
     func authorizeTodoist() async {
         guard begin(.todoist) else { return }
-        defer { busyProvider = nil }
+        defer { finishProviderOperation() }
         do {
             let token = try await authorization.authorize(using: browser)
             try Task.checkCancellation()
@@ -119,7 +124,7 @@ final class ConnectorStore: ObservableObject {
 
     func loadSources(for provider: ConnectorProviderID) async {
         guard begin(provider) else { return }
-        defer { busyProvider = nil }
+        defer { finishProviderOperation() }
         do {
             let client = try await client(for: provider)
             let available = try await client.sources()
@@ -161,7 +166,6 @@ final class ConnectorStore: ObservableObject {
         guard enabled != connection.isEnabled else { return }
         connection.isPaused = !enabled
         try replace(connection)
-        lastAutomaticSync = nil
         errorMessage = nil
     }
 
@@ -174,8 +178,15 @@ final class ConnectorStore: ObservableObject {
     }
 
     func synchronize(provider: ConnectorProviderID, modelContext: ModelContext) async {
+        guard !Task.isCancelled else { return }
+        await withCheckedContinuation { completion in
+            enqueue(providers: [provider], modelContext: modelContext, completion: completion)
+        }
+    }
+
+    private func synchronizeNow(provider: ConnectorProviderID, modelContext: ModelContext) async {
         guard connection(for: provider)?.isEnabled != false, begin(provider) else { return }
-        defer { busyProvider = nil }
+        defer { finishProviderOperation() }
         do {
             guard var connection = connection(for: provider) else { throw ConnectorStoreError.missingConnection }
             guard !connection.selectedSourceIDs.isEmpty else { throw ConnectorStoreError.chooseSources }
@@ -186,12 +197,11 @@ final class ConnectorStore: ObservableObject {
             guard try await client.account().id == connection.account.id else {
                 throw ConnectorProviderError.invalidCredential
             }
-            let lookup = ModelContext(modelContext.container)
-            let linked = try lookup.fetch(FetchDescriptor<Todo>()).filter {
-                !$0.isDeleted && !$0.isArchived &&
-                    $0.externalTaskLink?.provider == provider &&
-                    $0.externalTaskLink?.accountID == connection.account.id &&
-                    $0.externalTaskLink?.supersededByTodoID == nil
+            try Task.checkCancellation()
+            let container = modelContext.container
+            let accountID = connection.account.id
+            let linked = try await ConnectorPersistenceActor.perform(modelContainer: container) { worker in
+                try await worker.linkedTasks(provider: provider, accountID: accountID)
             }
             try await sendPendingCompletions(
                 client: client, connection: connection, todos: linked,
@@ -200,7 +210,7 @@ final class ConnectorStore: ObservableObject {
             let refreshStartedAt = Date.now
             let activeTasks = try await client.tasks(sourceIDs: connection.selectedSourceIDs)
             let completedSince = connection.lastSyncedAt
-                ?? linked.compactMap { $0.externalTaskLink?.lastSyncedAt }.min()
+                ?? linked.map { $0.link.lastSyncedAt }.min()
             let completedTasks: [ConnectorTask]
             if let completedSince {
                 completedTasks = try await client.completedTasks(
@@ -212,21 +222,13 @@ final class ConnectorStore: ObservableObject {
             let tasks = activeTasks + completedTasks
             try Task.checkCancellation()
             guard !modelContext.hasChanges else { throw ConnectorStoreError.busy }
-            // Keep importer rollback isolated from an open Task/Flow editor.
-            let context = ModelContext(modelContext.container)
-            let areas = try context.fetch(FetchDescriptor<Area>())
-            var areasBySourceID: [String: Area] = [:]
-            for (sourceID, areaID) in sourceAreaIDs {
-                guard let area = areas.first(where: { $0.id == areaID && !$0.isArchived && $0.type != .habit }) else {
-                    throw ConnectorStoreError.missingArea
-                }
-                areasBySourceID[sourceID] = area
-            }
             let now = Date.now
-            let result = try ConnectorTaskImporter().importTasks(
-                tasks, provider: provider, accountID: connection.account.id,
-                areasBySourceID: areasBySourceID, modelContext: context, now: now
-            )
+            let preparation = try await ConnectorPersistenceActor.perform(modelContainer: container) { worker in
+                try await worker.prepareImport(tasks, provider: provider, accountID: accountID)
+            }
+            guard !modelContext.hasChanges else { throw ConnectorStoreError.busy }
+            let result = try applyPreparedImport(preparation, tasks: tasks, provider: provider,
+                accountID: accountID, sourceAreaIDs: sourceAreaIDs, container: container, now: now)
             connection.lastSyncedAt = refreshStartedAt
             connection.lastImportedCount = result.inserted
             try replace(connection)
@@ -234,66 +236,90 @@ final class ConnectorStore: ObservableObject {
         catch { present(error) }
     }
 
+    /// Registration does not read the database or schedule work. Only explicit
+    /// application commands publish this notification after successful commits.
+    func observeUserActions(modelContainer: ModelContainer) {
+        guard actionObserver == nil else { return }
+        actionObserver = NotificationCenter.default.addObserver(
+            forName: ConnectorUserActionCenter.notification, object: nil, queue: .main
+        ) { [weak self, weak modelContainer] notification in
+            MainActor.assumeIsolated {
+                guard let self, let modelContainer,
+                      let request = notification.object as? ConnectorUserActionCenter.Request,
+                      request.modelContainer === modelContainer else { return }
+                switch request.action {
+                case .taskCompletion:
+                    self.requestConfiguredSync(modelContext: modelContainer.mainContext)
+                }
+            }
+        }
+    }
+
+    func requestConfiguredSync(modelContext: ModelContext) {
+        let providers = Set(connections.filter {
+            $0.isEnabled && !$0.resolvedSourceAreaIDs.isEmpty
+        }.map(\.provider))
+        guard !providers.isEmpty else { return }
+        enqueue(providers: providers, modelContext: modelContext)
+    }
+
     func synchronizeConfigured(modelContext: ModelContext) async {
-        await ConnectorKeychainInteraction.$allowed.withValue(false) {
-            await synchronizeConfiguredWithoutInteraction(modelContext: modelContext)
+        let providers = Set(connections.filter {
+            $0.isEnabled && !$0.resolvedSourceAreaIDs.isEmpty
+        }.map(\.provider))
+        guard !providers.isEmpty else { return }
+        await withCheckedContinuation { completion in
+            enqueue(providers: providers, modelContext: modelContext, completion: completion)
         }
     }
 
-    private func synchronizeConfiguredWithoutInteraction(modelContext: ModelContext) async {
-        guard !disablesAutomaticSync, busyProvider == nil, !modelContext.hasChanges else { return }
-        let readContext = ModelContext(modelContext.container)
-        let outbox = (try? readContext.fetch(FetchDescriptor<Todo>()))?.filter {
-            !$0.isDeleted && !$0.isArchived && $0.measurement == .checkbox
-        }.flatMap { $0.externalTaskLink?.completionChanges ?? [] }
-            .map(\.id).sorted { $0.uuidString < $1.uuidString } ?? []
-        guard outbox != lastAutomaticOutbox ||
-                (lastAutomaticSync.map({ Date.now.timeIntervalSince($0) >= 60 }) ?? true) else { return }
-        lastAutomaticSync = .now
-        lastAutomaticOutbox = outbox
-        let configured = connections.filter { $0.isEnabled && !$0.resolvedSourceAreaIDs.isEmpty }
-        // Foreground refresh keeps failures on the connection screen rather than interrupting Flow.
-        var firstError: String?
-        for connection in configured {
-            guard !Task.isCancelled else { break }
-            await synchronize(provider: connection.provider, modelContext: modelContext)
-            if firstError == nil { firstError = errorMessage }
-        }
-        if let firstError { errorMessage = firstError }
+    /// Await already requested actions without starting a probe or retry.
+    func waitForUserRequests() async {
+        while let worker = syncWorker { await worker.value }
     }
 
-    /// Scene-scoped polling drains newly saved checkbox changes promptly and
-    /// stops on background/cancellation. Read-only refresh remains throttled.
-    func runForegroundSync(modelContext: ModelContext) async {
-        guard !disablesAutomaticSync else { return }
-        while !Task.isCancelled {
-            await synchronizeConfigured(modelContext: modelContext)
-            await toggl.automaticSync(modelContext: modelContext)
-            do { try await Task.sleep(for: .seconds(5)) }
-            catch { return }
+    private func enqueue(providers: Set<ConnectorProviderID>, modelContext: ModelContext,
+                         completion: CheckedContinuation<Void, Never>? = nil) {
+        pendingRequests.append(SyncRequest(providers: providers, context: modelContext, completion: completion))
+        guard syncWorker == nil else { return }
+        syncWorker = Task { [weak self] in
+            await self?.drainUserRequests()
+        }
+    }
+
+    private func drainUserRequests() async {
+        defer { syncWorker = nil }
+        while let first = pendingRequests.first {
+            let batch = pendingRequests.filter { $0.context.container === first.context.container }
+            pendingRequests.removeAll { $0.context.container === first.context.container }
+            let providers = batch.reduce(into: Set<ConnectorProviderID>()) { $0.formUnion($1.providers) }
+            await ConnectorKeychainInteraction.$allowed.withValue(false) {
+                for provider in providers.sorted(by: { $0.rawValue < $1.rawValue }) {
+                    while busyProvider != nil {
+                        await withCheckedContinuation { providerIdleWaiters.append($0) }
+                    }
+                    await synchronizeNow(provider: provider, modelContext: first.context)
+                }
+            }
+            batch.forEach { $0.completion?.resume() }
         }
     }
 
     private func sendPendingCompletions(
         client: any ConnectorClient, connection: ConnectorConnection,
-        todos: [Todo], modelContext: ModelContext
+        todos: [ConnectorLinkedTask], modelContext: ModelContext
     ) async throws {
-        for todo in todos where todo.measurement == .checkbox {
-            guard let link = todo.externalTaskLink,
-                  connection.selectedSourceIDs.contains(link.sourceID) else { continue }
+        let container = modelContext.container
+        for todo in todos where todo.isCheckbox {
+            let link = todo.link
+            guard connection.selectedSourceIDs.contains(link.sourceID) else { continue }
             for change in link.completionChanges ?? [] {
                 try Task.checkCancellation()
                 guard !modelContext.hasChanges else { throw ConnectorStoreError.busy }
-                let pendingContext = ModelContext(modelContext.container)
-                let pendingID = todo.id
-                let pendingDescriptor = FetchDescriptor<Todo>(predicate: #Predicate { $0.id == pendingID })
-                guard let pending = try pendingContext.fetch(pendingDescriptor).first,
-                      !pending.isDeleted, !pending.isArchived, pending.measurement == .checkbox,
-                      let pendingLink = pending.externalTaskLink,
-                      pendingLink.identity == link.identity,
-                      pendingLink.supersededByTodoID == nil,
-                      pendingLink.completionChanges?.contains(where: { $0.id == change.id }) == true,
-                      pendingLink.acknowledgedCompletionIDs?.contains(change.id) != true else { continue }
+                let eligible = try await ConnectorPersistenceActor.perform(modelContainer: container) { worker in
+                    try await worker.hasPendingCompletion(todoID: todo.id, identity: link.identity, changeID: change.id)
+                }
+                guard eligible else { continue }
                 if connection.provider == .todoist,
                    try credentials.read(for: .todoist)?.completionWriteAccess != true {
                     throw TodoistAuthorizationError.reconnect
@@ -303,28 +329,61 @@ final class ConnectorStore: ObservableObject {
                 )
                 try Task.checkCancellation()
                 guard !modelContext.hasChanges else { throw ConnectorStoreError.busy }
-                // Re-read after await: a user may have queued a newer toggle.
-                let acknowledgement = ModelContext(modelContext.container)
-                let id = todo.id
-                let descriptor = FetchDescriptor<Todo>(predicate: #Predicate { $0.id == id })
-                guard let current = try acknowledgement.fetch(descriptor).first,
-                      var currentLink = current.externalTaskLink,
-                      currentLink.identity == link.identity else { continue }
-                currentLink.completionChanges = (currentLink.completionChanges ?? []).filter { $0.id != change.id }
-                var acknowledged = currentLink.acknowledgedCompletionIDs ?? []
-                if !acknowledged.contains(change.id) { acknowledged.append(change.id) }
-                currentLink.acknowledgedCompletionIDs = acknowledged
-                currentLink.remoteCompletion = change.isCompleted
-                current.externalTaskLinkRawValue = try currentLink.encoded()
-                current.updatedAt = .now
-                try acknowledgement.save()
+                // Re-read after the network await, preserving newer local commands.
+                try acknowledgeCompletion(todoID: todo.id, identity: link.identity,
+                    change: change, container: container, now: .now)
             }
         }
     }
 
+    /// The final reread/merge/save is synchronous on MainActor so local checkbox
+    /// commits cannot interleave with removal of an acknowledged UUID.
+    private func acknowledgeCompletion(todoID: UUID, identity: ExternalTaskLink.Identity,
+                                       change: ConnectorCompletionChange, container: ModelContainer, now: Date) throws {
+        let context = ModelContext(container)
+        guard let todo = try context.fetch(FetchDescriptor<Todo>(predicate: #Predicate { $0.id == todoID })).first,
+              var link = todo.externalTaskLink, link.identity == identity else { return }
+        link.completionChanges = (link.completionChanges ?? []).filter { $0.id != change.id }
+        var acknowledged = link.acknowledgedCompletionIDs ?? []
+        if !acknowledged.contains(change.id) { acknowledged.append(change.id) }
+        link.acknowledgedCompletionIDs = acknowledged
+        link.remoteCompletion = change.isCompleted
+        todo.externalTaskLinkRawValue = try link.encoded()
+        todo.updatedAt = now
+        try context.save()
+    }
+
+    /// Background preparation performs the full metadata scan. Final application
+    /// rereads only relevant identities, merging current local queues atomically.
+    private func applyPreparedImport(_ preparation: ConnectorImportPreparation,
+                                     tasks: [ConnectorTask], provider: ConnectorProviderID,
+                                     accountID: String, sourceAreaIDs: [String: UUID],
+                                     container: ModelContainer, now: Date) throws -> ConnectorImportResult {
+        let context = ModelContext(container)
+        let ids = preparation.existingTodoIDs
+        let todos = ids.isEmpty ? [] : try context.fetch(FetchDescriptor<Todo>(predicate: #Predicate { ids.contains($0.id) }))
+        let areaIDs = Array(Set(sourceAreaIDs.values))
+        let areas = try context.fetch(FetchDescriptor<Area>(predicate: #Predicate { areaIDs.contains($0.id) }))
+        var destinations: [String: Area] = [:]
+        for (sourceID, areaID) in sourceAreaIDs {
+            guard let area = areas.first(where: { $0.id == areaID && !$0.isArchived && $0.type != .habit }) else {
+                throw ConnectorStoreError.missingArea
+            }
+            destinations[sourceID] = area
+        }
+        // A local Task may have been inserted while preparation was in flight.
+        var first = FetchDescriptor<Todo>(sortBy: [SortDescriptor(\Todo.sortIndex)])
+        first.fetchLimit = 1
+        let insertionIndex = min(preparation.insertionSortIndex,
+            (try context.fetch(first).first?.sortIndex ?? 0) - 1)
+        return try ConnectorTaskImporter().importTasks(tasks, provider: provider, accountID: accountID,
+            areasBySourceID: destinations, modelContext: context, now: now,
+            existingTodos: todos, insertionSortIndex: insertionIndex)
+    }
+
     private func connect(provider: ConnectorProviderID, newCredentials: ConnectorCredentials?) async {
         guard begin(provider) else { return }
-        defer { busyProvider = nil }
+        defer { finishProviderOperation() }
         do { try await finishConnection(provider: provider, newCredentials: newCredentials) }
         catch is CancellationError { }
         catch { present(error) }
@@ -370,8 +429,14 @@ final class ConnectorStore: ObservableObject {
         switch provider {
         case .reminders: return RemindersConnectorClient()
         case .todoist: return TodoistConnectorClient(accessToken: accessToken ?? "")
-        case .toggl: throw ConnectorStoreError.configuration // Time export uses TogglExportStore.
         }
+    }
+
+    private func finishProviderOperation() {
+        busyProvider = nil
+        let waiters = providerIdleWaiters
+        providerIdleWaiters.removeAll()
+        waiters.forEach { $0.resume() }
     }
 
     private func begin(_ provider: ConnectorProviderID) -> Bool {

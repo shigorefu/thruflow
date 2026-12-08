@@ -41,6 +41,9 @@ struct HistoryRecordTargetPicker: View {
     let habitOptions: [HistoryHabitOption]
     let areas: [Area]
     let selectedTarget: HistoryRecordTarget?
+    let showsDismissButton: Bool
+    let noTaskTarget: HistoryRecordTarget?
+    let onCreateTask: (() -> Void)?
     let onSelect: (HistoryRecordTarget) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -52,6 +55,9 @@ struct HistoryRecordTargetPicker: View {
         habitOptions: [HistoryHabitOption],
         areas: [Area],
         selectedTarget: HistoryRecordTarget?,
+        showsDismissButton: Bool = true,
+        noTaskTarget: HistoryRecordTarget? = nil,
+        onCreateTask: (() -> Void)? = nil,
         onSelect: @escaping (HistoryRecordTarget) -> Void
     ) {
         self.context = context
@@ -59,6 +65,9 @@ struct HistoryRecordTargetPicker: View {
         self.habitOptions = habitOptions
         self.areas = areas
         self.selectedTarget = selectedTarget
+        self.showsDismissButton = showsDismissButton
+        self.noTaskTarget = noTaskTarget
+        self.onCreateTask = onCreateTask
         self.onSelect = onSelect
 
         let initialTab: HistoryRecordPickerTab
@@ -66,7 +75,7 @@ struct HistoryRecordTargetPicker: View {
         case .habit:
             initialTab = .habits
         case .area:
-            initialTab = .areas
+            initialTab = selectedTarget == noTaskTarget ? .tasks : .areas
         case .todo, .newTask, nil:
             initialTab = context == .area ? .areas : .tasks
         }
@@ -81,13 +90,27 @@ struct HistoryRecordTargetPicker: View {
 
                 Spacer()
 
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark")
+                if showsDismissButton {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+            }
+
+            if let noTaskTarget {
+                targetRow(
+                    emoji: DefaultAreas.taskInboxSymbol,
+                    title: String(localized: "タスクなし"),
+                    subtitle: "",
+                    tint: .accentColor,
+                    isSelected: selectedTarget == noTaskTarget
+                ) {
+                    onSelect(noTaskTarget)
+                }
             }
 
             if availableTabs.count > 1 {
@@ -129,6 +152,19 @@ struct HistoryRecordTargetPicker: View {
 
     private var taskTab: some View {
         VStack(spacing: 8) {
+            if let onCreateTask {
+                Button(action: onCreateTask) {
+                    Label(String(localized: "タスクを追加"), systemImage: "plus.circle.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Color.accentColor)
+                        .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .background(Color.accentColor.opacity(0.08))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+            }
+
             if context == .task {
                 targetRow(
                     emoji: "＋",

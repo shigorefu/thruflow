@@ -6,35 +6,61 @@ extension EnvironmentValues {
 }
 
 struct StatisticsCardPresentationID: Equatable {
-    let filter: StatisticsPeriodFilter
-    let calendar: Calendar
-    let dayBoundary: AppDayBoundary
+    struct Report: Equatable {
+        let filter: StatisticsPeriodFilter
+        let calendar: Calendar
+        let dayBoundary: AppDayBoundary
+    }
+
+    let report: Report
     let isVisible: Bool
 }
 
 struct StatisticsCardSlot<Value, Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var revealedID: StatisticsCardPresentationID?
+    @State private var revealedReport: StatisticsCardPresentationID.Report?
 
     let value: Value?
     let id: StatisticsCardPresentationID
     let placeholderHeight: CGFloat
     var showsLoading = true
     var fillsRow = false
+    var animatesReveal = true
     @ViewBuilder let content: (Value) -> Content
 
     private struct RevealRequest: Equatable {
         let id: StatisticsCardPresentationID
         let isReady: Bool
+        let skipsAnimation: Bool
     }
 
     var body: some View {
-        let request = RevealRequest(id: id, isReady: value != nil)
-        let skipsAnimation = reduceMotion || Self.usesScreenshotAnchor
-        let isRevealed = value != nil && (skipsAnimation || revealedID == id)
+        let request = RevealRequest(
+            id: id,
+            isReady: value != nil,
+            skipsAnimation: !animatesReveal || reduceMotion || Self.usesScreenshotAnchor
+        )
+        let isRevealed = request.isReady && (request.skipsAnimation || revealedReport == id.report)
 
         Group {
             if request.isReady || showsLoading {
+                Group {
+                #if os(iOS)
+                // Keep Charts at their natural height instead of remeasuring them
+                // on every frame of the Mac height-reveal animation.
+                Group {
+                    if let value {
+                        content(value)
+                            .environment(\.statisticsFillsRow, fillsRow)
+                            .opacity(isRevealed ? 1 : 0)
+                            .allowsHitTesting(isRevealed)
+                            .accessibilityHidden(!isRevealed)
+                    } else {
+                        Color.clear
+                            .frame(maxWidth: .infinity, minHeight: placeholderHeight)
+                    }
+                }
+                #else
                 StatisticsCardRevealLayout(
                     placeholderHeight: placeholderHeight,
                     progress: isRevealed ? 1 : 0,
@@ -52,9 +78,11 @@ struct StatisticsCardSlot<Value, Content: View>: View {
                     .allowsHitTesting(isRevealed)
                     .accessibilityHidden(!isRevealed)
                 }
+                #endif
+                }
                 .clipped()
                 .overlay {
-                    if !isRevealed {
+                    if id.isVisible && !isRevealed {
                         FeatureLoadingIndicator()
                             .background(Color.secondary.opacity(0.055), in: RoundedRectangle(cornerRadius: 16))
                             .allowsHitTesting(false)
@@ -64,15 +92,24 @@ struct StatisticsCardSlot<Value, Content: View>: View {
             }
         }
         .task(id: request) {
-            guard id.isVisible, request.isReady else {
-                revealedID = nil
+            guard request.isReady else {
+                revealedReport = nil
                 return
             }
-            guard !skipsAnimation, revealedID != id else { return }
+            guard id.isVisible, revealedReport != id.report else { return }
+            if request.skipsAnimation {
+                revealedReport = id.report
+                return
+            }
             await Task.yield()
             guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut(duration: 0.45)) {
-                revealedID = id
+            #if os(iOS)
+            let duration = 0.2
+            #else
+            let duration = 0.45
+            #endif
+            withAnimation(.easeInOut(duration: duration)) {
+                revealedReport = id.report
             }
         }
     }

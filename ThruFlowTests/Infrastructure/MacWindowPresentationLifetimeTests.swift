@@ -5,6 +5,23 @@ import Testing
 
 @Suite(.serialized) @MainActor
 struct MacWindowPresentationLifetimeTests {
+    @Test func presentationEligibilityRequiresExposedUnminimizedWindow() {
+        func eligible(visible: Bool = true, minimized: Bool = false,
+                      occluded: Bool = false, appHidden: Bool = false) -> Bool {
+            MacWindowVisibilityAnchorView.isRenderingEligible(
+                isVisible: visible, isMiniaturized: minimized,
+                isOccluded: occluded, isApplicationHidden: appHidden
+            )
+        }
+        #expect(eligible())
+        #expect(!eligible(visible: false))
+        #expect(!eligible(minimized: true))
+        #expect(!eligible(occluded: true))
+        #expect(!eligible(appHidden: true))
+        // Key focus deliberately is not an input: a visible secondary window
+        // still renders while a different window owns the keyboard.
+    }
+
     @Test func orderingOutRetainedHostDismissesOwnedPresentation() {
         let window = makeWindow()
         var isPresented = true

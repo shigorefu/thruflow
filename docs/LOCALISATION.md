@@ -124,3 +124,8 @@ All catalog writes have a single assigned owner. Preserve source keys,
 format arguments, plural forms and product terminology; check short labels and
 accessibility text as well as explanations. Report actual language coverage and
 separate linguistic source review from visual checks on each device.
+
+The 1.5.1 connector screen uses the import-only Japanese source key
+`タスクを取り込むサービスを選べます。` in all five locales. Removing the retired
+Toggl provider also removed its setup, export, retry and error strings.
+Shared importer, project, busy and disconnect labels remain in use.

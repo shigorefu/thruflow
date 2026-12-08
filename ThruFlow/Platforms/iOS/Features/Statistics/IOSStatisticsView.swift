@@ -7,10 +7,11 @@ struct IOSStatisticsView: View {
     @Environment(\.appDayBoundary) private var dayBoundary
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    @Binding private var cache: StatisticsPresentationCache
+    private let cache: StatisticsPresentationCache
     @Binding private var filter: StatisticsPeriodFilter
     let isVisible: Bool
     let onOpenHistoryDate: (Date) -> Void
@@ -22,12 +23,14 @@ struct IOSStatisticsView: View {
     @State private var customEndDraft = Date.now
     @State private var searchText: String
     @State private var searchDebounceDeadline: ContinuousClock.Instant?
-    @State private var trendMode: StatisticsMode = .flow
+    @State private var trendMode: StatisticsQualityMode = .flow
     @State private var dotsMode: StatisticsMode = .flow
     @State private var distributionDimension: StatisticsDistributionDimension = .task
-    @State private var persistenceRevision = 0
+    @State private var wallClockRevision = Date.now
+    @State private var requestedCards: Set<StatisticsCardKind> = []
+    @State private var cardRequest: StatisticsCardRequest?
+    @State private var cardRequestID: StatisticsReportKey?
     @State private var failedRequest: IOSStatisticsPeriodRefreshID?
-    @State private var partialCards: IOSStatisticsPartialCards?
     @State private var loadsAreas = false
     @State private var areas: [Area] = []
     @State private var selectedContributionDay: IOSStatisticsContributionDay?
@@ -45,15 +48,26 @@ struct IOSStatisticsView: View {
 
     init(
         isVisible: Bool = true,
-        cache: Binding<StatisticsPresentationCache>,
+        cache: StatisticsPresentationCache,
         selection: Binding<StatisticsPeriodFilter>,
         onOpenHistoryDate: @escaping (Date) -> Void = { _ in }
     ) {
         self.isVisible = isVisible
-        _cache = cache
+        self.cache = cache
         _filter = selection
         _searchText = State(initialValue: selection.wrappedValue.query)
         self.onOpenHistoryDate = onOpenHistoryDate
+    }
+
+    private var presentationActive: Bool { isVisible && scenePhase == .active }
+
+    private var demandedCards: Set<StatisticsCardKind> {
+        switch ScreenshotMode.initialScreen() {
+        case .statisticsTrend, .statisticsBreakdown, .statisticsDots:
+            Set(StatisticsCardKind.allCases)
+        default:
+            requestedCards
+        }
     }
 
     private var activeAreas: [Area] {
@@ -72,8 +86,12 @@ struct IOSStatisticsView: View {
     private var customStartDate: Date? { filter.customStartDate }
     private var customEndDate: Date? { filter.customEndDate }
 
+    private var retainedCards: StatisticsPresentationCards? {
+        cache.cards(for: reportKey)
+    }
+
     private var currentSnapshot: StatisticsPeriodSnapshot? {
-        cache.snapshot(for: filter, calendar: calendar, dayBoundary: dayBoundary)
+        cache.snapshot(for: reportKey)
     }
 
     private var periodBounds: StatisticsPeriodBounds {
@@ -125,17 +143,9 @@ struct IOSStatisticsView: View {
     }
 
     var body: some View {
-        if #available(iOS 26.0, *) {
-            statisticsScreen.searchToolbarBehavior(.minimize)
-        } else {
-            statisticsScreen
-        }
-    }
-
-    private var statisticsScreen: some View {
         let request = refreshID
-        let cards = currentSnapshot.map { StatisticsPresentationCards(snapshot: $0) }
-            ?? (partialCards?.request == request ? partialCards?.value : nil)
+        let cards = retainedCards
+            ?? currentSnapshot.map { StatisticsPresentationCards(snapshot: $0) }
             ?? StatisticsPresentationCards()
         let screenshotAnchor: String? = switch ScreenshotMode.initialScreen() {
         case .statisticsTrend: "screenshot-statistics-trend"
@@ -158,13 +168,12 @@ struct IOSStatisticsView: View {
                 }
         }
         .background {
-            if isVisible, loadsAreas {
+            if presentationActive, loadsAreas {
                 IOSStatisticsAreaQuery { areas = $0 }
             }
         }
         .background(Color.primary.opacity(0.025).ignoresSafeArea())
-        .iosCenteredNavigationTitle(String(localized: "統計"))
-        .searchable(text: $searchText, placement: .toolbar, prompt: Text(String(localized: "検索")))
+        .iosSearchNavigationTitle(String(localized: "統計"), text: $searchText)
         .onChange(of: searchText) { _, query in
             guard query != filter.query else { return }
             searchDebounceDeadline = ContinuousClock().now + .milliseconds(250)
@@ -214,27 +223,39 @@ struct IOSStatisticsView: View {
             }
             .presentationDetents([.height(260)])
         }
-        .task(id: request) {
-            await refreshStatisticsWhileVisible()
+        .task(id: IOSStatisticsCardLoadID(request: request, cards: demandedCards)) {
+            await refreshStatisticsCache()
         }
-        .task(id: isVisible) {
-            guard isVisible else { return }
+        .task(id: logicalDayRequest) {
+            guard presentationActive else { return }
+            while !Task.isCancelled {
+                let deadline = AppRefreshSchedule.nextLogicalDay(after: .now, calendar: calendar, dayBoundary: dayBoundary)
+                do { try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow))) }
+                catch { return }
+                guard presentationActive, !Task.isCancelled else { return }
+                wallClockRevision = .now
+            }
+        }
+        .task(id: presentationActive) {
+            guard presentationActive else { return }
             await Task.yield()
             guard !Task.isCancelled else { return }
             loadsAreas = true
         }
-        .onChange(of: isVisible) { _, visible in
-            if !visible {
+        .onChange(of: presentationActive) { _, visible in
+            if visible {
+                wallClockRevision = .now
+            } else {
                 searchDebounceDeadline = nil
                 failedRequest = nil
-                partialCards = nil
+                cancelCardRequest()
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).receive(on: RunLoop.main)) { _ in
-            if isVisible { persistenceRevision &+= 1 }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .NSPersistentStoreRemoteChange).receive(on: RunLoop.main)) { _ in
-            if isVisible { persistenceRevision &+= 1 }
+        .onDisappear { cancelCardRequest() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)
+            .merge(with: NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange))) { _ in
+            guard presentationActive else { return }
+            wallClockRevision = .now
         }
     }
 
@@ -243,62 +264,51 @@ struct IOSStatisticsView: View {
         request: IOSStatisticsPeriodRefreshID
     ) -> some View {
         let cardID = StatisticsCardPresentationID(
-            filter: filter,
-            calendar: calendar,
-            dayBoundary: dayBoundary,
-            isVisible: isVisible
+            report: .init(filter: filter, calendar: calendar, dayBoundary: dayBoundary),
+            isVisible: presentationActive
         )
         let failed = failedRequest == request
         let compact = reportWidth >= 650 && dynamicTypeSize <= .large
-        return ScrollView {
-            LazyVStack(alignment: .leading, spacing: compact ? 6 : 16) {
-                IOSStatisticsPeriodNavigationCard(
-                    selection: selectedPeriodBinding,
-                    usesCustomRange: usesCustomRange,
-                    periodTitle: periodTitle,
-                    canMoveToNextPeriod: canMoveToNextPeriod,
-                    compact: compact,
-                    onCustomRange: {
-                        prepareCustomRangeDraft()
-                        isCustomRangePresented = true
-                    },
-                    onAnchorPicker: {
-                        anchorDateDraft = anchorDate
-                        isAnchorPickerPresented = true
-                    },
-                    onToday: moveToToday,
-                    onMovePeriod: movePeriod
-                )
-
-                IOSStatisticsAnalysisCards(
-                    cards: cards,
-                    id: cardID,
-                    showsLoading: !failed,
-                    periodTitle: periodTitle,
-                    today: today,
-                    presentationPeriod: presentationPeriod,
-                    marksOutsideMonth: selectedPeriod == .month && !usesCustomRange,
-                    usesCustomRange: usesCustomRange,
-                    compact: compact,
-                    trendMode: $trendMode,
-                    distributionDimension: $distributionDimension,
-                    dotsMode: $dotsMode,
-                    onSelectDay: { selectedContributionDay = $0 }
-                )
-
-                if failed && currentSnapshot == nil {
-                    ContentUnavailableView(
-                        String(localized: "データを読み込めませんでした。"),
-                        systemImage: "exclamationmark.triangle"
-                    )
-                    .frame(maxWidth: .infinity)
-                }
-            }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { reportWidth = $0 }
-            .padding(.horizontal, 16)
-            .padding(.vertical, compact ? 4 : 12)
-            .frame(maxWidth: 1_000)
-            .frame(maxWidth: .infinity)
+        let analysis = IOSStatisticsAnalysisCards(
+            cards: cards,
+            id: cardID,
+            showsLoading: !failed,
+            periodTitle: periodTitle,
+            today: today,
+            presentationPeriod: presentationPeriod,
+            marksOutsideMonth: selectedPeriod == .month && !usesCustomRange,
+            usesCustomRange: usesCustomRange,
+            compact: compact,
+            availableWidth: reportWidth,
+            trendMode: $trendMode,
+            distributionDimension: $distributionDimension,
+            dotsMode: $dotsMode,
+            onSelectDay: { selectedContributionDay = $0 }
+        )
+        return IOSStatisticsReportLayout(
+            analysis: analysis,
+            compact: compact,
+            showsFailure: failed && currentSnapshot == nil,
+            requestedCards: $requestedCards,
+            reportWidth: $reportWidth
+        ) {
+            IOSStatisticsPeriodNavigationCard(
+                selection: selectedPeriodBinding,
+                usesCustomRange: usesCustomRange,
+                periodTitle: periodTitle,
+                canMoveToNextPeriod: canMoveToNextPeriod,
+                compact: compact,
+                onCustomRange: {
+                    prepareCustomRangeDraft()
+                    isCustomRangePresented = true
+                },
+                onAnchorPicker: {
+                    anchorDateDraft = anchorDate
+                    isAnchorPickerPresented = true
+                },
+                onToday: moveToToday,
+                onMovePeriod: movePeriod
+            )
         }
     }
 
@@ -375,30 +385,36 @@ struct IOSStatisticsView: View {
 
     private var refreshID: IOSStatisticsPeriodRefreshID {
         IOSStatisticsPeriodRefreshID(
-            isVisible: isVisible,
-            filter: filter,
-            persistenceRevision: persistenceRevision,
-            calendar: calendar,
-            dayBoundaryHour: dayBoundary.hour
+            isVisible: presentationActive,
+            key: reportKey
         )
     }
 
-    @MainActor
-    private func refreshStatisticsWhileVisible() async {
-        while isVisible, !Task.isCancelled {
-            await refreshStatisticsCache()
-            do {
-                try await Task.sleep(for: .seconds(30))
-            } catch {
-                return
-            }
-        }
+    private var reportKey: StatisticsReportKey {
+        StatisticsReportKey(filter: filter, calendar: calendar, dayBoundary: dayBoundary,
+                            logicalDay: dayBoundary.day(containing: wallClockRevision, calendar: calendar),
+                            persistenceRevision: cache.persistenceRevision)
+    }
+
+    private func cancelCardRequest() {
+        let obsolete = cardRequest
+        cardRequest = nil
+        cardRequestID = nil
+        Task { await obsolete?.cancel() }
+    }
+
+    private var logicalDayRequest: IOSStatisticsLogicalDayRequest {
+        IOSStatisticsLogicalDayRequest(isVisible: presentationActive, calendar: calendar,
+                                      dayBoundaryHour: dayBoundary.hour, wallClockRevision: wallClockRevision)
     }
 
     @MainActor
     private func refreshStatisticsCache() async {
-        guard isVisible, !Task.isCancelled else { return }
+        guard presentationActive, !Task.isCancelled, !demandedCards.isEmpty else { return }
         let request = refreshID
+        let key = request.key
+        let missingCards = cache.missing(demandedCards, for: key)
+        guard !missingCards.isEmpty else { return }
         let requestedFilter = filter
         let requestedCalendar = calendar
         let requestedBoundary = dayBoundary
@@ -413,29 +429,22 @@ struct IOSStatisticsView: View {
             }
             guard !Task.isCancelled, request == refreshID else { return }
 
-            let updates = StatisticsProjectionActor.presentationUpdates(
-                modelContainer: modelContext.container,
-                filter: requestedFilter,
-                calendar: requestedCalendar,
-                dayBoundary: requestedBoundary
-            )
+            if cardRequestID != key || cardRequest == nil {
+                await cardRequest?.cancel()
+                guard !Task.isCancelled, request == refreshID else { return }
+                cardRequest = StatisticsCardRequest(
+                    modelContainer: modelContext.container, filter: requestedFilter,
+                    calendar: requestedCalendar, dayBoundary: requestedBoundary,
+                    preparedCards: cache.cards(for: key) ?? StatisticsPresentationCards()
+                )
+                cardRequestID = key
+            }
+            guard let cardRequest else { return }
+            let updates = cardRequest.updates(requestedCards: missingCards)
             for try await update in updates {
                 guard !Task.isCancelled, request == refreshID else { return }
-                switch update {
-                case .report(let projection):
-                    cache.store(projection, calendar: requestedCalendar, dayBoundary: requestedBoundary)
-                    partialCards = nil
-                    failedRequest = nil
-                default:
-                    if currentSnapshot == nil {
-                        var cards = partialCards?.request == request
-                            ? partialCards?.value ?? StatisticsPresentationCards()
-                            : StatisticsPresentationCards()
-                        cards.apply(update)
-                        partialCards = IOSStatisticsPartialCards(request: request, value: cards)
-                        failedRequest = nil
-                    }
-                }
+                cache.apply(update, for: key)
+                failedRequest = nil
             }
         } catch is CancellationError {
             return
@@ -578,22 +587,16 @@ struct IOSStatisticsView: View {
         preparedExportConfiguration = nil
 
         let projection: StatisticsPeriodSnapshot
-        if configuration.filter == filter, let currentSnapshot {
-            projection = currentSnapshot
-        } else {
-            let loader = StatisticsProjectionActor(modelContainer: modelContext.container)
-            do {
-                projection = try await loader.load(
-                    filter: configuration.filter,
-                    calendar: calendar,
-                    dayBoundary: dayBoundary
-                )
-            } catch {
-                guard !Task.isCancelled, configuration == exportConfiguration else { return }
-                PersistenceIssueCenter.shared.report(error, operation: .export)
-                isPreparingExport = false
-                return
-            }
+        let loader = StatisticsProjectionActor(modelContainer: modelContext.container)
+        do {
+            projection = try await loader.load(
+                filter: configuration.filter, calendar: calendar, dayBoundary: dayBoundary
+            )
+        } catch {
+            guard !Task.isCancelled, configuration == exportConfiguration else { return }
+            PersistenceIssueCenter.shared.report(error, operation: .export)
+            isPreparingExport = false
+            return
         }
 
         guard !Task.isCancelled, configuration == exportConfiguration else { return }
@@ -646,15 +649,19 @@ struct IOSStatisticsView: View {
     }
 }
 
-private struct IOSStatisticsPartialCards {
-    let request: IOSStatisticsPeriodRefreshID
-    let value: StatisticsPresentationCards
-}
-
 private struct IOSStatisticsPeriodRefreshID: Hashable {
     let isVisible: Bool
-    let filter: StatisticsPeriodFilter
-    let persistenceRevision: Int
+    let key: StatisticsReportKey
+}
+
+private struct IOSStatisticsCardLoadID: Equatable {
+    let request: IOSStatisticsPeriodRefreshID
+    let cards: Set<StatisticsCardKind>
+}
+
+private struct IOSStatisticsLogicalDayRequest: Hashable {
+    let isVisible: Bool
     let calendar: Calendar
     let dayBoundaryHour: Int
+    let wallClockRevision: Date
 }

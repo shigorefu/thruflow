@@ -1,16 +1,22 @@
 #if os(iOS)
+import SwiftData
 import SwiftUI
 
 struct IOSAppDataSettingsSection: View {
-    let isResetting: Bool
-    let hasActiveFlow: Bool
-    let resetStatus: IOSAppResetStatus?
-    let onResetRequested: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+    @EnvironmentObject private var activeFlowStore: ActiveFlowStore
+    @EnvironmentObject private var onboarding: OnboardingStore
+    @State private var showsResetConfirmation = false
+    @State private var isResetting = false
+    @State private var resetStatus: IOSAppResetStatus?
+
+    private var hasActiveFlow: Bool { activeFlowStore.timerState != nil }
 
     var body: some View {
         Section(String(localized: "データ")) {
             Button(role: .destructive) {
-                onResetRequested()
+                showsResetConfirmation = true
             } label: {
                 Label(String(localized: "アプリのデータをリセット"), systemImage: "arrow.counterclockwise")
             }
@@ -38,10 +44,43 @@ struct IOSAppDataSettingsSection: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+        .alert(
+            String(localized: "アプリのデータをリセットしますか？"),
+            isPresented: $showsResetConfirmation
+        ) {
+            Button(String(localized: "キャンセル"), role: .cancel) {}
+            Button(String(localized: "リセット"), role: .destructive) {
+                resetAppData()
+            }
+        } message: {
+            Text(String(localized: "タスク、分野、集中履歴、メモが、iCloudで同期しているすべての端末から削除されます。この端末の設定は残ります。この操作は取り消せません。"))
+        }
+    }
+
+    private func resetAppData() {
+        guard !isResetting else { return }
+        isResetting = true
+        resetStatus = nil
+        let resetActor = AppDataResetActor(modelContainer: modelContext.container)
+
+        Task {
+            do {
+                _ = try await resetActor.reset()
+                activeFlowStore.resetAfterApplicationDataReset()
+                dismiss()
+                await Task.yield()
+                onboarding.presentAfterApplicationDataReset()
+            } catch AppDataResetError.activeFlowExists {
+                resetStatus = .activeFlow
+            } catch {
+                resetStatus = .failure
+            }
+            isResetting = false
+        }
     }
 }
 
-enum IOSAppResetStatus {
+private enum IOSAppResetStatus {
     case activeFlow
     case failure
 

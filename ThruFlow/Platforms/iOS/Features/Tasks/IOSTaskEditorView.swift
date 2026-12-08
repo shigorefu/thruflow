@@ -196,8 +196,14 @@ struct IOSTaskEditorView: View {
         return TaskTitleSuggestionBuilder().suggestions(
             query: draft.title,
             todos: suggestionTodos,
+            areaID: titleSuggestionAreaID,
             excludingTodoID: editedTodo?.id
         )
+    }
+
+    private var titleSuggestionAreaID: UUID? {
+        if let editedTodo, editedTodo.isHabitOccurrence { return editedTodo.area?.id }
+        return draft.area?.id ?? DefaultAreas.existingTaskInbox(in: selectableAreas)?.id
     }
 
     private var isEditing: Bool {

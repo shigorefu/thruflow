@@ -5,11 +5,10 @@ struct IOSFlowMemoView: View {
     @Query(filter: #Predicate<Todo> { $0.deletedAt == nil }, sort: \Todo.updatedAt, order: .reverse)
     private var suggestionTodos: [Todo]
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var memo = ""
     @State private var taskTitle: String
     @State private var selectedProject: Project?
-    @State private var isEditingTaskTitle = false
+    @State private var showsTaskTitleSuggestions = false
     @FocusState private var isTaskTitleFocused: Bool
     private let todo: Todo?
 
@@ -51,14 +50,14 @@ struct IOSFlowMemoView: View {
                                 .textFieldStyle(.roundedBorder)
                                 .focused($isTaskTitleFocused)
                                 .onChange(of: isTaskTitleFocused) { _, isFocused in
-                                    if !isFocused { isEditingTaskTitle = false }
+                                    showsTaskTitleSuggestions = isFocused
                                 }
-
-                            VStack(spacing: 0) {
-                                taskTitleSuggestions(excluding: todo.id)
-                            }
-                            .animation(reduceMotion ? nil : .smooth(duration: 0.16), value: isTaskTitleFocused && isEditingTaskTitle)
+                                .overlay(alignment: .bottomLeading) {
+                                    taskTitleSuggestions(excluding: todo.id)
+                                        .alignmentGuide(.bottom) { $0[.top] - 6 }
+                                }
                         }
+                        .zIndex(1)
                     }
                     FlowMemoProjectPicker(todo: todo, selection: $selectedProject)
                         .pickerStyle(.menu)
@@ -94,26 +93,28 @@ struct IOSFlowMemoView: View {
             set: { newTitle in
                 guard newTitle != taskTitle else { return }
                 taskTitle = newTitle
-                isEditingTaskTitle = true
+                showsTaskTitleSuggestions = true
             }
         )
     }
 
     @ViewBuilder
     private func taskTitleSuggestions(excluding todoID: UUID) -> some View {
-        if isTaskTitleFocused && isEditingTaskTitle {
+        if isTaskTitleFocused && showsTaskTitleSuggestions {
             let suggestions = TaskTitleSuggestionBuilder().suggestions(
                 query: taskTitle,
                 todos: suggestionTodos,
+                areaID: todo?.area?.id,
                 excludingTodoID: todoID,
-                limit: 3
+                limit: 3,
+                allowsEmptyQuery: true
             )
             if !suggestions.isEmpty {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(suggestions) { suggestion in
                         Button {
                             taskTitle = suggestion.title
-                            isEditingTaskTitle = false
+                            showsTaskTitleSuggestions = false
                             isTaskTitleFocused = true
                         } label: {
                             Label(suggestion.title, systemImage: "clock.arrow.circlepath")
@@ -126,7 +127,15 @@ struct IOSFlowMemoView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                .padding(.vertical, 4)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(Color.primary.opacity(0.09))
+                        .allowsHitTesting(false)
+                }
+                .shadow(color: .black.opacity(0.15), radius: 10, y: 4)
+                .fixedSize(horizontal: false, vertical: true)
                 .transition(.opacity)
             }
         }

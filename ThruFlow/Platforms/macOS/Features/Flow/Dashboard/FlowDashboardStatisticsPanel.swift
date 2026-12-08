@@ -3,23 +3,19 @@ import SwiftUI
 
 struct FlowDashboardStatisticsPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let snapshot: FlowDashboardSnapshot
-    let isLoaded: Bool
-    let todoGroups: FlowDashboardTodoGroups?
-    let trend: FlowDashboardTrend?
-    @Binding var statisticsPage: DashboardStatisticsPage
-    @Binding var distributionMode: DashboardDistributionMode
+    @State private var entryEdge: Edge = .trailing
+    @Bindable var cards: MacFlowDashboardCards
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Label(String(localized: "統計"), systemImage: "chart.bar.xaxis")
+                Label(cards.statisticsPage.title, systemImage: "chart.bar.xaxis")
                     .font(.headline)
                 Spacer()
                 HStack(spacing: 5) {
                     ForEach(DashboardStatisticsPage.allCases) { page in
                         Circle()
-                            .fill(page == statisticsPage ? Color.accentColor : Color.secondary.opacity(0.25))
+                            .fill(page == cards.statisticsPage ? Color.accentColor : Color.secondary.opacity(0.25))
                             .frame(width: 5, height: 5)
                     }
                 }
@@ -34,38 +30,37 @@ struct FlowDashboardStatisticsPanel: View {
             .buttonStyle(.plain)
             .frame(minHeight: 22)
 
-            Text(statisticsPage.title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-
-            ScrollView {
-                Group {
-                    switch statisticsPage {
+            ZStack(alignment: .topLeading) {
+                ScrollView {
+                    switch cards.statisticsPage {
                     case .distribution:
-                        if isLoaded {
-                            statisticsDistributionPage(snapshot: snapshot)
+                        if let distribution = cards.distribution {
+                            statisticsDistributionPage(snapshot: distribution)
                         } else {
                             FlowDashboardLoadingView()
                         }
                     case .trend:
-                        if let trend {
+                        if let trend = cards.trend {
                             statisticsTrendPage(trend)
                         } else {
                             FlowDashboardLoadingView()
                         }
                     case .achievement:
-                        if todoGroups != nil {
+                        if cards.todoGroups != nil {
                             statisticsAchievementPage
                         } else {
                             FlowDashboardLoadingView()
                         }
                     }
                 }
-                .id(statisticsPage)
-                .transition(reduceMotion ? .identity : .opacity)
+                .id(cards.statisticsPage)
+                .transition(reduceMotion ? .identity : .push(from: entryEdge))
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
+            .clipped()
         }
+        .onFlowCardVisibilityChange { cards.statisticsVisible = $0 }
+        .onDisappear { cards.statisticsVisible = false }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(16)
         .background(Color.primary.opacity(0.035))
@@ -76,11 +71,11 @@ struct FlowDashboardStatisticsPanel: View {
         }
     }
 
-    private func statisticsDistributionPage(snapshot: FlowDashboardSnapshot) -> some View {
-        let rows = distributionRows(snapshot: snapshot)
+    private func statisticsDistributionPage(snapshot: MacFlowDashboardCards.Distribution) -> some View {
+        let rows = snapshot.rows
         let scale = DashboardDistributionBarScale(focusSeconds: rows.map(\.focusSeconds))
         return VStack(spacing: 12) {
-            Picker(String(localized: "集計単位"), selection: $distributionMode) {
+            Picker(String(localized: "集計単位"), selection: $cards.distributionMode) {
                 ForEach(DashboardDistributionMode.allCases) { mode in
                     Text(mode.title).tag(mode)
                 }
@@ -89,7 +84,7 @@ struct FlowDashboardStatisticsPanel: View {
             .labelsHidden()
 
             statisticsDonut(snapshot: snapshot, rows: rows)
-                .productContentFade(on: distributionMode)
+                .productContentFade(on: cards.distributionMode)
 
             VStack(alignment: .leading, spacing: 9) {
                 ForEach(rows.prefix(4)) { row in
@@ -110,11 +105,8 @@ struct FlowDashboardStatisticsPanel: View {
                         )
                     }
                 }
-                if !rows.isEmpty {
-                    DashboardDistributionScale(maximum: focusText(scale.maximumFocusSeconds))
-                }
             }
-            .productContentFade(on: distributionMode)
+            .productContentFade(on: cards.distributionMode)
 
             if rows.isEmpty {
                 Text(String(localized: "Flowを記録すると時間配分が表示されます"))
@@ -125,7 +117,7 @@ struct FlowDashboardStatisticsPanel: View {
         }
     }
 
-    private func statisticsDonut(snapshot: FlowDashboardSnapshot, rows: [DashboardDistributionRow]) -> some View {
+    private func statisticsDonut(snapshot: MacFlowDashboardCards.Distribution, rows: [DashboardDistributionRow]) -> some View {
         ZStack {
             Circle()
                 .strokeBorder(Color.primary.opacity(0.08), lineWidth: 12)
@@ -176,9 +168,9 @@ struct FlowDashboardStatisticsPanel: View {
     }
 
     private var statisticsAchievementPage: some View {
-        let standard = todoGroups?.standard ?? []
-        let habits = todoGroups?.habits ?? []
-        let nice = todoGroups?.nice ?? []
+        let standard = cards.todoGroups?.standard ?? []
+        let habits = cards.todoGroups?.habits ?? []
+        let nice = cards.todoGroups?.nice ?? []
         let required = standard + habits
         let completed = required.filter(\.isCompleted).count
         let ratio = required.isEmpty ? 0 : Double(completed) / Double(required.count)
@@ -214,39 +206,15 @@ struct FlowDashboardStatisticsPanel: View {
 
     private func moveStatisticsPage(_ offset: Int) {
         let pages = DashboardStatisticsPage.allCases
-        guard let current = pages.firstIndex(of: statisticsPage) else { return }
+        guard let current = pages.firstIndex(of: cards.statisticsPage) else { return }
         let next = (current + offset + pages.count) % pages.count
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.22)) {
-            statisticsPage = pages[next]
+            entryEdge = offset > 0 ? .trailing : .leading
+            cards.statisticsPage = pages[next]
         }
     }
 
-    private func distributionRows(snapshot: FlowDashboardSnapshot) -> [DashboardDistributionRow] {
-        switch distributionMode {
-        case .task:
-            snapshot.taskSummaries.map {
-                DashboardDistributionRow(
-                    id: $0.id,
-                    symbol: $0.symbol,
-                    title: $0.title,
-                    colorHex: $0.colorHex,
-                    focusSeconds: $0.focusSeconds
-                )
-            }
-        case .area:
-            snapshot.areaSummaries.map {
-                DashboardDistributionRow(
-                    id: $0.id.uuidString,
-                    symbol: $0.symbol,
-                    title: $0.name,
-                    colorHex: $0.colorHex,
-                    focusSeconds: $0.focusSeconds
-                )
-            }
-        }
-    }
-
-    private func distributionSlices(snapshot: FlowDashboardSnapshot, rows: [DashboardDistributionRow]) -> [DashboardFlowTaskSlice] {
+    private func distributionSlices(snapshot: MacFlowDashboardCards.Distribution, rows: [DashboardDistributionRow]) -> [DashboardFlowTaskSlice] {
         guard snapshot.totalFocusSeconds > 0 else { return [] }
 
         var cursor = 0.0
@@ -338,14 +306,6 @@ enum DashboardDistributionMode: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
     var title: String { self == .task ? String(localized: "タスク別") : String(localized: "方向別") }
-}
-
-private struct DashboardDistributionRow: Identifiable {
-    let id: String
-    let symbol: String
-    let title: String
-    let colorHex: String
-    let focusSeconds: Int
 }
 
 private struct DashboardFlowTaskSlice: Identifiable {

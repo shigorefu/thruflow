@@ -577,6 +577,100 @@ struct TodoTests {
         ))
     }
 
+    @Test(arguments: [false, true], [false, true])
+    @MainActor func completeAndConservativeInputsRepairDuplicateHistory(
+        isComplete: Bool, reconcilesDuplicates: Bool
+    ) throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let day = date(2026, 7, 6, calendar: calendar)
+        let schema = AppModelContainerFactory.schema
+        let container = try ModelContainer(for: schema, configurations: [
+            ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        ])
+        let context = ModelContext(container)
+        let area = Area(name: "Reading", type: .habit, goalTarget: 1,
+                        goalPeriod: .daily, goalUnit: .occurrences, goalSchedule: .everyDay)
+        let first = Todo(title: "First", area: area, habitOccurrence: true,
+                         scheduledDate: day, createdAt: day.addingTimeInterval(-60))
+        let duplicate = Todo(title: "Duplicate", area: area, habitOccurrence: true,
+                             scheduledDate: day, createdAt: day)
+        context.insert(area)
+        context.insert(first)
+        context.insert(duplicate)
+        var sessions: [FlowSession] = []
+        var segments: [FlowSegment] = []
+        for (todo, seconds) in [(first, 300), (duplicate, 600)] {
+            let end = day.addingTimeInterval(Double(seconds))
+            let session = FlowSession(area: area, todo: todo, mode: .twentyFiveFive,
+                                      phase: .completed, status: .completed,
+                                      startedAt: day, plannedEndAt: end, endedAt: end,
+                                      plannedFocusDurationSeconds: seconds,
+                                      actualFocusDurationSeconds: seconds,
+                                      plannedBreakDurationSeconds: 300)
+            context.insert(session)
+            let segment = FlowSegment(session: session, area: area, todo: todo,
+                                      startedAt: day, startFocusSeconds: 0)
+            segment.close(at: end, totalFocusSeconds: seconds)
+            context.insert(segment)
+            session.resolvedSegments = [segment]
+            sessions.append(session)
+            segments.append(segment)
+        }
+        try context.save()
+        let materializer = HabitTodoMaterializer(calendar: calendar)
+        #expect(try materializer.materialize(
+            areas: [area], dates: [day], modelContext: context, now: day,
+            knownTodos: [first, duplicate], knownTodosAreComplete: isComplete,
+            reconcilesDuplicates: reconcilesDuplicates
+        ))
+        #expect(!first.isDeleted)
+        #expect(duplicate.isDeleted)
+        #expect(sessions.allSatisfy { $0.todo?.id == first.id })
+        #expect(segments.allSatisfy { $0.todo?.id == first.id })
+        #expect(area.recordedFocusSeconds == 900)
+        let savedAreaUpdate = area.updatedAt
+        let savedTodoUpdate = first.updatedAt
+        #expect(try !materializer.materialize(
+            areas: [area], dates: [day], modelContext: context, now: day.addingTimeInterval(60),
+            knownTodos: [first, duplicate], knownTodosAreComplete: isComplete,
+            reconcilesDuplicates: reconcilesDuplicates
+        ))
+        #expect(area.updatedAt == savedAreaUpdate)
+        #expect(first.updatedAt == savedTodoUpdate)
+        #expect(!context.hasChanges)
+    }
+
+    @Test(arguments: [false, true])
+    @MainActor func completeMaterializationWithoutDuplicatesLeavesSavedOccurrencesUnchanged(
+        suppliesTodos: Bool
+    ) throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let day = date(2026, 7, 6, calendar: calendar)
+        let schema = AppModelContainerFactory.schema
+        let container = try ModelContainer(for: schema, configurations: [
+            ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        ])
+        let context = ModelContext(container)
+        let area = Area(name: "Reading", type: .habit, goalTarget: 1,
+                        goalPeriod: .daily, goalUnit: .occurrences, goalSchedule: .everyDay)
+        let todo = Todo(title: "Saved", area: area, habitOccurrence: true,
+                        scheduledDate: day, createdAt: day, updatedAt: day)
+        context.insert(area)
+        context.insert(todo)
+        try context.save()
+        let areaUpdate = area.updatedAt
+        #expect(try !HabitTodoMaterializer(calendar: calendar).materialize(
+            areas: [area], dates: [day], modelContext: context, now: day.addingTimeInterval(60),
+            knownTodos: suppliesTodos ? [todo] : nil, knownTodosAreComplete: suppliesTodos
+        ))
+        #expect(todo.updatedAt == day)
+        #expect(area.updatedAt == areaUpdate)
+        #expect(!context.hasChanges)
+        #expect(try context.fetchCount(FetchDescriptor<Todo>()) == 1)
+    }
+
     @Test @MainActor func habitScheduleChangeRebuildsUnstartedFutureOccurrences() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!

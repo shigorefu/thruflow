@@ -5,13 +5,13 @@
 
 import Foundation
 
-struct HabitTodoReconciliationResult {
+nonisolated struct HabitTodoReconciliationResult {
     let changed: Bool
     let canonicalTodos: [Todo]
     let affectedAreas: [Area]
 }
 
-struct HabitTodoReconciler {
+nonisolated struct HabitTodoReconciler {
     var calendar: Calendar = .current
 
     // Checking identities is cheap; load history only when a collision exists.

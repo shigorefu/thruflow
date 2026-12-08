@@ -16,6 +16,8 @@ struct HistoryTaskRecordForm: View {
     @Query(sort: \Todo.updatedAt, order: .reverse) private var todos: [Todo]
 
     let context: HistoryRecordContext
+    let showsInlineTargetPicker: Bool
+    let onTimeChange: ((Date, Date) -> Void)?
     let onDismiss: () -> Void
 
     @State private var selectedTarget: HistoryRecordTarget?
@@ -31,14 +33,34 @@ struct HistoryTaskRecordForm: View {
     @State private var specifiesCheckTime = false
     @State private var errorMessage: String?
 
-    private let editor = HistoryTaskRecordEditor()
+    private var editor: HistoryTaskRecordEditor {
+#if os(macOS)
+        if context == .flow {
+            return HistoryTaskRecordEditor(calendar: calendar)
+        }
+#endif
+        return HistoryTaskRecordEditor()
+    }
+
+    private var taskDay: Date {
+#if os(macOS)
+        if context == .flow {
+            return dayBoundary.day(containing: timeDraft.startedAt, calendar: calendar)
+        }
+#endif
+        return timeDraft.startedAt
+    }
 
     init(
         startedAt: Date,
         context: HistoryRecordContext,
+        showsInlineTargetPicker: Bool = false,
+        onTimeChange: ((Date, Date) -> Void)? = nil,
         onDismiss: @escaping () -> Void
     ) {
         self.context = context
+        self.showsInlineTargetPicker = showsInlineTargetPicker
+        self.onTimeChange = onTimeChange
         self.onDismiss = onDismiss
         _timeDraft = State(initialValue: FlowHistoryTimeDraft(
             startedAt: startedAt,
@@ -51,6 +73,18 @@ struct HistoryTaskRecordForm: View {
         NavigationStack {
             Form {
                 Section(context.targetSectionTitle) {
+                    if showsInlineTargetPicker {
+                        HistoryRecordTargetPicker(
+                            context: context,
+                            taskTodos: taskTodos,
+                            habitOptions: habitOptions,
+                            areas: availableAreas,
+                            selectedTarget: selectedTarget,
+                            showsDismissButton: false,
+                            onSelect: { selectedTarget = $0 }
+                        )
+                        .frame(height: 300)
+                    }
                     targetPickerButton
                 }
 
@@ -77,6 +111,11 @@ struct HistoryTaskRecordForm: View {
             .navigationTitle(String(localized: "記録を追加"))
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 recordActions
+            }
+            .onChange(of: timeDraft, initial: true) { _, newDraft in
+                if context == .flow {
+                    onTimeChange?(newDraft.startedAt, newDraft.endedAt)
+                }
             }
             .onChange(of: timeDraft.startedAt) { _, _ in
                 validateSelectionForCurrentDay()
@@ -122,7 +161,7 @@ struct HistoryTaskRecordForm: View {
     }
 
     private var dayTodos: [Todo] {
-        editor.availableTodos(on: timeDraft.startedAt, from: todos)
+        editor.availableTodos(on: taskDay, from: todos)
     }
 
     private var taskTodos: [Todo] {
@@ -255,72 +294,95 @@ struct HistoryTaskRecordForm: View {
         return selectedArea != nil
     }
 
+    @ViewBuilder
     private var targetPickerButton: some View {
-        Button {
-            isChoosingTarget = true
-        } label: {
-            HStack(spacing: 12) {
-                targetProgress
-
-                ZStack {
-                    RoundedRectangle(cornerRadius: 9)
-                        .fill(targetTint.opacity(0.16))
-
-                    Text(selectedArea?.symbolName ?? "＋")
-                        .font(.title2)
-                }
-                .frame(width: 42, height: 42)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(targetTitle)
-                        .font(.headline)
-                        .foregroundStyle(selectedTarget == nil ? .secondary : .primary)
-                        .lineLimit(1)
-
-                    if let subtitle = targetSubtitle {
-                        Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-
-                    if let progressText = targetProgressText {
-                        Text(progressText)
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(targetTint)
-                            .lineLimit(1)
-                    }
-                }
-
-                Spacer(minLength: 0)
-
-                Image(systemName: "chevron.down")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.vertical, 4)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .popover(isPresented: $isChoosingTarget, arrowEdge: .bottom) {
-            HistoryRecordTargetPicker(
+        if showsInlineTargetPicker {
+            targetSummary
+                .accessibilityElement(children: .combine)
+        } else {
+#if os(macOS)
+            MacHistoryRecordTargetButton(
                 context: context,
                 taskTodos: taskTodos,
                 habitOptions: habitOptions,
                 areas: availableAreas,
                 selectedTarget: selectedTarget,
-                onSelect: { target in
-                    selectedTarget = target
-                    isChoosingTarget = false
-                }
-            )
-#if os(macOS)
-            .frame(width: 520, height: 460)
+                selectedTitle: targetTitle,
+                taskDay: taskDay,
+                onSelect: { selectedTarget = $0 }
+            ) {
+                targetSummary
+            }
 #else
-            .presentationCompactAdaptation(.sheet)
+            Button {
+                isChoosingTarget = true
+            } label: {
+                targetSummary
+            }
+            .buttonStyle(.plain)
+            .popover(isPresented: $isChoosingTarget, arrowEdge: .bottom) {
+                HistoryRecordTargetPicker(
+                    context: context,
+                    taskTodos: taskTodos,
+                    habitOptions: habitOptions,
+                    areas: availableAreas,
+                    selectedTarget: selectedTarget,
+                    onSelect: { target in
+                        selectedTarget = target
+                        isChoosingTarget = false
+                    }
+                )
+                .presentationCompactAdaptation(.sheet)
+            }
+            .accessibilityLabel(context.targetPickerLabel)
 #endif
         }
-        .accessibilityLabel(context.targetPickerLabel)
+    }
+
+    private var targetSummary: some View {
+        HStack(spacing: 12) {
+            targetProgress
+
+            ZStack {
+                RoundedRectangle(cornerRadius: 9)
+                    .fill(targetTint.opacity(0.16))
+
+                Text(selectedArea?.symbolName ?? "＋")
+                    .font(.title2)
+            }
+            .frame(width: 42, height: 42)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(targetTitle)
+                    .font(.headline)
+                    .foregroundStyle(selectedTarget == nil ? .secondary : .primary)
+                    .lineLimit(1)
+
+                if let subtitle = targetSubtitle {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                if let progressText = targetProgressText {
+                    Text(progressText)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(targetTint)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            if !showsInlineTargetPicker {
+                Image(systemName: "chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
     }
 
     @ViewBuilder
@@ -575,13 +637,14 @@ struct HistoryTaskRecordForm: View {
         errorMessage = nil
         let recordedAt = requiresFlow ? timeDraft.startedAt : checkboxRecordedAt
 
+        var recorded: HistoryTaskRecordResult?
         do {
             switch selectedTarget {
             case let .todo(id):
                 guard let todo = dayTodos.first(where: { $0.id == id }) else { return }
                 if context == .flow {
                     guard let area = todo.area else { return }
-                    try editor.recordFlow(
+                    recorded = try editor.recordFlow(
                         todo: todo,
                         area: area,
                         recordedAt: recordedAt,
@@ -590,7 +653,7 @@ struct HistoryTaskRecordForm: View {
                         modelContext: modelContext
                     )
                 } else {
-                    try editor.record(
+                    recorded = try editor.record(
                         todo: todo,
                         recordedAt: recordedAt,
                         mode: mode,
@@ -602,7 +665,7 @@ struct HistoryTaskRecordForm: View {
                 guard let option = habitOptions.first(where: { $0.id == areaID }) else { return }
                 if let todo = option.todo {
                     if context == .flow {
-                        try editor.recordFlow(
+                        recorded = try editor.recordFlow(
                             todo: todo,
                             area: option.area,
                             recordedAt: recordedAt,
@@ -611,7 +674,7 @@ struct HistoryTaskRecordForm: View {
                             modelContext: modelContext
                         )
                     } else {
-                        try editor.record(
+                        recorded = try editor.record(
                             todo: todo,
                             recordedAt: recordedAt,
                             mode: mode,
@@ -621,18 +684,18 @@ struct HistoryTaskRecordForm: View {
                     }
                 } else {
                     if context == .flow {
-                        try editor.createHabitOccurrenceAndRecordFlow(
+                        recorded = try editor.createHabitOccurrenceAndRecordFlow(
                             area: option.area,
-                            scheduledDate: timeDraft.startedAt,
+                            scheduledDate: taskDay,
                             recordedAt: recordedAt,
                             mode: mode,
                             focusSeconds: timeDraft.focusSeconds,
                             modelContext: modelContext
                         )
                     } else {
-                        try editor.createHabitOccurrenceAndRecord(
+                        recorded = try editor.createHabitOccurrenceAndRecord(
                             area: option.area,
-                            scheduledDate: timeDraft.startedAt,
+                            scheduledDate: taskDay,
                             recordedAt: recordedAt,
                             mode: mode,
                             focusSeconds: timeDraft.focusSeconds,
@@ -642,7 +705,7 @@ struct HistoryTaskRecordForm: View {
                 }
             case let .area(areaID):
                 guard let area = availableAreas.first(where: { $0.id == areaID }) else { return }
-                try editor.record(
+                recorded = try editor.record(
                     area: area,
                     recordedAt: timeDraft.startedAt,
                     mode: mode,
@@ -651,14 +714,14 @@ struct HistoryTaskRecordForm: View {
                 )
             case .newTask:
                 guard let selectedArea else { return }
-                try editor.createAndRecord(
+                recorded = try editor.createAndRecord(
                     title: title,
                     area: selectedArea,
                     measurement: measurement,
                     priority: priority,
                     isRoomIfPossible: isRoomIfPossible,
                     plannedAmount: measurement == .checkbox ? nil : plannedAmount,
-                    scheduledDate: timeDraft.startedAt,
+                    scheduledDate: taskDay,
                     recordedAt: recordedAt,
                     mode: mode,
                     focusSeconds: timeDraft.focusSeconds,
@@ -669,6 +732,10 @@ struct HistoryTaskRecordForm: View {
             }
 
             try modelContext.save()
+            if let todo = recorded?.todo, todo.measurement == .checkbox,
+               todo.externalTaskLink?.completionChanges?.isEmpty == false {
+                ConnectorUserActionCenter.taskCompletionCommitted(todoIDs: [todo.id], modelContext: modelContext)
+            }
             onDismiss()
         } catch let error as HistoryTaskRecordError {
             modelContext.rollback()

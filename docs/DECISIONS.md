@@ -102,6 +102,12 @@ Reason: the daily surface stays focused while the weekly commitment remains achi
 
 The `タスク` screen combines `日`, `週`, and `月` ranges. Week replaces the overlapping 3-day/7-day concepts with one predictable seven-column board. Habit instances remain on the same calendar as normal Tasks and can be isolated with a filter instead of a separate navigation destination.
 
+On macOS, a primary click on Task content in Tasks day/week/month, search and
+backlog opens the same independent native editor as Flow dashboard Task content.
+These surfaces use one context menu and its existing action eligibility. Progress
+controls remain separate; drag, swipe and day-cell navigation keep their roles.
+iOS preserves its idiomatic editor sheets and interactions.
+
 Reason: users plan work by date and should not need to check separate screens for Tasks and Habits.
 
 ## D-012: Calendar Moves Preserve Habit Rules
@@ -124,13 +130,22 @@ Reason: day history needs enough vertical and horizontal space to inspect short 
 
 `タスク` and `分野` reuse the two-column History workspace: aggregates on the left, mini-calendar and daily totals on the right. This keeps date navigation and visual hierarchy stable when switching modes.
 
+macOS History and Tasks share one full-width date/range/navigation header above both
+workspace columns. Its wide layout places the
+range picker at the center and the date title with Previous/Today/Next on the right.
+Compact widths reflow the same controls, keeping the date and its navigation together. Sidebars retain period selection and summaries,
+without a second navigation header, and Day omits its duplicate date heading.
+Global search retains its existing results presentation. This moves presentation
+only: period calculation, History selection and native iOS navigation are unchanged.
+
 Wide `週` keeps a week-selecting mini-calendar on the right; wide `月` replaces it with a twelve-month year picker. Week projects each connected Flow series as one composite block positioned by its exact outer interval. Selecting the block opens a vertical series timeline whose underlying Flow and rest records remain individually editable. A record editor is pushed inside the same sheet, and Back restores the series timeline. The projection does not merge persistence records or alter progress calculations.
 
 ## D-015: Dashboard Timeline Shows Flow Series
 
 The Flow dashboard groups connected Flow and rest entries by `seriesID`. One series has one continuous light-gray base line beneath its Area-colored work and gray rest segments. A different series starts a separate line. History Calendar keeps every Flow and rest as an independent block.
 
-Double-clicking empty calendar time first creates an in-grid 25-minute draft block. Wide day editing occurs in the right inspector; compact day and week use a sheet. Saving creates a completed FlowSession and FlowSegment with a new independent series, uses the normal progress calculation, and does not support manual rest creation.
+Selecting empty calendar time opens the independent retrospective record window
+and projects its unsaved interval in the calendar, as specified in D-026. Saving creates a completed FlowSession and FlowSegment with a new independent series, uses the normal progress calculation, and does not support manual rest creation.
 
 Reason: the dashboard should communicate uninterrupted Flow rhythm without destroying the exact session and rest records required for editing and statistics.
 
@@ -252,11 +267,13 @@ beginning at `plannedEndAt`. `ActiveFlowStore` publishes one boundary update
 when an active app observes the sign change so the extension can switch ranges
 and add the explicit overtime `+`; custom per-second formatting and per-second
 ActivityKit updates are not allowed in the extension.
-When the app is suspended at the boundary, the system timer can reach `00:00`
-without reevaluating the conditional overtime view. Guaranteeing the switch to
-`+00:01` in that state requires an ActivityKit push update through APNs.
-`staleDate`, WidgetKit timelines, background tasks, and local notifications do
-not provide an exact or guaranteed boundary update.
+When the app is suspended, the archived countdown can reach zero without
+switching the displayed range. With server delivery enabled, iPhone additionally
+registers an independent ActivityKit boundary update for the first second of
+overtime. The Lock Screen and Dynamic Island count up from the original planned
+end. This update only changes presentation. Focus and rest continue under the
+existing timer rules, including the adaptive focus extension decision. APNs
+delivery can be delayed, and the foreground sign-change update remains available.
 The dynamic timer text must remain flexible inside ActivityKit's compact,
 expanded, and Lock Screen regions; `fixedSize()` is prohibited because it can
 collapse the archived timer label at runtime.
@@ -312,10 +329,35 @@ terminating the widget process.
 ## D-026: Retrospective Task Records Reuse Todo And Flow
 
 History exposes one shared macOS/iOS `+` command for recording forgotten work.
-It is a trailing toolbar action across History modes. macOS opens a trailing
-inspector and iOS opens the shared form in a sheet. Its Flow-style picker
-separates Tasks, Habits, and Areas. It can select an existing Todo
-occurrence, create a new Task, materialize an eligible
+It is a trailing toolbar action across History modes. macOS opens the shared
+form in an independent native window in every History mode. Full Task create
+and edit forms also use independent native windows, preserving their original
+Area, Project and date seeds. The main workspace stays usable, and changing
+History mode/date does not replace an open draft. Opening the same saved Task
+again focuses its existing editor; separate new drafts remain independent.
+Successful Save, Cancel and the native close control close only that editor;
+Cancel/close never commit its draft.
+
+While a Mac Calendar record window is open, its unsaved interval appears as a
+shaded, noninteractive draft: a chronological card in Day, a time-positioned
+block in Week, and highlighted intersecting dates in Month. Time edits update
+that window's draft immediately; multiple windows retain independent drafts.
+Closing, cancelling or successfully recording removes only that draft. These
+in-memory decorations never enter history totals, progress, persistence or sync.
+Task/Area mode record windows do not add this Calendar focus-interval decoration.
+
+Requests are transient and stale restored window identifiers close without reopening an editor. Existing unrelated Area
+and Project sheets retain their drafts and presentation.
+iOS retains its system sheets. The Flow-style target picker separates Tasks,
+Habits, and Areas. Mac Calendar opens those tabs in a popup from the selected
+target button, retains an explicit No Task option, and reuses timer quick Task
+creation for its add action. A Task saved by that quick composer remains saved
+if the enclosing record form is later cancelled; no Flow is recorded until the
+record form is saved. On Mac Calendar, eligible Tasks and Habits and quick
+Task creation use the logical app day containing the record start, with the
+configured calendar and day boundary (02:00 with a 04:00 boundary belongs to the
+previous day). No Task returns the existing Other/first active Area fallback.
+The form can select an existing Todo occurrence, create a new Task, materialize an eligible
 missing historical Habit occurrence from its Area template, or
 record Area-only Flow. Recording Check needs only a date, accepts optional time,
 writes manual completion, and creates no Flow. Recording Block, Minute, or
@@ -414,9 +456,9 @@ All clears the set.
 
 The standalone macOS Statistics workspace uses anchored Week, Month, and Year
 periods plus an exact inclusive custom date range with summary, trend,
-focused-time distribution, and Dots cards. A persistent calendar centers the
-Week/Month/Year control and selects the anchored period; a trailing icon-only
-`期間を指定` action opens the custom start/end popover. Trend and Dots
+focused-time distribution, and Dots cards. The full-width header shared with Tasks and History centers the
+period control above the report and persistent calendar. Its fourth segment,
+`期間を指定`, opens the custom start/end popover, including when a custom range is already selected. Trend and Dots
 own independent `Flow | タスク` display switches so comparison and contribution
 views can be inspected without rebuilding the projection. Area filter and
 text search apply before every aggregation, and CSV exports the combined visible
@@ -764,6 +806,8 @@ icons, and prefix filtering. Flow quick creation offers a date control on both
 platforms and persists its selected value, including dates entered as tokens.
 
 ## D-046: Toggl Track Exports Completed Focus From Its Recording Device
+
+Superseded for 1.5.1 by the 2026-12-01 decision to retire Toggl Track.
 
 Toggl Track is outgoing-only time export, configured by API token and Area/project
 mapping. Each completed focus segment exports actual focused seconds without
@@ -1802,3 +1846,408 @@ and on the final Shared and native source. Regression assertions distinguish
 empty, zero and negative presentation inputs. Builds, test execution and native
 layout inspection remain separate verification steps; source agreement alone
 does not establish those results.
+
+### 2026-11-27 — iPhone Statistics parity and focused title suggestions (1.5.1)
+
+iPhone Statistics adopts the Mac 1.5.0 card surfaces, metric styling and four
+Quality modes, using the existing report projections without changing totals,
+filters or persistence. Area/Project grouped plots share one UI owner across
+Mac and iOS, with hover on Mac and tap on iOS. Project availability and Area
+fallback follow the existing store-level rule. Narrow phones stack six cards.
+A stable Daily Focus/Distribution layout preserves selection and reveal state
+across resizing, while the other four
+cards are independent lazy rows. Wider layouts keep Quality full width and pair
+Daily Focus with Distribution. Dots and the combined metrics remain stacked
+inside the iOS report's 1,000-point limit. Accessibility sizes retain full labels
+and stacked content. iOS reveals at natural height with a short opacity fade,
+avoiding report-wide eager chart layout and per-frame height measurement.
+
+Flow memo title fields show floating history suggestions on focus, including
+an empty draft. Memo callers opt into empty-query support. Up to three non-deleted
+titles exclude the current Todo, deduplicate by the existing normalized key,
+and use frequency then recency for an empty query. Typed queries preserve
+prefix/substring ranking. Selection fills only the draft and hides suggestions
+until the user edits or refocuses the field. Submitting the memo applies
+the draft. Watch presents matches after its system text entry. Mac's Task picker
+popup follows the measured timer panel width, including menu-bar presentation.
+No timer, identity or schema rules change.
+
+The macOS and iOS reviewers agreed on the initial behavior and the final
+implementation. Offscreen AppKit checks covered grouped charts at 320, 390 and
+740 points and the Task picker at 280 and 360 points. Measuring scroll performance
+and verifying touch interaction still require an iPhone.
+
+### 2026-11-28 — Flow presentation eligibility and semantic deadlines
+
+Accepted: per-second Flow presentation consumes context captured outside its
+clock closures rather than searching the Task list for progress or color. Native
+visibility suspends presentation work for hidden, minimized, occluded or inactive
+surfaces. Reopening projects the current date immediately. Retained feature roots
+preserve navigation and drafts while expensive hidden content stops participating
+in layout. Main-window and menu-bar player visibility are independent; the visible
+Mac status-item countdown remains a separate lightweight clock.
+
+The shared store replaces its repeating display clock with a single semantic
+boundary task. Adaptive transitions and Live Activity overtime remain independent
+of presentation; foreground synchronization catches up immediately. Dashboard commands/data revisions and foreground entry reread the day on a
+SwiftData model actor; immutable values cross to background aggregate/palette/
+timeline calculations. Visible five-second live-growth projections reuse those
+values without new database reads and stop when hidden. Native editor model
+references are rebound only in their owning context. Stale/cancelled requests
+cannot replace current presentation. The 450 ms mode commit remains deferred
+MainActor persistence, as accepted
+on 2026-10-30. No persistence schema, history, notification or timer elapsed-time
+rule changes are introduced. Runtime CPU and signed integration evidence must be
+reported separately from source review and unsigned builds.
+
+
+Finite custom timeline schedules require a clock-subtree identity change after
+exhaustion. Player clocks restart on cadence/visibility or boundary changes;
+visible running mode transitions retain their dial identity and animation. Day
+timeline clocks restart on visibility changes. Outer player, draft and popover
+identities remain stable. Mac status-item countdown tasks stop in fixed paused
+and awaiting states and refresh immediately on timer commands. Native restore
+and pause/resume evidence is required in addition to schedule identity unit tests.
+
+
+### 2026-11-28 — Connectors run only after explicit actions
+
+Accepted: remove periodic connector scans, foreground/startup synchronization and
+generic persistence/CloudKit triggers. Explicit Import/Refresh/Enable and committed
+linked checkbox actions request import delivery; committed completed Flow/History
+commands and explicit Send now/Retry request Toggl export. Mapping Save remains
+configuration-only. Failed transactions emit no action. Watch/remote commands stay
+durable until an explicit supported-client action requests delivery.
+
+Each store coalesces explicit requests, owns one active worker and stops after
+its queue drains. Background-owned contexts perform heavy reads, validation and import preparation;
+immutable values cross actors. A short final MainActor reread/merge/save applies
+acknowledgements and relevant imported Tasks atomically with local checkbox
+commands. Duplicate repair preserves its existing history reconciliation path;
+this correctness exception is not claimed to be fully background I/O. Toggl uses background file I/O,
+loads the full outbox lazily on a relevant action/settings opening, excludes
+captured sessions before payload construction and does not rewrite unchanged
+outboxes. Provider decoding/mapping is kept away from UI coordination. Native
+permission/authentication remains at its supported presentation boundary;
+non-authorizing action consequences never permit interactive Keychain access.
+Durable UUID commands, retry/uncertain-request safeguards and persisted schema
+remain unchanged. Production idle measurements and delivery tests are separate
+verification requirements; isolated demo timing does not represent configured
+Production connectors.
+
+
+### 2026-11-28 — Scoped events, deadlines and independent projections (1.5.1)
+
+Accepted design: retain the existing platform/domain/application boundaries and
+native layouts. A feature owns its state, request identity, relevant invalidation
+and cancellation lifetime; no application-wide high-frequency event bus or new
+runtime dependency is introduced. Heavy committed-data reads and projections use
+actor-owned contexts and immutable cross-actor inputs. Unrelated saves and ticks
+must not rebuild independent cards. Feature/card caches require complete keys
+including data revision, filters, calendar and app-day policy.
+
+Replace recurring housekeeping with relevant events and the nearest semantic
+deadline where equivalent recovery is available. Reconcile launch/foreground,
+committed local changes and completed remote imports independently of visible
+Flow presentation. Preserve date-based elapsed time, overtime/adaptive boundaries,
+notification refill/retry semantics and explicit-action connector delivery. Keep
+useful visible presentation clocks, renderer cadence and native menu-bar behavior
+scoped to their consumers. Hidden presentation cancellation must never cancel
+application-owned correctness work.
+
+The reason is to eliminate work with no changed input while keeping recovery
+explicit. A generic event hub, one global observable clock, and copying validation
+into native views would expand invalidation or duplicate product rules. Splitting
+every card into a package is unnecessary for these ownership boundaries.
+
+Consequences: each migrated feature needs cancellation, stale-result, event and
+deadline regression cases; polling exceptions and actual measurements are recorded
+in [Performance](PERFORMANCE.md). The independent-card template is documented in
+[Feature development](FEATURE_DEVELOPMENT.md). Acceptance of this design is not a
+claim that every module has migrated, budgets passed, devices synchronized or a
+release was delivered; current implementation and gates are recorded in
+[Architecture](ARCHITECTURE.md) and [Release](RELEASE.md).
+
+
+### 2026-11-28 — macOS Flow uses retained Core Animation presentation
+
+Selected for the Mac implementation: `FlowStreamView` supplies existing semantic
+state to `FlowRetainedRibbonSurface`, an AppKit/QuartzCore retained compositor.
+Geometry, masks and palette update for semantic, size or backing-scale changes;
+Core Animation owns smooth curving ribbon motion between changes. There is no
+application per-frame callback or Metal shader in this Mac Flow presentation.
+Layered drift, rotation and breathing retain micro/macro motion rather than
+replacing the animated experience with the static diagnostic background.
+
+The requested cadence remains 30 FPS idle / 60 FPS active. Low Power Mode caps
+active requests at 30 FPS. Hidden/ineligible surfaces freeze local layer time
+and resume from that phase; Reduce Motion presents a static state without
+transient motion. Actual compositor frame rate and GPU energy need separate
+measurement. The scene/window and feature visibility contract continues to
+control presentation only; timer state, history, save/sync and notifications
+retain their existing owners.
+
+The reason for choosing retained presentation is to let the system compositor
+advance the ongoing scene without an application frame callback. The preceding
+Mac A–B–A diagnostic isolated substantial process CPU in the combined animated
+stream path; it did not establish that shader math alone caused the load. The
+selected implementation has its own exact-build measurement and native-test
+record in Performance; pilot results do not establish every resource budget.
+
+Existing shared visual state, daily identity, Area palette and sequenced rest
+interaction semantics remain inputs. Mac-specific geometry and effects are not
+a claim of pixel equality with the previous shader. iPhone/iPad and Watch are
+unchanged by this decision; no experimental renderer or diagnostic switch is
+added to their UI. Earlier shader decisions and measurements remain historical.
+See [Architecture](ARCHITECTURE.md) for ownership and
+[Performance](PERFORMANCE.md) for bounded evidence. The subsequent ring-policy decision separates ordinary
+tick interpolation from mode-selection feedback.
+
+
+### 2026-11-28 — Mac timer-ring interpolation follows mode selection
+
+The Mac dashboard supplies `selectedMode` as the optional ring-animation trigger.
+`FlowTimerRingAnimationPolicy` renders ordinary elapsed-time ticks directly and
+retains the established smooth 380 ms interpolation when the user changes mode.
+Manual ±5-minute adjustments in a stable mode also update the ring directly;
+countdown values and command behavior are unchanged.
+An elapsed tick during that transition does not disable the in-flight mode
+feedback; another mode selection restarts the bounded transition window. Reduce
+Motion suppresses interpolation. The existing ordered 450 ms deferred mode save
+and rollback remain independent and unchanged.
+
+The shared presentation parameter defaults to `nil`, preserving existing behavior
+for callers that do not opt in; iPhone/iPad presentation is unchanged. No elapsed
+focus, ring segment coordinate, timer, persisted field or history rule changes.
+The policy lives outside the view and is independently testable.
+
+An isolated whole-fixture comparison with the retained compositor showed lower
+active process CPU when ring interpolation alone was disabled. Its distinct-PID,
+single-run scope does not establish final Production cost or explain all remaining
+active CPU. The reason for the policy is to keep mode-selection animation while
+avoiding a fresh geometry interpolation for each ordinary clock update. Final
+native/UI validation and exact-build performance evidence are separate gates in
+[Performance](PERFORMANCE.md).
+
+### 2026-11-30 — Mac Flow playback and area colours
+
+The dashboard owns the window and scroll visibility signal for the player,
+timeline and ribbon surface. Starting focus animates an exposed stream at zero
+Blocks, including while another control has keyboard focus. A hidden stream or
+Reduce Motion freezes the retained animation. One transform per lane carries
+motion between semantic changes.
+
+As in 1.5.0, credited focus supplies the weighted area palette before the first
+half Block. Early ribbons mix the palette pairs along their length. On a
+multicolour day, the two pairs slowly shift in opposite directions using
+retained gradient keyframes. A uniform lane has no colour animation. Growth
+changes their shape and gradually selects the seeded daily lane colours. A new
+palette enters from the right over 2.4 seconds. Colour-only changes reuse the
+paths and continuous motion already installed.
+
+### 2026-12-01 — Reuse prepared Tasks and Statistics across visits
+
+Mac and iOS retain a window's last prepared Tasks calendar and up to four Statistics
+presentations, including partial results. A tab switch changes visibility. Relevant
+committed changes and calendar policy changes determine which results need refreshing.
+Visible queries still validate local Task changes. Timers and Habit rules keep their
+existing owners. Hidden views cancel active reads and display clocks.
+
+### 2026-12-01 — Retire Toggl Track
+
+Version 1.5.1 retires the exporter described in D-046 and the subsequent 1.3.x
+and 1.4.x delivery decisions. Apple Reminders and Todoist retain their import,
+mapping and checkbox operations. Existing SwiftData and CloudKit field names
+stay compatible. The application leaves former credentials, queued exports
+and time entries at the provider untouched.
+
+### 2026-12-01 — Keep progress reconciliation idempotent
+
+Mac, iOS and Watch use the same reconciliation rule. Walk eligible sessions
+once for the requested Task and Area IDs. A segmented session credits each
+segment's own Task and Area. An older session with no segments uses its stored
+owners. Excluding every segment gives zero credit. An identical total preserves
+the Area timestamp and an existing unset duration. A complete calendar query
+can establish that duplicate repair has no work before fetching history.
+
+### 2026-12-01 — Refresh product widgets from committed changes
+
+Sampling the first visit to Tasks on Mac found both widget hosts hashing model
+collections during navigation. Both clients now refresh widgets from scoped
+save events, calendar changes and activation. Independent requests coalesce
+bursts of writes and discard results superseded during a read. A utility actor
+reads one scheduled date for Tasks and a 180-day contribution window for Dots.
+The same domain rules supply task ordering, titles and daily Flow totals.
+The extension consumes the existing App Group snapshot formats.
+
+### 2026-11-30 — iOS screen cards share scoped ownership with Mac (1.5.1)
+
+Accepted: Flow, Tasks, History, Areas, Statistics, Settings and Connectors retain
+their native platform shells and existing shared commands. A feature/scoped
+source supplies independent prepared card values; hidden presentation cancels
+queries, projections and display clocks while retaining window/workspace
+selection, drafts and caches. App-owned timer, sync, notification and explicit
+connector work keep their existing lifetimes. No persisted model, raw value,
+history or import contract changes.
+
+Mac and iOS use one retained Core Animation ribbon renderer/palette with thin
+AppKit/UIKit hosts. This extends the earlier Mac renderer decision to iPhone/iPad:
+empty-day motion begins immediately, credited focus supplies weighted Area
+colours, visibility freezes phase, and Reduce Motion/Low Power policies remain
+semantic inputs. Watch retains its Canvas implementation. The earlier dated
+Mac-only extraction and ring-policy records describe their original scope;
+this decision does not extend Mac ring interpolation policy to other callers.
+
+Areas prepares ordered active/archive groups and Project children on data/order
+changes. History prepares one report for summary and Task/Area breakdowns,
+keyed by exact period/search, calendar/day boundary and linked-model revision.
+Unresolved live rest refreshes on activation/input; minute deadlines apply only
+when the visible calendar renders a changing duration/rail. Static and aggregate
+views have no idle display deadline. An editor seeds live rest from the current
+record. Shared preference sections and per-provider connector cards keep local
+presentation state around existing application operations.
+
+On iOS 18+, one sidebar-adaptable tab hierarchy survives width changes. The iOS 17
+fallback keeps native tab navigation stacks inside one stable split-view detail;
+switching width changes controls rather than replacing feature state. Covered
+routes suspend presentation work, and onboarding inspection queries are scoped
+to the guide. The reason is to avoid duplicate sources, repeated projections and
+lost drafts while retaining native interaction and one source of product rules.
+
+See [Architecture](ARCHITECTURE.md#screen-data-and-card-ownership),
+[Feature development](FEATURE_DEVELOPMENT.md#existing-screen-patterns) and
+[Testing](TESTING.md#seven-screen-parity-acceptance). Acceptance of the design is
+not a claim of completed runtime QA, measured resource gains or release delivery.
+Actual checks and limits belong in [Release](RELEASE.md) and
+[Performance](PERFORMANCE.md).
+
+### 2026-12-03 — Custom Metal stream for Mac and iOS
+
+The default Mac, iPhone and iPad Flow views now present the Metal shader
+provided in `Flow-optimized.zip`. This replaces the earlier retained-renderer
+selection. The supplied shader is used verbatim. The dashboard continues
+to own visibility, timer state and credited Area colours. Watch renders the
+Canvas branch of the same surface.
+
+
+### 2026-12-04 — Native Metal submission for the Mac Flow stream
+
+The Mac Flow stream uses a MetalKit host to avoid per-frame SwiftUI view-graph
+and display-list submission. The original `flowStream` function remains intact;
+a vertex/fragment adapter calls it with the same inputs. The iOS SwiftUI host
+and Watch Canvas presentation retain their existing behavior.
+
+The native host preserves active/idle/Low Power cadence, phase continuity,
+visibility/Reduce Motion suspension, palette sweeps, break reactions and mode
+easing. Native accessibility exposes one image with the existing localized
+label/value. Initialization and runtime GPU failures select the original SwiftUI
+renderer. The native pipeline explicitly links the stitchable function.
+
+Offscreen comparisons established nonlinear sRGB uniforms and an unorm render
+target as the matching working space for the existing SwiftUI color effect;
+linear uniforms plus an sRGB render target altered the shader's color mixing.
+Regression tests cover pipeline availability and pixel correspondence. These
+checks do not establish mounted-display frame pacing, energy or CPU gains;
+actual measurement evidence belongs in [Performance](PERFORMANCE.md).
+
+### 2026-12-04 — Build the full Flow Dots history once per app launch
+
+Mac and iPhone/iPad schedule one background read of the 180-day history at
+process launch. Opening another scene or returning to the foreground reuses
+the cached snapshot. Starting an empty Flow session adds no focused time and
+does not invalidate Dots.
+
+While the process is running, coalesce changes to credited focus for about a
+minute and update the affected logical days. A date move can affect both its
+old and new day. Keep the last published snapshot available while work is
+pending. Events that would require a full scan, including unclassified remote
+imports, are reconciled on the next launch. This updates the Dots scheduling
+rules in D-025 and the 2026-12-01 widget decision.
+
+### 2026-12-04 — Decouple active timer adoption from general persistence repair
+
+Keep local timer commands and remote runtime adoption responsive while
+checking the Inbox, orphan or duplicate Tasks, and connector links in a
+separate background job. The runtime path keeps its short import-burst
+coalescing delay. Maintenance gets one deadline roughly a minute after the
+first eligible request. Events arriving during an active pass may require a
+trailing pass. The app has no periodic idle maintenance timer.
+
+Scan candidate records in pages of 32. Rest for at least 25 ms after a page
+and scale the rest to 15 times the preceding synchronous work duration. This
+limits how densely the checker schedules work. Wait one second before a
+confirmed repair. Match orphan Tasks against only the history referencing
+their IDs, retaining the complete history path for an actual Habit conflict.
+Use the canonical atomic
+repair when a candidate needs it so linked history, progress and stable
+identifiers remain consistent. A large confirmed repair can still take more
+work than a healthy-store check. Store notifications can arrive after a local
+command; identify their source when interpreting an individual trace.
+
+
+### 2026-12-05 — Immediate Mac timeline plan and anchored bar changes
+
+Accepted: the Mac dashboard projects the active endpoint from live command state,
+independent of the cached recorded-day input. Plan-only timer changes do not
+restart that input load. A clean-context mode commit is classified synchronously
+by exact save context and changed identifiers, before notification delivery moves
+to the main run loop. Only that known save and its exact successful runtime
+revision reuse the prior input revision. Dirty, mixed, unknown and remote saves,
+real history changes and day rollover keep normal invalidation.
+
+A fresh active focus plan uses a presentation-only shell with the real session
+and segment identities until the recorded projection includes it. It adds no
+credited time and observes the same app-day exclusion as the loaded projection.
+
+The Mac timeline advances its date with a visibility-scoped semantic deadline task
+using the existing minute/overtime schedule. Its visual tree is outside
+`TimelineView`: an isolated native host confirmed that a minute-cadence
+`TimelineView` left the insertion transition invisible after its expected end,
+while the same view rendered correctly without that wrapper. Mode, phase,
+visibility and planned-end preference changes restart only the date task.
+
+Mac series and session bars use a one-second left-anchored width/reveal transition
+for creation, growth, shortening and removal. Reduce Motion applies immediately.
+The iOS presentation, timer engine, credited time and persisted schema stay the
+same. Runtime verification is recorded separately from source review.
+
+
+Mac renders the decorative bars in a retained Core Animation layer tree. Each
+bar has its own local bounds and a position on the track. Its recorded and
+planned portions have independent round ends. Changes animate from the visible
+width, including when a second command interrupts the first. SwiftUI owns the
+accessible hit regions and popovers. Removal retains the last painted extent
+while it contracts to zero.
+
+Mac and iOS/iPadOS source reviewers agreed on this scoped contract. A 30 FPS
+capture of the running isolated Mac Demo verified insertion, extension,
+shortening and removal: the left edge stayed at 4 pixels while widths changed
+0 → 65 → 269 → 65 → 0 over approximately one second per action. This is Mac
+presentation evidence; iPhone/iPad runtime behavior was not changed or visually
+verified by this check. The date task derives each deadline from the current
+wall clock so a long system sleep does not replay missed presentation ticks.
+
+### 2026-12-07 — Animate History calendar record changes
+
+Use the Flow timeline’s one-second ease-in/ease-out timing vertically for
+calendar record insertion and removal. Keep the top edge fixed and clip the
+content so text retains its size. Keep the current calendar visible during
+a same-period data refresh so individual records can transition. Mac also
+previews open record drafts; iOS keeps the existing sheet interaction.
+
+### 2026-12-07 — Preview Production records in the wired iPhone beta
+
+The separately signed iPhone beta can display a user-selected snapshot of the
+Production Mac store. Each cold launch opens a fresh local working copy. Changes
+made while testing stay in the beta sandbox. Refreshing the preview requires a
+new export and transfer. The beta needs neither the Production App Group nor
+CloudKit or APNs entitlements. See [CloudKit](CLOUDKIT.md).
+
+### Cross-device mode changes for an existing iPhone Live Activity
+
+With server notifications enabled on both devices, a committed Mac mode change
+can update an existing iPhone Live Activity through ActivityKit APNs while the
+phone app is suspended. The push carries the committed runtime version, mode
+and timer interval. The extension keeps Task and Area presentation local.
+CloudKit continues to own durable session synchronization. A push changes only
+the presentation of the timer. Delivery depends on APNs and device eligibility.

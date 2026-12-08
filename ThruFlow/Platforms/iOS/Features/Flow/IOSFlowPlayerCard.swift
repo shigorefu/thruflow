@@ -1,6 +1,41 @@
 #if os(iOS)
 import SwiftUI
 
+/// Keeps viewport changes local to the player; commands remain workspace-owned.
+struct IOSFlowPlayerSection: View {
+    @Environment(\.calendar) private var calendar
+    @Environment(\.appDayBoundary) private var dayBoundary
+    @EnvironmentObject private var activeFlowStore: ActiveFlowStore
+    @State private var exposed = false
+    let cards: IOSFlowDashboardCards
+    let isVisible: Bool
+    let onOpenContextPicker: () -> Void
+    let onEditTodo: (Todo) -> Void
+    let onToggleTodoCompletion: (Todo) -> Void
+    let onSelectMode: (FlowMode) -> Void
+    let onTransportAction: (FlowTimerPanelAction) -> Void
+
+    var body: some View {
+        IOSFlowPlayerCard(
+            isVisible: isVisible && exposed,
+            wallClockRevision: cards.wallClockRevision,
+            selectedTodo: cards.selectedTodo,
+            selectedArea: cards.selectedArea,
+            tint: activeFlowStore.isBreakPhase ? .secondary : Color(hex: cards.selectedArea?.colorHex ?? "#007AFF"),
+            onOpenContextPicker: onOpenContextPicker,
+            onEditTodo: onEditTodo,
+            onToggleTodoCompletion: onToggleTodoCompletion,
+            onSelectMode: onSelectMode,
+            onTransportAction: onTransportAction,
+            onAppDayChange: { date in
+                let day = dayBoundary.day(containing: date, calendar: calendar)
+                if cards.requestedAppDay != day { cards.requestedAppDay = day }
+            }
+        )
+        .onIOSFlowViewportChange { exposed = $0 }
+    }
+}
+
 struct IOSFlowPlayerCard: View {
     @Environment(\.appDayBoundary) private var dayBoundary
     @Environment(\.calendar) private var calendar
@@ -20,7 +55,7 @@ struct IOSFlowPlayerCard: View {
 
     var body: some View {
         FlowTimerPanelShell(style: .mobile) {
-            TimelineView(displaySchedule) { tick in
+            FlowPlayerTimeline(displaySchedule) { tick in
                 let now = tick.date
                 FlowTimerPresentation(
                     progress: activeFlowStore.phaseProgress(now: now),
@@ -37,16 +72,17 @@ struct IOSFlowPlayerCard: View {
         } mode: {
             modePicker
         } controls: {
-            TimelineView(FlowPlayerSchedule.overtime(
-                for: isVisible ? activeFlowStore.timerState : nil,
-                revision: wallClockRevision
+            FlowPlayerTimeline(FlowPlayerSchedule.overtime(
+                for: activeFlowStore.timerState,
+                revision: wallClockRevision,
+                active: isVisible
             )) { tick in
                 controls(now: tick.date)
             }
         }
         .background {
             if isVisible {
-                TimelineView(FlowPlayerSchedule.appDay(dayBoundary, calendar, revision: wallClockRevision)) { tick in
+                FlowPlayerTimeline(FlowPlayerSchedule.appDay(dayBoundary, calendar, revision: wallClockRevision)) { tick in
                     Color.clear
                         .task(id: dayBoundary.day(containing: tick.date, calendar: calendar)) {
                             onAppDayChange(tick.date)
@@ -87,7 +123,7 @@ struct IOSFlowPlayerCard: View {
         } progress: {
             Group {
                 if let todo = selectedTodo {
-                    TimelineView(taskProgressSchedule(for: todo)) { tick in
+                    FlowPlayerTimeline(taskProgressSchedule(for: todo)) { tick in
                         TodoProgressControl(
                             todo: todo,
                             additionalFocusSeconds: activeTodoFocusSeconds(at: tick.date)
@@ -128,7 +164,7 @@ struct IOSFlowPlayerCard: View {
     }
 
     private var displaySchedule: FlowPlayerSchedule {
-        .display(for: isVisible ? activeFlowStore.timerState : nil)
+        .display(for: activeFlowStore.timerState, active: isVisible)
     }
 
     private func taskProgressSchedule(for todo: Todo) -> FlowPlayerSchedule {

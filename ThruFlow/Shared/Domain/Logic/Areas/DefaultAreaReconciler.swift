@@ -1,12 +1,12 @@
 import Foundation
 import SwiftData
 
-struct DefaultAreaReconciliationResult: Equatable {
+nonisolated struct DefaultAreaReconciliationResult: Equatable {
     var canonicalID: UUID
     var archivedDuplicateCount: Int
 }
 
-struct DefaultAreaReconciler {
+nonisolated struct DefaultAreaReconciler {
     @discardableResult
     func reconcile(
         modelContext: ModelContext,

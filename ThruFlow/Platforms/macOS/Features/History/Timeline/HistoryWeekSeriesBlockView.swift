@@ -3,6 +3,8 @@ import AppKit
 import SwiftUI
 
 struct HistoryWeekSeriesBlockView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     let block: HistoryCalendarSeriesBlock
     let action: () -> Void
 
@@ -63,7 +65,8 @@ struct HistoryWeekSeriesBlockView: View {
         return Rectangle()
             .fill(item.kind == .rest ? Color.secondary.opacity(0.55) : Color(hex: item.displayColorHex))
             .frame(height: segmentHeight)
-            .offset(y: y)
+            .transition(reduceMotion ? .identity : .historyCalendarRecord)
+            .calendarBlockOrigin(x: 0, y: y)
     }
 
     private var helpText: String {

@@ -12,11 +12,12 @@ struct TasksView: View {
     @Environment(\.locale) private var locale
     @Environment(\.appDayBoundary) private var dayBoundary
     @Environment(\.modelContext) private var modelContext
-    @EnvironmentObject private var activeFlowStore: ActiveFlowStore
 
     let initialFilter: TaskCalendarFilter
     var filterRevision = 0
     var isVisible = true
+    var isWindowVisible = true
+    private var presentationActive: Bool { isVisible && isWindowVisible }
     private let onFirstRows: () -> Bool
 
     @State private var data: MacTasksData?
@@ -25,17 +26,7 @@ struct TasksView: View {
     @State private var loadFailed = false
 
     @State private var editingTodo: Todo?
-    @State private var newTodoTitle = ""
-    @State private var newTodoAreaID: UUID?
-    @State private var newTodoProject: Project?
-    @State private var newTodoVolume: QuickTodoVolume = .unspecified
-    @State private var newTodoPriority: TodoPriority = .medium
-    @State private var newTodoIsRoomIfPossible = false
     @State private var newTodoDateOption: QuickTodoDate = .today
-    @State private var newTodoTimeMinutes: Int?
-    @State private var newTodoReminderEnabled = false
-    @State private var newTodoHashtags: [String] = []
-    @State private var newTodoError: String?
     @State private var anchorDate = Calendar.current.startOfDay(for: .now)
     @State private var selectedDate = Calendar.current.startOfDay(for: .now)
     @State private var calendarRange: TaskCalendarRange = .oneDay
@@ -45,18 +36,22 @@ struct TasksView: View {
     @State private var moveError: String?
     @State private var backlogInspectorMode: MacTaskBacklogMode?
     @State private var hasPerformedInitialMaterialization = false
-    @State private var calendarDayRevision = 0
+    @State private var completedMaterializationID: MacRequiredTodoMaterializationID?
+    @State private var wallClockRevision = Date.now
+    @State private var persistenceRevision = 0
     @AppStorage("today.groupOrder") private var groupOrderRaw = TasksTodoGroup.defaultOrderRaw
 
     init(
         initialFilter: TaskCalendarFilter = .all,
         filterRevision: Int = 0,
         isVisible: Bool = true,
+        isWindowVisible: Bool = true,
         onFirstRows: @escaping () -> Bool = { true }
     ) {
         self.initialFilter = initialFilter
         self.filterRevision = filterRevision
         self.isVisible = isVisible
+        self.isWindowVisible = isWindowVisible
         self.onFirstRows = onFirstRows
         _taskFilter = State(initialValue: initialFilter)
     }
@@ -64,6 +59,12 @@ struct TasksView: View {
     private var areas: [Area] { data?.areas ?? [] }
     private var todos: [Todo] { data?.todos ?? [] }
     private var projects: [Project] { data?.projects ?? [] }
+    private var hasCurrentData: Bool {
+        guard let revision = data?.revision, !loadFailed else { return false }
+        return revision.calendar == calendar && revision.dayBoundary == dayBoundary &&
+            revision.logicalDay == dayBoundary.day(containing: wallClockRevision, calendar: calendar) &&
+            revision.persistenceRevision == persistenceRevision
+    }
 
     private var revealsRows: Bool {
         guard isVisible, let rowRevealDeadline else { return false }
@@ -111,26 +112,11 @@ struct TasksView: View {
 
     var body: some View {
         let snapshot = data?.snapshot
-        VStack(spacing: 0) {
-            if isSearching {
-                if snapshot != nil {
-                    TasksSearchResults(
-                        searchText: searchText,
-                        searchSections: searchSections,
-                        row: draggableTodoRow
-                    )
-                } else {
-                    loadStatus
-                }
-            } else {
-                tasksWorkspace(snapshot: snapshot)
-            }
-        }
+        tasksWorkspace(snapshot: snapshot)
         .toolbar {
             if isVisible {
-                ToolbarItem(placement: .principal) {
-                    taskFilterPicker
-                        .fixedSize(horizontal: true, vertical: false)
+                ToolbarItem(placement: .primaryAction) {
+                    taskFilterMenu
                 }
 
                 ToolbarItem(placement: .primaryAction) {
@@ -156,6 +142,10 @@ struct TasksView: View {
                     .fixedSize(horizontal: true, vertical: true)
                 }
 
+                if #available(macOS 26.0, *) {
+                    ToolbarSpacer(.fixed, placement: .primaryAction)
+                }
+
                 ToolbarItem(placement: .primaryAction) {
                     MacToolbarSearchControl(
                         text: $searchText,
@@ -164,28 +154,7 @@ struct TasksView: View {
                 }
             }
         }
-        .safeAreaInset(edge: .bottom) {
-            MessengerTodoComposer(
-                title: $newTodoTitle,
-                selectedAreaID: $newTodoAreaID,
-                selectedProject: $newTodoProject,
-                volume: $newTodoVolume,
-                priority: $newTodoPriority,
-                isRoomIfPossible: $newTodoIsRoomIfPossible,
-                dateOption: $newTodoDateOption,
-                timeMinutes: $newTodoTimeMinutes,
-                reminderEnabled: $newTodoReminderEnabled,
-                hashtags: $newTodoHashtags,
-                areas: visibleAreas,
-                validationMessage: newTodoError,
-                suggestionTodos: todos,
-                allowsSubmission: snapshot != nil,
-                onSubmit: createInlineTodo
-            )
-        }
-        .sheet(item: $editingTodo) { todo in
-            TodoFormView(mode: .edit(todo))
-        }
+        .macTaskEditor(item: $editingTodo)
         .inspector(isPresented: backlogInspectorIsPresented) {
             Group {
                 if let snapshot {
@@ -212,54 +181,30 @@ struct TasksView: View {
             Text(moveError ?? "")
         }
         .background {
-            if isVisible && startsDataSource {
-                MacTasksDataSource(dayRevision: calendarDayRevision) { result in
+            MacTasksChangeObserver(
+                active: presentationActive, clock: $wallClockRevision,
+                persistenceRevision: $persistenceRevision
+            )
+            taskPreparation
+            if presentationActive && startsDataSource {
+                MacTasksDataSource(
+                    now: wallClockRevision,
+                    persistenceRevision: persistenceRevision,
+                    retainedData: data
+                ) { result in
                     switch result {
                     case .success(let newData):
                         if data == nil, isVisible, !newData.snapshot.activeTodos.isEmpty, onFirstRows() {
                             rowRevealDeadline = ContinuousClock.now.advanced(by: .milliseconds(350))
                         }
-                        data = newData
-                        loadFailed = false
+                        if data?.revision != newData.revision { data = newData }
+                        if loadFailed { loadFailed = false }
                     case .failure(let error):
                         loadFailed = true
                         PersistenceIssueCenter.shared.log(error, operation: .dataLoad)
                     }
                 }
             }
-        }
-        .onChange(of: isVisible) { _, visible in
-            if !visible {
-                startsDataSource = false
-                rowRevealDeadline = nil
-            }
-        }
-        .task(id: isVisible) {
-            guard isVisible else { return }
-            if !hasPerformedInitialMaterialization {
-                alignInitialSelectionWithCurrentAppDay()
-                selectComposerDate(selectedDate)
-            }
-            await Task.yield()
-            guard !Task.isCancelled else { return }
-            startsDataSource = true
-        }
-        .task(id: isVisible && snapshot != nil) {
-            guard isVisible, snapshot != nil, !hasPerformedInitialMaterialization else { return }
-            await Task.yield()
-            guard !Task.isCancelled else { return }
-            ensureRequiredTodosForVisibleDates(reconcilesDuplicates: true)
-            hasPerformedInitialMaterialization = true
-        }
-        .task(id: isVisible ? requiredTodoMaterializationID : nil) {
-            guard isVisible, hasPerformedInitialMaterialization else { return }
-            do {
-                try await Task.sleep(for: .milliseconds(180))
-            } catch {
-                return
-            }
-            guard !Task.isCancelled else { return }
-            ensureRequiredTodosForVisibleDates(reconcilesDuplicates: false)
         }
         .onChange(of: filterRevision) { _, _ in
             taskFilter = initialFilter
@@ -274,14 +219,50 @@ struct TasksView: View {
         }
         .onChange(of: taskFilter) { _, _ in rowRevealDeadline = nil }
         .onChange(of: isSearching) { _, _ in rowRevealDeadline = nil }
-        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
-            if isVisible { calendarDayRevision += 1 }
-        }
         .onTapGesture {
 #if os(macOS)
             MacOSFocusController.dismissCurrentEditor()
 #endif
         }
+    }
+
+    private var taskPreparation: some View {
+        let request = presentationActive && hasCurrentData ? requiredTodoMaterializationID : nil
+        return Color.clear
+            .onChange(of: presentationActive) { _, visible in
+                if !visible {
+                    startsDataSource = false
+                    rowRevealDeadline = nil
+                }
+            }
+            .task(id: presentationActive) {
+                guard presentationActive else { return }
+                wallClockRevision = .now
+                if !hasPerformedInitialMaterialization {
+                    alignInitialSelectionWithCurrentAppDay()
+                    selectComposerDate(selectedDate)
+                }
+                await Task.yield()
+                guard !Task.isCancelled else { return }
+                startsDataSource = true
+            }
+            .task(id: request) {
+                guard let request, completedMaterializationID != request else { return }
+                if hasPerformedInitialMaterialization {
+                    do {
+                        try await Task.sleep(for: .milliseconds(180))
+                    } catch { return }
+                } else {
+                    await Task.yield()
+                }
+                guard !Task.isCancelled, hasCurrentData else { return }
+                if ensureRequiredTodosForVisibleDates(reconcilesDuplicates: !hasPerformedInitialMaterialization) {
+                    hasPerformedInitialMaterialization = true
+                    completedMaterializationID = request
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder
@@ -296,20 +277,25 @@ struct TasksView: View {
         }
     }
 
-    private var taskFilterPicker: some View {
-        Picker(String(localized: "フィルター"), selection: $taskFilter) {
-            ForEach(TaskCalendarFilter.allCases) { option in
-                Text(option.displayName).tag(option)
+    private var taskFilterMenu: some View {
+        Menu {
+            Picker(String(localized: "フィルター"), selection: $taskFilter) {
+                ForEach(TaskCalendarFilter.allCases) { option in
+                    Text(option.displayName).tag(option)
+                }
             }
+            .pickerStyle(.inline)
+        } label: {
+            Label(String(localized: "フィルター"), systemImage: "line.3.horizontal.decrease")
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .accessibilityLabel(String(localized: "フィルター"))
+        .labelStyle(.iconOnly)
+        .help(String(localized: "フィルター"))
         .accessibilityValue(taskFilter.displayName)
     }
 
     private func tasksWorkspace(snapshot: TaskCalendarSnapshot?) -> some View {
         TasksCalendarWorkspace(
+            showsCalendar: !isSearching,
             title: taskPeriodTitle,
             snapshot: snapshot,
             taskFilter: taskFilter,
@@ -320,11 +306,31 @@ struct TasksView: View {
             onNext: { moveTaskPeriod(by: 1) },
             onDropPayload: moveTaskPayload
         ) {
-            if let snapshot {
-                boardContent(snapshot: snapshot)
-                    .productContentFade(on: calendarRange)
-            } else {
-                loadStatus
+            VStack(spacing: 0) {
+                if let snapshot {
+                    if isSearching {
+                        TasksSearchResults(
+                            searchText: searchText,
+                            searchSections: searchSections,
+                            row: draggableTodoRow
+                        )
+                    } else {
+                        boardContent(snapshot: snapshot)
+                            .productContentFade(on: calendarRange)
+                    }
+                } else {
+                    loadStatus
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .bottom) {
+                MacInlineTaskComposer(
+                    areas: visibleAreas,
+                    defaultSuggestionAreaID: DefaultAreas.existingTaskInbox(in: activeAreas)?.id,
+                    suggestionHistory: data?.suggestionHistory ?? .empty,
+                    dateOption: $newTodoDateOption,
+                    allowsSubmission: snapshot != nil
+                )
             }
         }
     }
@@ -369,8 +375,7 @@ struct TasksView: View {
                 onSelectDate: selectDate,
                 onToggle: toggleTodo,
                 onEdit: { editingTodo = $0 },
-                onStartFlow: startFlow,
-                onDelete: deleteTodo,
+                onError: { moveError = $0 },
                 onMove: { todo, date in
                     _ = moveTodo(todo, to: date)
                 }
@@ -384,6 +389,8 @@ struct TasksView: View {
                 filter: taskFilter,
                 searchQuery: taskSearchQuery,
                 onSelectDate: openDay,
+                onEdit: { editingTodo = $0 },
+                onError: { moveError = $0 },
                 onMove: moveTodo
             )
         }
@@ -548,16 +555,11 @@ struct TasksView: View {
 
     private func toggleTodo(_ todo: Todo) {
         guard todo.setManuallyCompleted(!todo.isCompleted) else { return }
-        _ = modelContext.saveReporting(.taskUpdate)
-    }
-
-    private func startFlow(_ todo: Todo) {
-        activeFlowStore.configure(area: todo.area, todo: todo)
-    }
-
-    private func deleteTodo(_ todo: Todo) {
-        todo.softDelete()
-        _ = modelContext.saveReporting(.taskUpdate)
+        guard modelContext.saveReporting(.taskUpdate) else { return }
+        if !todo.isArchived, !todo.isDeleted,
+           todo.externalTaskLink?.completionChanges?.isEmpty == false {
+            ConnectorUserActionCenter.taskCompletionCommitted(todoIDs: [todo.id], modelContext: modelContext)
+        }
     }
 
     @discardableResult
@@ -610,7 +612,8 @@ struct TasksView: View {
                 plannedAmount: todo.plannedAmount,
                 actualProgress: todo.actualProgress,
                 focusDurationSeconds: todo.focusDurationSeconds
-            )
+            ),
+            onOpen: { editingTodo = todo }
         )
         .contextMenu {
             MacTaskContextMenu(todo: todo, onEdit: { editingTodo = todo }, onError: { moveError = $0 })
@@ -662,49 +665,11 @@ struct TasksView: View {
         _ = modelContext.saveReporting(.taskUpdate)
     }
 
-    private func createInlineTodo() -> Bool {
-        let draft = TodoDraft(
-            title: newTodoTitle,
-            hashtags: newTodoHashtags,
-            area: area(for: newTodoAreaID),
-            project: newTodoProject,
-            measurement: newTodoVolume.measurement,
-            priority: newTodoPriority,
-            isRoomIfPossible: newTodoPriority == .low && newTodoIsRoomIfPossible,
-            plannedAmount: newTodoVolume.plannedAmount,
-            scheduledDate: newTodoDateOption.resolvedDate(
-                calendar: calendar,
-                dayBoundary: dayBoundary
-            ),
-            scheduledTimeMinutes: newTodoTimeMinutes,
-            reminderEnabled: newTodoReminderEnabled
-        )
-        do {
-            let todo = try TaskEditingService().save(draft: draft, modelContext: modelContext)
-            if todo.reminderEnabled { TaskReminderAuthorization.requestForUserAction() }
-        } catch TaskEditingError.validation(let errors) {
-            newTodoError = errors.map(\.localizedDescription).joined(separator: "\n")
-            return false
-        } catch {
-            newTodoError = String(localized: "記録を保存できませんでした。")
-            return false
-        }
-
-        newTodoTitle = ""
-        newTodoHashtags = []
-        newTodoTimeMinutes = nil
-        newTodoReminderEnabled = false
-        if newTodoPriority != .low {
-            newTodoIsRoomIfPossible = false
-        }
-        newTodoError = nil
-        return true
-    }
-
+    @discardableResult
     private func ensureRequiredTodosForVisibleDates(
         now: Date = .now,
         reconcilesDuplicates: Bool
-    ) {
+    ) -> Bool {
         let today = dayBoundary.day(containing: now, calendar: calendar)
         let dates = visibleDates
             .filter { $0 >= today }
@@ -713,7 +678,7 @@ struct TasksView: View {
             }
             .sorted()
 
-        guard !dates.isEmpty else { return }
+        guard !dates.isEmpty else { return true }
 
         do {
             _ = try HabitTodoMaterializer(
@@ -725,11 +690,14 @@ struct TasksView: View {
                 modelContext: modelContext,
                 now: now,
                 knownTodos: todos,
+                knownTodosAreComplete: true,
                 reconcilesDuplicates: reconcilesDuplicates
             )
+            return true
         } catch {
             modelContext.rollback()
             PersistenceIssueCenter.shared.report(error, operation: .habitMaterialization)
+            return false
         }
     }
 
@@ -765,7 +733,10 @@ struct TasksView: View {
                     areaUpdatedAt: $0.area?.updatedAt, areaArchivedAt: $0.area?.archivedAt
                 )
             }.sorted { $0.id.uuidString < $1.id.uuidString },
-            calendarDayRevision: calendarDayRevision
+            calendar: calendar,
+            dayBoundary: dayBoundary,
+            logicalDay: dayBoundary.day(containing: wallClockRevision, calendar: calendar),
+            recordsRevision: data?.revision
         )
     }
 
@@ -775,11 +746,6 @@ struct TasksView: View {
         let appToday = dayBoundary.day(containing: now, calendar: calendar)
         selectedDate = appToday
         anchorDate = appToday
-    }
-
-    private func area(for id: UUID?) -> Area? {
-        guard let id else { return nil }
-        return visibleAreas.first { $0.id == id }
     }
 }
 
@@ -793,7 +759,10 @@ private struct MacRequiredTodoMaterializationID: Hashable {
     let visibleDates: [Date]
     let habitRevisions: [MacHabitMaterializationRevision]
     let projectRevisions: [MacProjectHabitMaterializationRevision]
-    let calendarDayRevision: Int
+    let calendar: Calendar
+    let dayBoundary: AppDayBoundary
+    let logicalDay: Date
+    let recordsRevision: MacTasksDataRevision?
 }
 
 private struct MacProjectHabitMaterializationRevision: Hashable {
@@ -813,5 +782,6 @@ private struct MacHabitMaterializationRevision: Hashable {
 #Preview {
     TasksView()
         .environmentObject(ActiveFlowStore())
+        .environmentObject(MacEditorWindows())
         .modelContainer(for: [Area.self, Todo.self, FlowSession.self, FlowSegment.self, FlowBreak.self], inMemory: true)
 }

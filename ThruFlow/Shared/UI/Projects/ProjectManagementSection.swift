@@ -71,6 +71,10 @@ struct ProjectManagementSection<TaskEditor: View>: View {
 }
 
 struct ProjectDetailView<TaskEditor: View>: View {
+#if os(macOS)
+    @EnvironmentObject private var editorWindows: MacEditorWindows
+    @Environment(\.openWindow) private var openWindow
+#endif
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(\.calendar) private var calendar
@@ -130,9 +134,21 @@ struct ProjectDetailView<TaskEditor: View>: View {
         .sheet(isPresented: $isEditingProject) {
             if let area = project.area { ProjectEditorView(area: area, project: project) }
         }
+#if os(macOS)
+        .onChange(of: taskRoute?.id) { _, _ in
+            guard let route = taskRoute else { return }
+            editorWindows.open(.task(.init(
+                mode: route.todo.map(TodoFormView.Mode.edit) ?? .create,
+                fixedArea: route.todo == nil ? project.area : nil,
+                project: project
+            )), using: openWindow)
+            taskRoute = nil
+        }
+#else
         .sheet(item: $taskRoute) { route in
             taskEditor(route.todo, project)
         }
+#endif
     }
     private func taskRow(_ todo: Todo) -> some View {
         Button { taskRoute = ProjectTaskRoute(todo: todo) } label: {

@@ -4,9 +4,8 @@
 
 Mac and iOS use `Shared/Application/Notifications/NotificationDeliveryRuntime`
 for Flow completion, break completion, running-too-long alerts, and Task
-reminders. SwiftData/CloudKit and the timer remain authoritative. This service
-is not a timer, synchronization replacement, Matrix chat bot, or ActivityKit
-push provider. Watch remains local-only; widgets keep their snapshot contract.
+reminders. SwiftData/CloudKit and the timer remain authoritative. The service delivers ordinary alerts and, for supported iPhone clients, a separate
+ActivityKit update at the overtime boundary. Watch remains local-only; widgets keep their snapshot contract.
 
 At scheduling time the app installs a local notification first. After an
 explicit durable server acceptance, a still-future local request becomes a
@@ -28,10 +27,59 @@ Focus are not treated as failed delivery.
 
 A per-installation random capability is stored in nonsynchronizing Keychain;
 there is no shared secret embedded in the app and no new user account. Mac and
-iOS enroll independently. Changes made on another device reach that device's
-notification schedule through existing CloudKit exchange, not through a new
-server-wide user identity. The server cannot instantly cancel an offline
+iOS enroll independently. Ordinary alert schedules adopt changes on another device through existing
+CloudKit exchange. Live Activity mode changes use the per-session channel below. The server cannot instantly cancel an offline
 second device's old schedule.
+
+## Live Activity overtime on iPhone
+
+An eligible running Live Activity registers its own ActivityKit push token and
+the current timer interval through the authenticated installation API. The
+server schedules a silent ActivityKit update for one second after the planned
+end. The widget renders the elapsed overtime from that end date, so a late
+delivery shows the elapsed time immediately. Fixed focus periods and running
+breaks support overtime. Adaptive focus waits for the existing extension
+decision. Pausing or ending the timer invalidates the pending boundary.
+
+The boundary has its own schedule revision and token. It does not replace the
+ordinary completion alert or change the local safety notification. The server
+sends timer metadata only. Task and Area names, emoji and colors used to render
+the Live Activity are kept on the device. A compatible iPhone app, an enabled
+Live Activity, server delivery, and a usable activity push token are required.
+Enrollment advertises `liveActivitySupported` for iOS and reports provider
+readiness separately through `liveActivityReady`. A compatible client sends
+`PUT /v1/installations/<id>/live-activity` using the existing installation
+credential. The body contains `revision` and one `event`, or JSON null to
+cancel. An authenticated cancellation can succeed during a provider outage.
+The enrollment response returns the accepted `liveActivityRevision` separately
+from the ordinary alert revision. Older clients keep their existing alert schedule. APNs acceptance does not
+establish that a locked device displayed an update.
+
+## Mac mode changes on an active iPhone Live Activity
+
+When both devices enable remote delivery, the Mac can push a committed mode
+change to an already-running iPhone Live Activity. The enrollment response
+advertises `flowModeSupported`. Compatible clients derive a per-session
+capability from a synchronizable Keychain secret shared by the user's devices.
+The channel is independent of installation credentials. A session UUID alone
+cannot authorize a change. Clients without the capability retain ordinary
+CloudKit reconciliation and the original iPhone overtime schedule.
+
+The iPhone includes the channel, ordered runtime stamp, remaining seconds and
+progress in its existing `/live-activity` registration. A Mac sends the same
+timer projection, without an iPhone token, to its own authenticated
+`PUT /v1/installations/<id>/flow-mode` endpoint. The service compares the
+runtime timestamp, revision and mutation UUID, delivers a silent ActivityKit
+update and replaces the previous overtime deadline atomically. Adaptive focus
+and paused timers have no overtime delivery. A later iPhone registration can
+adopt an earlier Mac publication; the service retains one latest registration
+or publication per installation. Channel digests and timer routing metadata
+remain inside the service. Task names, Area names, emoji and the shared secret
+never enter the request. A null registration or installation revocation removes
+the receiving route. Cleanup drops inactive channel metadata after 24 hours.
+Rapid successive timer changes coalesce across APNs whole-second timestamps.
+ActivityKit delivery and presentation depend on iOS and
+APNs; an alert receipt cannot establish lock-screen rendering.
 
 ## Per-device server preference
 
@@ -216,3 +264,59 @@ required-reason privacy manifest. The macOS and iOS reviewers agreed on the
 server-only preference contract and final source; the localization reviewer
 agreed on its five new strings in all five supported locales. Physical-device
 delivery and exact production-signed exports remain unverified.
+
+
+## Modernization verification — 2026-11-28
+
+The backend worker now waits for committed queue changes or its nearest
+scheduled/retry/maintenance deadline instead of quarter-second SQLite polling.
+The single-owner lock, retained transport result and lost-wakeup protection are
+described in [the service guide](../server/notifications/README.md). Existing
+HTTP shutdown polling and Docker health checks remain. No deployment was made.
+
+Forty backend tests passed using `THRUFLOW_HTTP_TEST_TRANSPORT=memory`; the
+sandbox prevented localhost socket binding (`EPERM`), so actual socket integration
+remains unverified. A two-second isolated empty queue reduced claim calls from
+8 to 1 and SQLite statements from 20 to 7, including startup maintenance. This
+is an operation-count comparison, not CPU/energy or live delivery evidence.
+See [Performance](PERFORMANCE.md#isolated-notification-worker-comparison).
+
+The signed local macOS Release app uses Production CloudKit but development
+APNs entitlement. Neither that build nor the isolated backend tests establish
+Production APNs acceptance, signed device delivery, Live Activity updates or
+cross-device exchange.
+
+## Production verification — 2026-12-07
+
+The notification service was updated in place. Its previous image, source and
+a consistency-checked SQLite backup were retained on the host. The running
+container matched the tested server source (SHA-256
+`11ed45ef6e4f735246acc57f8bf9ff4dd6f4181e391b33704c5e6d40f9290312`).
+All 51 backend tests passed in the candidate Linux container. A local upgrade
+fixture using the previously deployed schema preserved an ordinary pending
+alert and its revision. All 735 app unit tests passed on macOS.
+
+Over public HTTPS, a disposable iOS installation enrolled, registered a future
+Live Activity boundary, updated its ordinary schedule, cancelled the boundary
+and read back both revisions. The test revoked the installation before the
+deadline. The public health endpoint reported ready afterward. An iOS simulator
+decoded the server-generated ActivityKit content state and verified elapsed
+overtime, local task identity and rejection of a late update after pause.
+
+This rollout deployed only the server. A compatible iPhone build must start a
+push-enabled activity before a real device can receive the new update. Locked
+device delivery and the visual transition have not been verified on hardware.
+
+### Cross-device mode relay verification — 2026-12-07
+
+The notification service was upgraded after 56 isolated Linux backend tests.
+Opening the previous schema with the upgraded binary preserved pending ordinary
+alerts and Live Activity boundaries. The production host kept the previous image,
+source and a verified SQLite backup. The service passed HTTPS health, authenticated
+mode publication, receiver registration, cancellation, and rejection of invalid
+credentials. The running server source SHA-256 was
+`3b65439ae2646ca29c14a03aac166c45675a7c345f222278986e67c6d1386eea`.
+
+On an iPhone simulator the real ActivityKit content type decoded a mode push
+generated by the Python provider, used its new deadline, retained the local task
+title and rejected an obsolete registration. This check used an isolated fixture.

@@ -16,14 +16,16 @@ struct PersistenceErrorHandlingTests {
     }
 
     @Test func successfulSaveDoesNotPublishAnIssue() throws {
-        let container = AppModelContainerFactory.make()
+        let schema = AppModelContainerFactory.schema
+        let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        let container = try ModelContainer(for: schema, configurations: [configuration])
         let context = ModelContext(container)
         let center = PersistenceIssueCenter()
         context.insert(Area(name: "仕事", type: .neutral))
 
         #expect(center.save(context, operation: .areaUpdate))
         #expect(center.currentIssue == nil)
-        #expect(try context.fetch(FetchDescriptor<Area>()).count == 1)
+        #expect(try ModelContext(container).fetchCount(FetchDescriptor<Area>()) == 1)
     }
 
     @Test func userDataPersistenceDoesNotSilentlyDiscardErrors() throws {

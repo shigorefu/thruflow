@@ -6,17 +6,10 @@ struct IOSHistoryDayStrip: View {
     @Environment(\.locale) private var locale
 
     @Binding var selectedDate: Date
-    let sessions: [FlowSession]
-    let visibleAreaTypes: Set<AreaType>?
+    let activityIndex: IOSHistoryActivityColorIndex
     let onWindowChange: (DateInterval) -> Void
 
     var body: some View {
-        let activityIndex = IOSHistoryActivityColorIndex(
-            sessions: sessions,
-            visibleAreaTypes: visibleAreaTypes,
-            calendar: calendar
-        )
-
         IOSScrollablePeriodStrip(
             selectedDate: $selectedDate,
             unit: .day,
@@ -58,17 +51,10 @@ struct IOSHistoryWeekStrip: View {
     @Environment(\.locale) private var locale
 
     @Binding var selectedDate: Date
-    let sessions: [FlowSession]
-    let visibleAreaTypes: Set<AreaType>?
+    let activityIndex: IOSHistoryActivityColorIndex
     let onWindowChange: (DateInterval) -> Void
 
     var body: some View {
-        let activityIndex = IOSHistoryActivityColorIndex(
-            sessions: sessions,
-            visibleAreaTypes: visibleAreaTypes,
-            calendar: calendar
-        )
-
         IOSScrollablePeriodStrip(
             selectedDate: $selectedDate,
             unit: .week,
@@ -120,7 +106,7 @@ struct IOSHistoryWeekStrip: View {
 }
 
 @MainActor
-private struct IOSHistoryActivityColorIndex {
+struct IOSHistoryActivityColorIndex {
     private(set) var byDay: [Date: [String]] = [:]
     private(set) var byWeek: [Date: [String]] = [:]
     private var seenByDay: [Date: Set<String>] = [:]

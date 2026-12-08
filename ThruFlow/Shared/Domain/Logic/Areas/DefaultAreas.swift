@@ -5,11 +5,25 @@
 //
 
 import Foundation
+import SwiftData
 
-enum DefaultAreas {
+nonisolated enum DefaultAreas {
     static let taskInboxName = String(localized: "その他")
     static let taskInboxSymbol = "📝"
     static let taskInboxColorHex = "#007AFF"
+
+    /// Watch can start immediately when no usable Area exists. This is an
+    /// existence check, never the general duplicate/history reconciliation.
+    @discardableResult
+    static func bootstrapIfNoActiveArea(modelContext: ModelContext, now: Date = .now) throws -> Area? {
+        var descriptor = FetchDescriptor<Area>(predicate: #Predicate { $0.archivedAt == nil })
+        descriptor.fetchLimit = 1
+        guard try modelContext.fetch(descriptor).isEmpty else { return nil }
+        let inbox = makeTaskInbox(now: now)
+        modelContext.insert(inbox)
+        try modelContext.save()
+        return inbox
+    }
 
     static func makeTaskInbox(now: Date = .now) -> Area {
         Area(

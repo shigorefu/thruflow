@@ -2,6 +2,8 @@
 import SwiftUI
 
 struct IOSHistoryChronologicalTimeline: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     let items: [HistoryCalendarItem]
     let gapInterval: DateInterval?
     var isEmbedded = false
@@ -17,33 +19,38 @@ struct IOSHistoryChronologicalTimeline: View {
     private let chainPolicy = HistoryTimelineChainPolicy()
 
     var body: some View {
-        if entries.isEmpty {
-            ContentUnavailableView(
-                String(localized: "この日に記録なし"),
-                systemImage: "clock.badge.questionmark"
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.vertical, 56)
-        } else if isEmbedded {
-            timelineRows
-        } else {
-            ScrollView {
+        ZStack {
+            if items.isEmpty {
+                ContentUnavailableView(
+                    String(localized: "この日に記録なし"),
+                    systemImage: "clock.badge.questionmark"
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.vertical, 56)
+            }
+            if isEmbedded {
                 timelineRows
+            } else {
+                ScrollView {
+                    timelineRows
+                }
             }
         }
     }
 
     private var timelineRows: some View {
-        LazyVStack(spacing: 0) {
+        let entries = self.entries
+        return LazyVStack(spacing: 0) {
             ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                 switch entry {
                 case .item(let item):
                     IOSHistoryTimelineItemRow(
                         item: item,
-                        isFirst: !connectsPrevious(item, at: index),
-                        isLast: !connectsNext(item, at: index),
+                        isFirst: !connectsPrevious(item, at: index, in: entries),
+                        isLast: !connectsNext(item, at: index, in: entries),
                         onSelect: onSelect
                     )
+                    .transition(reduceMotion ? .identity : .historyCalendarRecord)
                 case .gap(let gap):
                     IOSHistoryTimelineGapRow(gap: gap)
                 }
@@ -55,7 +62,8 @@ struct IOSHistoryChronologicalTimeline: View {
 
     private func connectsPrevious(
         _ item: HistoryCalendarItem,
-        at index: Int
+        at index: Int,
+        in entries: [HistoryVerticalTimelineEntry]
     ) -> Bool {
         guard index > entries.startIndex,
               case .item(let previous) = entries[index - 1] else {
@@ -66,7 +74,8 @@ struct IOSHistoryChronologicalTimeline: View {
 
     private func connectsNext(
         _ item: HistoryCalendarItem,
-        at index: Int
+        at index: Int,
+        in entries: [HistoryVerticalTimelineEntry]
     ) -> Bool {
         let nextIndex = index + 1
         guard nextIndex < entries.endIndex,

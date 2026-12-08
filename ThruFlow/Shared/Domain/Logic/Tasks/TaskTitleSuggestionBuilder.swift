@@ -12,21 +12,23 @@ struct TaskTitleSuggestionBuilder {
     func suggestions(
         query: String,
         todos: [Todo],
+        areaID: UUID?,
         excludingTodoID: UUID? = nil,
-        limit: Int = 5
+        limit: Int = 5,
+        allowsEmptyQuery: Bool = false
     ) -> [TaskTitleSuggestion] {
         let displayQuery = normalizedDisplayTitle(query)
         let normalizedQuery = searchKey(displayQuery)
-        guard !normalizedQuery.isEmpty, limit > 0 else { return [] }
+        guard let areaID, limit > 0, allowsEmptyQuery || !normalizedQuery.isEmpty else { return [] }
 
         var candidates: [String: Candidate] = [:]
 
-        for todo in todos where !todo.isDeleted && todo.id != excludingTodoID {
+        for todo in todos where !todo.isDeleted && todo.id != excludingTodoID && todo.area?.id == areaID {
             let displayTitle = normalizedDisplayTitle(todo.title)
             let key = searchKey(displayTitle)
             guard !key.isEmpty,
                   key != normalizedQuery,
-                  key.contains(normalizedQuery) else {
+                  normalizedQuery.isEmpty || key.contains(normalizedQuery) else {
                 continue
             }
 

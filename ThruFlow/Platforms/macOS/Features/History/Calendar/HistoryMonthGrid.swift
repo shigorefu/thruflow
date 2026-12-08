@@ -3,10 +3,12 @@ import SwiftData
 import SwiftUI
 
 struct HistoryMonthGrid: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.calendar) private var calendar
 
     @Binding var selectedDate: Date
     let items: [HistoryCalendarItem]
+    var recordDrafts: [MacHistoryRecordDraft] = []
     let onSelect: (HistoryCalendarItem) -> Void
     let onShowDay: (Date) -> Void
     let onMove: (HistoryCalendarItem, Date) -> Bool
@@ -55,6 +57,10 @@ struct HistoryMonthGrid: View {
         let dayItems = items.filter {
             calendar.isDate($0.startedAt, inSameDayAs: day)
         }
+        let visibleItems = dayItems.prefix(3)
+        let hasDraft = calendar.dateInterval(of: .day, for: day).map { interval in
+            recordDrafts.contains { $0.clipped(to: interval) != nil }
+        } ?? false
         return VStack(alignment: .leading, spacing: 3) {
             Button {
                 selectedDate = calendar.startOfDay(for: day)
@@ -68,7 +74,7 @@ struct HistoryMonthGrid: View {
             }
             .buttonStyle(.plain)
 
-            ForEach(dayItems.prefix(3)) { item in
+            ForEach(visibleItems) { item in
                 let button = Button { onSelect(item) } label: {
                     HStack(spacing: 3) {
                         Circle().fill(item.kind == .rest ? Color.secondary : Color(hex: item.colorHex)).frame(width: 5, height: 5)
@@ -79,11 +85,14 @@ struct HistoryMonthGrid: View {
                 }
                 .buttonStyle(.plain)
 
-                if item.kind == .flow {
-                    button.draggable("history-flow:\(item.id)")
-                } else {
-                    button
+                Group {
+                    if item.kind == .flow {
+                        button.draggable("history-flow:\(item.id)")
+                    } else {
+                        button
+                    }
                 }
+                .transition(reduceMotion ? .identity : .historyCalendarRecord)
             }
 
             if dayItems.count > 3 {
@@ -110,6 +119,21 @@ struct HistoryMonthGrid: View {
         .padding(6)
         .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .topLeading)
         .background(calendar.isDate(day, inSameDayAs: selectedDate) ? Color.accentColor.opacity(0.05) : .clear)
+        .overlay {
+            if hasDraft {
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(Color.accentColor.opacity(0.12))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 5)
+                            .strokeBorder(Color.accentColor.opacity(0.6), style: StrokeStyle(lineWidth: 1.5, dash: [5, 3]))
+                    }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                    .transition(reduceMotion ? .identity : .historyCalendarRecord)
+            }
+        }
+        .animation(reduceMotion ? nil : .historyCalendarRecord, value: visibleItems.map(\.id))
+        .animation(reduceMotion ? nil : .historyCalendarRecord, value: hasDraft)
         .overlay { Rectangle().stroke(Color.secondary.opacity(0.13), lineWidth: 0.5) }
         .dropDestination(for: String.self) { payloads, _ in
             guard let payload = payloads.first,

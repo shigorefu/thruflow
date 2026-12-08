@@ -9,6 +9,7 @@ struct PendingTaskNotification: Equatable {
     let identifier: String
     let reminder: TaskReminderRequest?
     var fallbackFireDate: Date? = nil
+    var triggerFireDate: Date? = nil
 }
 
 @MainActor
@@ -52,7 +53,9 @@ final class SystemTaskNotificationCenter: TaskNotificationCenter {
                 reminder = nil
             }
             return PendingTaskNotification(identifier: identifier, reminder: reminder,
-                fallbackFireDate: (content.userInfo["fallback_fire_at"] as? Double).map(Date.init(timeIntervalSince1970:)))
+                fallbackFireDate: (content.userInfo["fallback_fire_at"] as? Double).map(Date.init(timeIntervalSince1970:)),
+                triggerFireDate: (request.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() ??
+                    (request.trigger as? UNTimeIntervalNotificationTrigger)?.nextTriggerDate())
         }
     }
 
@@ -110,13 +113,16 @@ final class TaskReminderDelivery {
     }
     private let center: any TaskNotificationCenter
     private let now: () -> Date
+    private let onRefillDeadline: @MainActor (Date?) -> Void
     private var nextSnapshot: Snapshot?
     private var worker: Task<Void, Never>?
     private let logger = Logger(subsystem: "com.shigorefu.thruflow", category: "TaskReminders")
 
-    init(center: any TaskNotificationCenter, now: @escaping () -> Date = { .now }) {
+    init(center: any TaskNotificationCenter, now: @escaping () -> Date = { .now },
+         onRefillDeadline: @escaping @MainActor (Date?) -> Void = { _ in }) {
         self.center = center
         self.now = now
+        self.onRefillDeadline = onRefillDeadline
     }
 
     func update(requests: [TaskReminderRequest], retainedTaskIDs: Set<UUID>,
@@ -144,7 +150,16 @@ final class TaskReminderDelivery {
         let foreignCount = pending.filter { !$0.identifier.hasPrefix(TaskReminderRequest.prefix) }.count
         // Leave room for Flow's four notification kinds in the system's bounded queue.
         let capacity = max(0, 64 - max(4, foreignCount))
-        let requests = authorized ? Array(snapshot.requests.filter { $0.fireDate > now() }.prefix(capacity)) : []
+        let future = snapshot.requests.filter { $0.fireDate > now() }
+        let requests = authorized ? Array(future.prefix(capacity)) : []
+        let release = pending.compactMap(\.triggerFireDate).filter { $0 > now() }.min()
+        var nextRefresh = authorized ? TaskReminderRefill.nextDeadline(requests: future, capacity: capacity,
+            pendingReleaseAt: release) : nil
+        if authorized, !future.isEmpty, capacity == 0, nextRefresh == nil {
+            // Unknown/repeating system triggers expose no release date. Retry
+            // this outstanding capacity failure without installing an idle poll.
+            nextRefresh = now().addingTimeInterval(60)
+        }
         let graceIdentifiers = Set(pending.filter {
             authorized && snapshot.retainedIdentifiers.contains($0.identifier) &&
             (snapshot.retainedRequests == nil || snapshot.retainedRequests?[$0.identifier] == $0.reminder) &&
@@ -165,8 +180,13 @@ final class TaskReminderDelivery {
             // Never turn a time that elapsed while querying the system into an immediate alert.
             guard request.fireDate > now() else { continue }
             do { try await center.add(request) }
-            catch { logger.error("Could not schedule a Task reminder: \(error.localizedDescription, privacy: .public)") }
+            catch {
+                logger.error("Could not schedule a Task reminder: \(error.localizedDescription, privacy: .public)")
+                let retry = now().addingTimeInterval(60)
+                nextRefresh = nextRefresh.map { min($0, retry) } ?? retry
+            }
         }
+        onRefillDeadline(nextRefresh)
     }
 }
 
@@ -177,6 +197,7 @@ final class TaskReminderScheduler: ObservableObject {
     private var calendar = Calendar.current
     private var subscriptions = Set<AnyCancellable>()
     private var delivery: TaskReminderDelivery?
+    private var refillTask: Task<Void, Never>?
     private let logger = Logger(subsystem: "com.shigorefu.thruflow", category: "TaskReminders")
 
     func start(modelContext: ModelContext, calendar: Calendar) {
@@ -187,23 +208,35 @@ final class TaskReminderScheduler: ObservableObject {
         self.container = modelContext.container
         self.calendar = calendar
         if delivery == nil {
-            delivery = TaskReminderDelivery(center: SystemTaskNotificationCenter())
+            delivery = TaskReminderDelivery(center: SystemTaskNotificationCenter(), onRefillDeadline: { [weak self] date in
+                self?.scheduleRefill(at: date)
+            })
             let center = NotificationCenter.default
             let names: [Notification.Name] = [
-                ModelContext.didSave, .NSManagedObjectContextDidSave, .NSPersistentStoreRemoteChange,
+                ModelContext.didSave, .NSPersistentStoreRemoteChange,
                 TaskReminderAuthorization.didChange,
                 NSPersistentCloudKitContainer.eventChangedNotification,
                 .NSSystemTimeZoneDidChange, .NSSystemClockDidChange
             ]
             Publishers.MergeMany(names.map { center.publisher(for: $0) })
+                .filter { PersistenceChangeScope.affects($0, entities: ["Todo", "Direction", "Project"]) }
                 .debounce(for: .milliseconds(200), scheduler: RunLoop.main)
-                .sink { [weak self] _ in self?.refresh() }
-                .store(in: &subscriptions)
-            Timer.publish(every: 60, on: .main, in: .common).autoconnect()
                 .sink { [weak self] _ in self?.refresh() }
                 .store(in: &subscriptions)
         }
         refresh()
+    }
+
+    private func scheduleRefill(at date: Date?) {
+        refillTask?.cancel()
+        refillTask = nil
+        guard let date else { return }
+        refillTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow))) }
+            catch { return }
+            guard !Task.isCancelled else { return }
+            self?.refresh()
+        }
     }
 
     private func refresh() {
@@ -215,7 +248,7 @@ final class TaskReminderScheduler: ObservableObject {
             var calendar = calendar
             calendar.timeZone = .current
             let retained = Set(todos.filter(TaskReminderPlan.isEligible).map(\.id))
-            delivery?.update(requests: TaskReminderPlan().requests(todos: todos, calendar: calendar, now: .now),
+            delivery?.update(requests: TaskReminderPlan().requests(todos: todos, calendar: calendar, now: .now, limit: Int.max),
                              retainedTaskIDs: retained,
                              retainedRequests: TaskReminderPlan().requests(todos: todos, calendar: calendar,
                                  now: .distantPast, limit: Int.max))
@@ -223,5 +256,15 @@ final class TaskReminderScheduler: ObservableObject {
             // A transient read failure must not erase previously scheduled reminders.
             logger.error("Could not read Tasks for reminders: \(error.localizedDescription, privacy: .public)")
         }
+    }
+}
+
+/// Refill the bounded system queue only when a scheduled alert frees a slot.
+/// The local safety notification retains its full thirty-second delivery window.
+nonisolated enum TaskReminderRefill {
+    static func nextDeadline(requests: [TaskReminderRequest], capacity: Int, pendingReleaseAt: Date? = nil) -> Date? {
+        guard !requests.isEmpty, requests.count > capacity else { return nil }
+        if capacity == 0 { return pendingReleaseAt?.addingTimeInterval(1) }
+        return requests.first?.fireDate.addingTimeInterval(31)
     }
 }

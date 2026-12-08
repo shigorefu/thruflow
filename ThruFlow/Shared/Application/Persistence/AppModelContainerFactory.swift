@@ -15,6 +15,18 @@ enum AppModelContainerFactory {
     ])
 
     static func make() -> ModelContainer {
+#if THRUFLOW_LOCAL_BETA
+        if !isRunningTests {
+            do {
+                let support = try FileManager.default.url(
+                    for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+                )
+                return try makeLocalBetaContainer(in: support)
+            } catch {
+                fatalError("Could not create local beta ModelContainer: \(error)")
+            }
+        }
+#endif
         let configuration: ModelConfiguration
         if isRunningTests {
             configuration = ModelConfiguration(
@@ -51,13 +63,53 @@ enum AppModelContainerFactory {
         }
     }
 
+#if THRUFLOW_LOCAL_BETA || (DEBUG && os(macOS))
+    static func makeLocalBetaContainer(in support: URL) throws -> ModelContainer {
+        let files = FileManager.default
+        let source = support.appendingPathComponent("ProductionPreview-import.store")
+        let generations = support.appendingPathComponent("ProductionPreview-copies", isDirectory: true)
+        if files.fileExists(atPath: source.path) {
+            do {
+                let copy = try BetaProductionSnapshot.prepare(source: source, in: generations)
+                let container: ModelContainer
+                do {
+                    container = try localContainer(at: copy)
+                } catch {
+                    try? files.removeItem(at: copy.deletingLastPathComponent())
+                    throw error
+                }
+                let current = copy.deletingLastPathComponent().lastPathComponent
+                let siblings = try? files.contentsOfDirectory(at: generations, includingPropertiesForKeys: nil)
+                for previous in siblings ?? [] where previous.lastPathComponent != current
+                    && UUID(uuidString: previous.lastPathComponent) != nil {
+                    try? files.removeItem(at: previous)
+                }
+                return container
+            } catch {
+                // Report the import failure while keeping the beta's independent store usable.
+                PersistenceIssueCenter.shared.report(error, operation: .dataLoad)
+            }
+        }
+        return try localContainer(at: support.appendingPathComponent(storeFilename(for: currentStoreEnvironment)))
+    }
+
+    private static func localContainer(at url: URL) throws -> ModelContainer {
+        let configuration = ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)
+        return try ModelContainer(for: schema, configurations: [configuration])
+    }
+#endif
+
     static var usesCloudKitForCurrentProcess: Bool {
+#if THRUFLOW_LOCAL_BETA
+        false
+#else
         shouldUseCloudKit(
             isRunningTests: isRunningTests,
             isCloudKitDisabled: isCloudKitDisabled,
             isRunningInSimulator: isRunningInSimulator,
             hasCloudKitEntitlement: hasCloudKitEntitlement
         )
+#endif
     }
 
     static var usesDemoData: Bool {
