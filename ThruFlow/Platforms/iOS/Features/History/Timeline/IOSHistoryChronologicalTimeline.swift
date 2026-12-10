@@ -86,6 +86,17 @@ struct IOSHistoryChronologicalTimeline: View {
     }
 }
 
+// A plain Button can activate on release inside a wide card even after a
+// horizontal drag. A tap recognizer fails as soon as the touch moves away.
+private struct HistoryRecordTapStyle: PrimitiveButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .contentShape(Rectangle())
+            .onTapGesture { configuration.trigger() }
+            .accessibilityAction { configuration.trigger() }
+    }
+}
+
 private struct IOSHistoryTimelineItemRow: View {
     @Environment(\.locale) private var locale
 
@@ -148,7 +159,7 @@ private struct IOSHistoryTimelineItemRow: View {
                         .stroke(itemColor.opacity(0.28), lineWidth: 1)
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(HistoryRecordTapStyle())
             .padding(.vertical, 5)
         }
         .fixedSize(horizontal: false, vertical: true)

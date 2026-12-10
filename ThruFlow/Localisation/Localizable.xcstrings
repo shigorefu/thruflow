@@ -5146,138 +5146,36 @@
         }
       }
     },
-    "お疲れ様です。Deepが完了しました。" : {
+    "お疲れさまでした。%lld分の集中時間が終わりました。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nice work. Your Deep Flow is complete."
+            "value" : "Nice work! You’ve reached your %lld-minute focus goal."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "お疲れさまでした。50分の集中時間が終わりました。"
+            "value" : "お疲れさまでした。%lld分の集中時間が終わりました。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Отличная работа. Режим «Глубокий» завершён."
+            "value" : "Отличная работа! Вы в фокусе уже %lld мин."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "辛苦了，本次深入专注已完成。"
+            "value" : "辛苦了！%lld 分钟的专注时间已结束。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "辛苦了，本次深入專注已完成。"
-          }
-        }
-      }
-    },
-    "お疲れ様です。Flowが完了しました。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nice work. Your Flow is complete."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "お疲れさまでした。設定した集中時間が終わりました。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Отличная работа. Flow завершён."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "辛苦了，本次专注已完成。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "辛苦了，本次專注已完成。"
-          }
-        }
-      }
-    },
-    "お疲れ様です。Focusが完了しました。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nice work. Your Standard Flow is complete."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "お疲れさまでした。25分の集中時間が終わりました。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Отличная работа. Режим «Обычный» завершён."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "辛苦了，本次标准专注已完成。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "辛苦了，本次標準專注已完成。"
-          }
-        }
-      }
-    },
-    "お疲れ様です。Sprintが完了しました。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nice work. Your Short Flow is complete."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "お疲れさまでした。12分の集中時間が終わりました。"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Отличная работа. Режим «Короткий» завершён."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "辛苦了，本次短时专注已完成。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "辛苦了，本次短時專注已完成。"
+            "value" : "辛苦了！%lld 分鐘的專注時間已結束。"
           }
         }
       }

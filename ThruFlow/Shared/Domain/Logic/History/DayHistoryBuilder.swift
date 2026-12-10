@@ -106,7 +106,7 @@ struct DayHistorySnapshot {
                 areaType: representative.taskType,
                 title: TodoDisplay.title(for: representative),
                 areaSymbol: area?.symbolName ?? "📥",
-                areaName: area?.name ?? String(localized: "その他"),
+                areaName: TodoDisplay.flowContextName(for: representative),
                 areaColorHex: area?.colorHex ?? "#8E8E93",
                 focusSeconds: todoFlows.reduce(0) { $0 + $1.focusSeconds },
                 flowCount: Set(todoFlows.map(\.sessionID)).count
@@ -358,7 +358,7 @@ struct DayHistoryBuilder {
 
     private func makeTask(_ todo: Todo) -> DayHistoryTask {
         let area = todo.area
-        let areaName = area?.name ?? String(localized: "その他")
+        let areaName = TodoDisplay.flowContextName(for: todo)
         return DayHistoryTask(
             id: todo.id,
             todo: todo,

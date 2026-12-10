@@ -121,9 +121,9 @@ keyboard focus changes. Scrolling the stream out of view, hiding or minimizing
 the window, leaving the active iOS scene, and Reduce Motion suspend its animation.
 The timer and persistence have their own lifetimes.
 
-Mac, iPhone and iPad share the Metal ribbon renderer, including the first
-credited minute's weighted Area palette and the 2.4-second right-to-left colour
-sweep. An empty stream appears before dashboard loading completes. Watch keeps
+Mac, iPhone and iPad share a retained ribbon renderer. The stream and its
+2.4-second palette sweep move left to right on all platforms, including the
+first credited minute's weighted Area palette. An empty stream appears before dashboard loading completes. Watch keeps
 its compact Canvas presentation. Motion and playback correctness remain
 independent; a covered player or stream does not pause focused time.
 
@@ -147,7 +147,17 @@ ends during motion. Adjacent elapsed segments share a straight color boundary.
 Rapid mode changes continue from the current visible width. Reduce Motion
 applies these changes immediately.
 
+On Mac, Flow's distribution card scrolls through every Task or Area. Achievement
+uses the Statistics Habit chart for today's scheduled Habits, including zero and
+partial progress. Returning to an obscured Statistics window restores visible
+charts. Updated data replaces the matching cards as each becomes ready.
+
 ## History
+
+On iPhone, horizontal swipes in Tasks and History move between periods. A tap
+on a History record opens its editor. History keeps the outgoing day visible
+until the next projection is ready. Record subtitles and Task summaries use
+Area/Project for linked Tasks and the Area alone otherwise.
 
 History contains focus records, Task summaries and Area summaries. Calendar
 items represent actual sessions and breaks. Selecting a timeline item opens its

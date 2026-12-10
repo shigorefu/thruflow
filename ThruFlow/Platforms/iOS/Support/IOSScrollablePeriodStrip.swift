@@ -88,13 +88,14 @@ struct IOSScrollablePeriodStrip<Content: View>: View {
     }
 
     var body: some View {
-        periodStrip
-            .onChange(of: visibleWindow, initial: true) { _, interval in
+        let window = dates
+        periodStrip(window)
+            .onChange(of: visibleWindow(in: window), initial: true) { _, interval in
                 if let interval { onWindowChange?(interval) }
             }
     }
 
-    private var visibleWindow: DateInterval? {
+    private func visibleWindow(in dates: [Date]) -> DateInterval? {
         guard onWindowChange != nil,
               let first = dates.first, let last = dates.last,
               let end = calendar.date(byAdding: unit.calendarComponent, value: 1, to: last) else {
@@ -104,27 +105,25 @@ struct IOSScrollablePeriodStrip<Content: View>: View {
     }
 
     @ViewBuilder
-    private var periodStrip: some View {
+    private func periodStrip(_ dates: [Date]) -> some View {
         if #available(iOS 18.0, *) {
-            scrollView
+            scrollView(dates)
                 .onScrollPhaseChange { _, phase in
                     guard phase == .idle else { return }
                     commitPendingSelection()
                 }
         } else {
-            scrollView
+            scrollView(dates)
                 .simultaneousGesture(fallbackDragGesture)
         }
     }
 
-    private var scrollView: some View {
-        ScrollView(.horizontal) {
+    private func scrollView(_ dates: [Date]) -> some View {
+        let selection = unit.normalized(selectedDate, calendar: calendar)
+        return ScrollView(.horizontal) {
             LazyHStack(spacing: spacing) {
                 ForEach(dates, id: \.self) { date in
-                    content(
-                        date,
-                        unit.contains(date, selectedDate: selectedDate, calendar: calendar)
-                    )
+                    content(date, date == selection)
                     .containerRelativeFrame(
                         .horizontal,
                         count: visibleItemCount,
@@ -139,21 +138,34 @@ struct IOSScrollablePeriodStrip<Content: View>: View {
         .frame(height: height)
         .scrollIndicators(.hidden)
         .scrollTargetBehavior(.viewAligned)
-        .scrollPosition(id: $scrollTarget, anchor: .center)
+        .scrollPosition(id: scrollPosition, anchor: .center)
         .onAppear {
             scrollTarget = unit.normalized(selectedDate, calendar: calendar)
         }
         .onChange(of: selectedDate) { _, date in
             invalidatePendingSelection()
             let normalizedDate = unit.normalized(date, calendar: calendar)
-            if !dates.contains(normalizedDate) {
+            // Keep the same date identities and indicator query until the
+            // selected cell actually approaches either end of the window.
+            let margin = visibleItemCount / 2 + 1
+            if !dates.dropFirst(margin).dropLast(margin).contains(normalizedDate) {
                 recenterWindow(around: normalizedDate)
             }
             guard scrollTarget != normalizedDate else { return }
             scrollTarget = normalizedDate
         }
-        .onChange(of: scrollTarget) { _, date in
-            guard let date else { return }
+    }
+
+    // Observe native scrolling at the binding boundary. Do not rebuild the
+    // calendar and its indicators for every intermediate scroll target.
+    private var scrollPosition: Binding<Date?> {
+        Binding(get: { scrollTarget }, set: { date in
+            guard date != scrollTarget else { return }
+            scrollTarget = date
+            guard let date else {
+                pendingSelection = nil
+                return
+            }
             guard !unit.contains(date, selectedDate: selectedDate, calendar: calendar) else {
                 pendingSelection = nil
                 return
@@ -162,7 +174,7 @@ struct IOSScrollablePeriodStrip<Content: View>: View {
             if #unavailable(iOS 18.0), !fallbackIsDragging {
                 scheduleFallbackCommit()
             }
-        }
+        })
     }
 
     private var fallbackDragGesture: some Gesture {
@@ -192,12 +204,8 @@ struct IOSScrollablePeriodStrip<Content: View>: View {
     private func commitPendingSelection() {
         guard let date = pendingSelection else { return }
         pendingSelection = nil
-        guard !unit.contains(date, selectedDate: selectedDate, calendar: calendar) else {
-            recenterWindow(around: date)
-            return
-        }
+        guard !unit.contains(date, selectedDate: selectedDate, calendar: calendar) else { return }
         selectedDate = date
-        recenterWindow(around: date)
     }
 
     private func invalidatePendingSelection() {

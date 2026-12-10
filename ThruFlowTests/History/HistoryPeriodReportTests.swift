@@ -44,6 +44,28 @@ struct HistoryPeriodReportTests {
         #expect(report.areaSummaries.first?.focusSeconds == 1_500)
     }
 
+    @Test func historyUsesProjectContextWithoutSplittingAreaTotals() throws {
+        let area = Area(name: "Work", type: .neutral)
+        let todo = Todo(title: "Review", area: area)
+        let project = Project(name: "Release", area: area)
+        todo.project = project
+        let start = Date(timeIntervalSince1970: 86_400)
+        let record = session(area: area, todo: todo, start: start)
+        let interval = DateInterval(start: start, duration: 3_600)
+        let report = DayHistoryBuilder(calendar: calendar).build(interval: interval, sessions: [record], todos: [todo])
+        let item = try #require(HistoryCalendarBuilder(calendar: calendar)
+            .build(interval: interval, sessions: [record], breaks: []).items.first)
+        #expect(item.subtitle == "Work/Release")
+        #expect(report.taskSummaries.first?.areaName == "Work/Release")
+        #expect(report.areaSummaries.first?.name == "Work")
+        let snapshot = item.presentationSnapshot()
+        project.name = "Review"
+        #expect(item.displaySubtitle == "Work/Review")
+        todo.project = nil
+        #expect(item.displaySubtitle == "Work")
+        #expect(snapshot.displaySubtitle == "Work/Release")
+    }
+
     @Test func linkedEntityEditsInvalidateWithoutChangingSessionTimestamp() {
         let area = Area(name: "Work", type: .neutral)
         let todo = Todo(title: "Review", area: area)

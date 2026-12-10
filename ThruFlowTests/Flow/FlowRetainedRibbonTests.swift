@@ -245,7 +245,7 @@ struct FlowRetainedRibbonTests {
                 }
                 // At a fixed viewport, horizontal travel changes the local bend,
                 // rather than applying one vertical displacement to the whole lane.
-                let displacements = [0.0, 0.25, 0.5, 0.75, 1.0].map { center($0 + 0.4) - center($0) }
+                let displacements = [0.0, 0.25, 0.5, 0.75, 1.0].map { center($0 - 0.4) - center($0) }
                 #expect((displacements.max() ?? 0) - (displacements.min() ?? 0) > 0.02)
             }
         }
@@ -257,7 +257,7 @@ struct FlowRetainedRibbonTests {
             let transport = try #require(ribbon.animation(forKey: "current") as? CABasicAnimation)
             #expect(transport.keyPath == "transform.translation.x")
             #expect(transport.fromValue as? Double == 0)
-            #expect(transport.toValue as? Double == -Double(view.bounds.width) * FlowRibbonTrajectory.period)
+            #expect(transport.toValue as? Double == Double(view.bounds.width) * FlowRibbonTrajectory.period)
             #expect(transport.repeatCount.isInfinite)
             #expect(transport.autoreverses == false)
             #expect(ribbon.animation(forKey: "colorCycle") == nil)
@@ -320,7 +320,7 @@ struct FlowRetainedRibbonTests {
                 for x in samples {
                     let position = (x * size.width - ribbon.frame.minX) / ribbon.bounds.width
                     let first = try gradientComponents(ribbon, at: position)
-                    let next = try gradientComponents(ribbon, at: position + period)
+                    let next = try gradientComponents(ribbon, at: position - period)
                     #expect(zip(first, next).allSatisfy { pair in abs(pair.0 - pair.1) < 0.000001 })
                 }
             }
@@ -344,7 +344,7 @@ struct FlowRetainedRibbonTests {
         }
     }
 
-    @Test func paletteEntersFromRightWithoutChangingGeometryOrRestartingMotion() throws {
+    @Test func paletteEntersFromLeftWithoutChangingGeometryOrRestartingMotion() throws {
         let (view, _, ribbons) = try fixture(input(blocks: 0, color: "#FF1800", active: true))
         let ribbon = ribbons[0]
         let loop = try #require(ribbon.animation(forKey: "current"))
@@ -370,8 +370,8 @@ struct FlowRetainedRibbonTests {
         let rightStop = try nearestStop(to: 0.85)
         let left = try #require(NSColor(cgColor: leftStop)?.usingColorSpace(.sRGB))
         let right = try #require(NSColor(cgColor: rightStop)?.usingColorSpace(.sRGB))
-        #expect(left.redComponent > left.greenComponent + 0.5)
-        #expect(right.greenComponent > right.redComponent + 0.5)
+        #expect(left.greenComponent > left.redComponent + 0.5)
+        #expect(right.redComponent > right.greenComponent + 0.5)
         #expect(abs(transition.duration / Double(ribbon.speed) - FlowPaletteTransition.duration) < 0.001)
         #expect(try firstStroke(ribbon).animation(forKey: "geometry") == nil)
         #expect(ribbon.animation(forKey: "current")?.beginTime == loop.beginTime)

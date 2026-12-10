@@ -1,4 +1,4 @@
-# Notification delivery (1.5.0)
+# Notification delivery (1.5.2)
 
 ## Contract
 
@@ -27,9 +27,34 @@ Focus are not treated as failed delivery.
 
 A per-installation random capability is stored in nonsynchronizing Keychain;
 there is no shared secret embedded in the app and no new user account. Mac and
-iOS enroll independently. Ordinary alert schedules adopt changes on another device through existing
-CloudKit exchange. Live Activity mode changes use the per-session channel below. The server cannot instantly cancel an offline
-second device's old schedule.
+iOS enroll independently. CloudKit remains authoritative for timer state. Compatible
+clients also relay committed Mac edits over the session channel below.
+
+## Flow alerts across devices
+
+The completion title uses the current planned focus minutes after additions,
+reductions or preset switches. A reminder is due at 60 active minutes even
+when the plan is longer. A 60-minute plan uses only its completion alert at
+that instant. Pauses move both deadlines and rescheduling skips a past reminder.
+
+When enrollment advertises `flowAlertsSupported`, the ordinary schedule can
+include a `flow` object with session UUID, runtime stamp and a session-scoped
+channel derived by the same method as ActivityKit. This works with Live
+Activities disabled. An existing iOS receiver can recover its own matching
+session route while Keychain resolution is pending. A new route and a Mac
+publication both require the capability. The service stores its digest only.
+
+For the same environment, channel and session, a newer Mac schedule replaces
+only the iOS Flow alerts. Pausing sends an empty Flow schedule. Resuming or
+adjusting the duration delivers the Mac's revised deadlines and localized
+titles until the phone submits an equally recent or newer state. Task
+reminders remain device-specific. Stale phone snapshots cannot replace a
+newer schedule. The server also queues an APNs background push listing only
+superseded Flow versions. The phone cancels exact matching local requests.
+Background delivery may be delayed or skipped by iOS, especially after force
+quit. An offline phone can still display a stale local alert. End-to-end
+delivery requires the updated server, both updated apps, server delivery
+enabled on both devices and access to the same iCloud Keychain capability.
 
 ## Live Activity overtime on iPhone
 
@@ -55,10 +80,10 @@ The enrollment response returns the accepted `liveActivityRevision` separately
 from the ordinary alert revision. Older clients keep their existing alert schedule. APNs acceptance does not
 establish that a locked device displayed an update.
 
-## Mac mode changes on an active iPhone Live Activity
+## Mac timer changes on an active iPhone Live Activity
 
-When both devices enable remote delivery, the Mac can push a committed mode
-change to an already-running iPhone Live Activity. The enrollment response
+When both devices enable remote delivery, the Mac can push committed mode,
+pause, resume and duration changes to an already-running iPhone Live Activity. The enrollment response
 advertises `flowModeSupported`. Compatible clients derive a per-session
 capability from a synchronizable Keychain secret shared by the user's devices.
 The channel is independent of installation credentials. A session UUID alone

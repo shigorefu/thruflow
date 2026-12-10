@@ -171,13 +171,14 @@ private struct StatisticsExposedCard<Content: View>: View {
     @State private var isExposed = false
     @State private var measuredHeight: CGFloat?
 
-    private var rendersContent: Bool {
-        presentationID.isVisible && (isExposed || ScreenshotMode.isEnabled())
+    private var inViewport: Bool {
+        isExposed || ScreenshotMode.isEnabled()
     }
 
     var body: some View {
         Group {
-            if rendersContent {
+            // Covering a window suspends reads without unmounting prepared charts.
+            if inViewport && (presentationID.isVisible || isReady) {
                 content(!didReveal)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                         if height > 0 { measuredHeight = height }
@@ -191,7 +192,7 @@ private struct StatisticsExposedCard<Content: View>: View {
             return frame.maxY > 0 && frame.minY < viewportHeight
         } action: { isExposed = $0 }
         .onChange(of: presentationID.report) { _, _ in didReveal = false }
-        .onChange(of: rendersContent, initial: true) { _, exposed in
+        .onChange(of: inViewport && presentationID.isVisible, initial: true) { _, exposed in
             if !exposed && isReady { didReveal = true }
             onExposure(kinds, exposed)
         }

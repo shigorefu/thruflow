@@ -214,7 +214,7 @@ struct HistoryCalendarItem: Identifiable {
     @MainActor
     var displaySubtitle: String {
         guard kind == .flow, source == .live else { return subtitle }
-        return currentArea?.name ?? String(localized: "その他")
+        return TodoDisplay.flowContextName(for: currentTodo, area: currentArea)
     }
 
     @MainActor
@@ -441,7 +441,8 @@ struct HistoryCalendarBuilder {
                 startedAt: flowBreak.startedAt,
                 endedAt: end,
                 title: flowBreak.isLongBreak ? String(localized: "長休憩") : String(localized: "休憩"),
-                subtitle: area?.name ?? String(localized: "Flowシリーズ"),
+                subtitle: area.map { TodoDisplay.flowContextName(for: previousSession?.todo, area: $0) }
+                    ?? String(localized: "Flowシリーズ"),
                 symbol: "☕️",
                 colorHex: "#8E8E93",
                 areaType: area?.type ?? .neutral,
@@ -504,7 +505,7 @@ struct HistoryCalendarBuilder {
             startedAt: start,
             endedAt: max(end, start.addingTimeInterval(60)),
             title: todo.map(TodoDisplay.title(for:)) ?? "(\(areaName))",
-            subtitle: areaName,
+            subtitle: TodoDisplay.flowContextName(for: todo, area: area),
             symbol: area?.symbolName ?? "📝",
             colorHex: area?.colorHex ?? "#8E8E93",
             areaType: area?.type ?? .neutral,

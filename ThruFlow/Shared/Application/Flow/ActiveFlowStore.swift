@@ -280,7 +280,7 @@ final class ActiveFlowStore: ObservableObject {
             return
         }
         notifications.requestAuthorizationIfNeeded()
-        replaceNotifications(for: state)
+        replaceNotifications(for: state, now: now)
         lastAppliedRuntimeVersion = session.runtimeVersion
         startLiveActivity(now: now)
     }
@@ -786,8 +786,8 @@ final class ActiveFlowStore: ObservableObject {
             stateBeforeResultPrompt = previousStateBeforeResultPrompt
             return
         }
-        replaceNotifications(for: restoredState)
-        synchronizeLiveActivity(now: now)
+        replaceNotifications(for: restoredState, now: now)
+        synchronizeLiveActivity(now: now, publishesCommittedMode: true)
     }
 
     func extendAdaptive(modelContext: ModelContext, now: Date = .now) {
@@ -979,7 +979,7 @@ final class ActiveFlowStore: ObservableObject {
                 return false
             }
             lastAppliedRuntimeVersion = session.runtimeVersion
-            replaceNotifications(for: state)
+            replaceNotifications(for: state, now: pending.changedAt)
             synchronizeLiveActivity(now: pending.changedAt, publishesCommittedMode: true)
         }
         persistConfiguration()
@@ -1279,9 +1279,9 @@ final class ActiveFlowStore: ObservableObject {
             didApplyProgress = previousDidApplyProgress
             return false
         }
-        replaceNotifications(for: state)
+        replaceNotifications(for: state, now: now)
         lastAppliedRuntimeVersion = activeSession?.runtimeVersion
-        synchronizeLiveActivity(now: now)
+        synchronizeLiveActivity(now: now, publishesCommittedMode: true)
         return true
     }
 
@@ -1305,9 +1305,7 @@ final class ActiveFlowStore: ObservableObject {
         lastAppliedRuntimeVersion = session.runtimeVersion
         persistConfiguration()
 
-        if timerState.phase == .focusing || timerState.phase == .breakTime {
-            scheduleNotifications(for: timerState)
-        }
+        scheduleNotifications(for: timerState, now: now)
         synchronizeLiveActivity(now: now)
     }
 
@@ -1324,7 +1322,13 @@ final class ActiveFlowStore: ObservableObject {
         liveActivities.end()
     }
 
-    private func scheduleNotifications(for state: FlowTimerState) {
+    private func scheduleNotifications(for state: FlowTimerState, now: Date) {
+        if NotificationDeliveryRuntime.isEnabled, let session = activeSession {
+            let version = session.runtimeVersion
+            NotificationDeliveryRuntime.shared.bindFlowAlerts(sessionID: session.id,
+                runtime: FlowActivityRuntimeStamp(updatedAt: version.updatedAt, revision: version.revision,
+                                                  mutationID: version.mutationID))
+        }
         switch state.phase {
         case .focusing:
             notifications.scheduleFocusFinished(
@@ -1332,12 +1336,12 @@ final class ActiveFlowStore: ObservableObject {
                 focusedSeconds: state.plannedFocusDurationSeconds,
                 fireDate: state.plannedEndAt
             )
-            if let reminderDate = runningTooLongReminderDate(for: state) {
+            if let reminderDate = runningTooLongReminderDate(for: state, now: now) {
                 notifications.scheduleRunningTooLong(phase: .focus, fireDate: reminderDate)
             }
         case .breakTime:
             notifications.scheduleBreakFinished(fireDate: state.plannedEndAt)
-            if let reminderDate = runningTooLongReminderDate(for: state) {
+            if let reminderDate = runningTooLongReminderDate(for: state, now: now) {
                 notifications.scheduleRunningTooLong(phase: .breakTime, fireDate: reminderDate)
             }
         default:
@@ -1345,21 +1349,23 @@ final class ActiveFlowStore: ObservableObject {
         }
     }
 
-    private func replaceNotifications(for state: FlowTimerState) {
+    private func replaceNotifications(for state: FlowTimerState, now: Date) {
         let signposter = FlowPerformanceSignposts.signposter
         let interval = signposter.beginInterval("FlowNotificationScheduling", id: signposter.makeSignpostID())
         defer { signposter.endInterval("FlowNotificationScheduling", interval) }
         notifications.cancelPendingFlowNotifications()
-        scheduleNotifications(for: state)
+        scheduleNotifications(for: state, now: now)
     }
 
-    private func runningTooLongReminderDate(for state: FlowTimerState) -> Date? {
+    private func runningTooLongReminderDate(for state: FlowTimerState, now: Date) -> Date? {
         let plannedDuration = state.phase == .breakTime
             ? state.plannedBreakDurationSeconds
             : state.plannedFocusDurationSeconds
-        guard plannedDuration <= Self.forgottenTimerReminderSeconds else { return nil }
+        // At exactly one hour the completion itself is the reminder.
+        guard plannedDuration != Self.forgottenTimerReminderSeconds else { return nil }
         let activePhaseStart = state.plannedEndAt.addingTimeInterval(-TimeInterval(plannedDuration))
-        return activePhaseStart.addingTimeInterval(TimeInterval(Self.forgottenTimerReminderSeconds))
+        let reminder = activePhaseStart.addingTimeInterval(TimeInterval(Self.forgottenTimerReminderSeconds))
+        return reminder > now ? reminder : nil
     }
 
     /// Only semantic timer boundaries need a process wakeup. Visible surfaces

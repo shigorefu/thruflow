@@ -2251,3 +2251,22 @@ phone app is suspended. The push carries the committed runtime version, mode
 and timer interval. The extension keeps Task and Area presentation local.
 CloudKit continues to own durable session synchronization. A push changes only
 the presentation of the timer. Delivery depends on APNs and device eligibility.
+
+### 2026-12-10 — Keep navigation and timer feedback consistent in 1.5.2
+
+Accepted: iOS animates the page replacement after a horizontal swipe. Day
+record activation requires a tap. History uses the shared Flow context label
+and keeps aggregates grouped by Area identity. Stream motion and palette
+changes travel left to right, including on Watch.
+
+Mac Flow displays every distribution row and reuses the Habit completion chart
+with live progress for today. Statistics keeps mounted charts during window
+occlusion. Only matching period, day, boundary and calendar inputs can reuse
+prior card contents while a newer revision loads. Exact revisions still govern
+queries and calculations.
+
+Committed Mac pauses, resumes and duration changes update the linked iPhone
+alert schedule independently of Live Activity registration. Focus completion
+uses the adjusted planned minutes. At 60 active minutes the completion and
+hourly reminder coalesce. Longer plans retain the hour reminder, and a later
+edit does not replay an elapsed reminder. See [Notifications](NOTIFICATIONS.md).

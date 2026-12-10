@@ -88,6 +88,39 @@ struct NotificationDeliveryRuntimeTests {
         #expect(f.transport.modePublications.count == 1)
     }
 
+    @Test func flowAlertBindingDoesNotRequireAnActivityAndSilentCancellationIsVersionScoped() async throws {
+        let f = Fixture()
+        defer { f.clean() }
+        let capability = String(repeating: "ef", count: 32)
+        f.transport.flowAlertsSupported = true
+        let runtime = NotificationDeliveryRuntime(center: f.center, defaults: f.defaults, transport: f.transport,
+            enabled: { true }, systemHooks: false, supportsLiveActivities: false,
+            resolveChannel: { _ in capability }, allowsChannel: { true })
+        let session = UUID()
+        let stamp = FlowActivityRuntimeStamp(updatedAt: .now, revision: 1, mutationID: UUID())
+        runtime.bindFlowAlerts(sessionID: session, runtime: stamp)
+        runtime.registerDeviceToken(Data([1]), environment: "sandbox")
+        let id = "flow.focusFinished.test"
+        let request = UNNotificationRequest(identifier: id, content: UNMutableNotificationContent(),
+            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 600, repeats: false))
+        try await runtime.add(request)
+        try await runtime.add(f.request())
+        await runtime.waitUntilIdle()
+        let sent = try #require(f.transport.snapshots.last)
+        #expect(sent.flow?.channel == capability)
+        #expect(sent.flow?.runtime == stamp)
+        #expect(sent.flow?.sessionID == session)
+        let version = try #require(sent.events.first { $0.identifier == id }?.version)
+        let taskVersion = try #require(sent.events.first { $0.identifier.hasPrefix("task.") }?.version)
+        #expect(await runtime.receive(userInfo: ["cancel_flow_versions": [version, taskVersion]]))
+        #expect(f.center.logicalRequest(id) == nil)
+        #expect(f.center.logicalRequest(f.identifier) != nil)
+        try await runtime.add(request)
+        await runtime.waitUntilIdle()
+        #expect(!(await runtime.receive(userInfo: ["cancel_flow_versions": [version]])))
+        #expect(f.center.logicalRequest(id) != nil)
+    }
+
     @Test func legacyEnrollmentDisablesOnlyTheUnsupportedActivityLane() async throws {
         let old = try JSONDecoder().decode(RemoteNotificationEnrollment.self,
             from: Data(#"{"ready":true,"revision":12}"#.utf8))
@@ -689,6 +722,7 @@ private final class FakeRemoteTransport: RemoteNotificationTransport {
     var liveActivityReady = false
     var liveActivitySupported = false
     var flowModeSupported = false
+    var flowAlertsSupported = false
     var liveActivityRevision: Int64 = 0
     var liveActivitySnapshots: [RemoteLiveActivityBoundarySnapshot] = []
     var onLiveActivityReplace: (() -> Void)?
@@ -722,7 +756,8 @@ private final class FakeRemoteTransport: RemoteNotificationTransport {
         onEnroll = nil
         return RemoteNotificationEnrollment(ready: ready, revision: revision,
             liveActivityReady: liveActivityReady, liveActivityRevision: liveActivityRevision,
-            liveActivitySupported: liveActivitySupported, flowModeSupported: flowModeSupported)
+            liveActivitySupported: liveActivitySupported, flowModeSupported: flowModeSupported,
+            flowAlertsSupported: flowAlertsSupported)
     }
     func replace(_ snapshot: RemoteNotificationSnapshot) async throws -> Bool {
         snapshots.append(snapshot)

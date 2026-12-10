@@ -17,7 +17,7 @@ nonisolated struct RemoteFlowMode: Codable, Equatable, Sendable {
     let progress: Double
 
     @MainActor init?(_ content: FlowLiveActivityContent) {
-        guard let runtime = content.runtime, content.timerKind == .focus else { return nil }
+        guard let runtime = content.runtime else { return nil }
         sessionID = content.sessionID
         self.runtime = runtime
         modeRawValue = content.modeRawValue

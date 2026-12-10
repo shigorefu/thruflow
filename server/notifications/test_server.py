@@ -720,6 +720,103 @@ class FlowModeTests(unittest.TestCase):
     def publish(self, mode=None, now=996):
         return self.store.publish_mode(self.mac, SECRET, mode or self.mode, now)
 
+    def schedule(self, phone, revision, mode, events):
+        binding = {key: mode[key] for key in ("sessionID", "runtime", "channel")}
+        self.store.replace(INSTALLATION if phone else self.mac, OTHER_SECRET if phone else SECRET,
+                           dict(snapshot(events, revision), flow=binding), 996)
+
+    def test_pause_cancels_phone_alerts_and_local_versions_without_touching_tasks(self):
+        focus, hour = event(1100), event(3600, "flow.focusRunningTooLong.test")
+        task = event(2000, "task.reminder.test")
+        self.schedule(True, 1, self.registration, [focus, hour, task])
+        self.schedule(False, 1, self.mode, [])
+        control = self.store.claim(996)
+        self.assertEqual(control["transport_kind"], "background")
+        self.assertEqual(control["installation"], INSTALLATION)
+        self.assertCountEqual(json.loads(control["activity_state"]), [focus["version"], hour["version"]])
+        self.store.finish(control, 200, 996)
+        self.assertIsNone(self.store.claim(1100))
+        self.assertEqual(self.store.claim(2000)["version"], task["version"])
+        self.assertIsNone(self.store.claim(3600))
+
+    def test_pause_precedes_phone_and_stale_replays_do_not_revive_alerts(self):
+        self.schedule(False, 1, self.mode, [])
+        for revision in (1, 2):
+            self.schedule(True, revision, self.registration, [event(1100)])
+            self.assertEqual(self.store.claim(996)["transport_kind"], "background")
+            self.assertIsNone(self.store.claim(1100))
+
+    def test_existing_phone_route_survives_temporary_channel_unavailability(self):
+        focus = event(1100)
+        self.schedule(True, 1, self.registration, [focus])
+        self.schedule(False, 1, self.mode, [])
+        recovering = {key: self.registration[key] for key in ("sessionID", "runtime")}
+        task = event(1200, "task.reminder.test")
+        self.store.replace(INSTALLATION, OTHER_SECRET, dict(snapshot([focus, task], 2), flow=recovering), 996)
+        self.assertIsNone(self.store.claim(1100))
+        self.assertEqual(self.store.claim(1200)["version"], task["version"])
+
+    def test_resume_moves_deadline_and_uses_new_title_even_after_stale_phone_sync(self):
+        original = event(1100)
+        self.schedule(True, 1, self.registration, [original])
+        self.schedule(False, 1, self.mode, [])
+        resumed = dict(self.mode, runtime=dict(self.mode["runtime"], revision=3))
+        adjusted = event(1600, "flow.focusFinished.new", title="60 minutes")
+        self.schedule(False, 2, resumed, [adjusted])
+        self.schedule(True, 2, self.registration, [original])
+        self.assertIsNone(self.store.claim(1100))
+        events = [self.store.claim(1600), self.store.claim(1600)]
+        self.assertCountEqual([row["installation"] for row in events], [self.mac, INSTALLATION])
+        self.assertTrue(all(row["title"] == "60 minutes" for row in events))
+
+    def test_distinct_channels_and_newer_local_runtime_are_isolated(self):
+        focus = event(1100)
+        self.schedule(True, 1, self.mode, [focus])
+        self.schedule(False, 1, self.registration, [])
+        self.schedule(False, 2, dict(self.mode, channel="f" * 64), [])
+        self.assertEqual(self.store.claim(1100)["version"], focus["version"])
+
+    def test_silent_push_uses_standard_topic_and_low_priority(self):
+        self.schedule(True, 1, self.registration, [event()])
+        self.schedule(False, 1, self.mode, [])
+        claimed = self.store.claim(996)
+        apns = server.APNs()
+        with patch.object(server.APNs, "ready", new_callable=PropertyMock, return_value=True), \
+             patch.object(apns, "authorization", return_value="test-auth"), \
+             patch.object(server.subprocess, "run", return_value=SimpleNamespace(returncode=0, stdout=b"200")) as run:
+            self.assertEqual(apns.send(claimed, 996), 200)
+        config = run.call_args.kwargs["input"].decode()
+        self.assertIn("apns-push-type: background", config)
+        self.assertIn("apns-priority: 5", config)
+        self.assertIn("cancel_flow_versions", config)
+        self.assertNotIn("mutable-content", config)
+
+    def test_pause_freezes_activity_and_resume_moves_boundary(self):
+        self.subscribe()
+        self.publish(dict(self.mode, status="paused", remainingSeconds=90))
+        paused = self.store.claim(996)
+        state = server.live_activity_payload(paused, 996)["aps"]
+        self.assertEqual(state["content-state"]["status"], "paused")
+        self.assertEqual(state["content-state"]["remainingSeconds"], 90)
+        self.assertNotIn("stale-date", state)
+        self.store.finish(paused, 200, 996)
+        self.assertIsNone(self.store.claim(1100))
+        resumed = dict(self.mode, runtime=dict(self.mode["runtime"], revision=3),
+                       plannedEndAt=1200 - server.REFERENCE_DATE_OFFSET)
+        self.publish(resumed, 1110)
+        self.store.finish(self.store.claim(1110), 200, 1110)
+        self.publish(dict(self.mode, status="paused"), 1111)
+        boundary = self.store.claim(1201)
+        self.assertTrue(server.live_activity_payload(boundary, 1201)["aps"]["content-state"]["isBoundaryUpdate"])
+
+    def test_missing_channel_cannot_publish_to_a_peer_or_create_a_new_subscription(self):
+        focus = event(1100)
+        self.schedule(True, 1, self.registration, [focus])
+        unauthenticated = {key: self.mode[key] for key in ("sessionID", "runtime")}
+        self.store.replace(self.mac, SECRET, dict(snapshot([], 1), flow=unauthenticated), 996)
+        self.assertEqual(self.store.claim(1100)["version"], focus["version"])
+        self.assertEqual(self.store.db.execute("SELECT count(*) FROM flow_alert_routes").fetchone()[0], 1)
+
     def test_remote_mode_replaces_boundary_and_stale_retry(self):
         self.subscribe()
         self.assertEqual(self.publish(), 2)
@@ -843,7 +940,7 @@ class HTTPTests(unittest.TestCase):
 
     def test_readiness_false_registers_but_never_acknowledges_schedule(self):
         self.assertEqual(self.request("GET", "/health"), (200, {"ready": False}))
-        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": False, "revision": 0, "flowModeSupported": True, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
+        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": False, "revision": 0, "flowModeSupported": True, "flowAlertsSupported": True, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
         status, body = self.request("PUT", self.path + "/schedule", snapshot([]))
         self.assertEqual((status, body["error"]), (503, "provider_unavailable"))
         self.assertIsNone(self.store.db.execute("SELECT revision FROM installations").fetchone()[0])
@@ -856,14 +953,14 @@ class HTTPTests(unittest.TestCase):
 
     def test_validated_snapshot_ack_revision_idempotence_and_cancel(self):
         self.apns.ready = True
-        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": True, "revision": 0, "flowModeSupported": True, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
+        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": True, "revision": 0, "flowModeSupported": True, "flowAlertsSupported": True, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
         value = snapshot([event(fire_at=time.time() + 10)])
         self.assertEqual(self.request("PUT", self.path + "/schedule", value), (200, {"accepted": True, "revision": 1}))
         self.assertEqual(self.request("PUT", self.path + "/schedule", value)[0], 200)
         self.assertEqual(self.request("PUT", self.path + "/schedule", snapshot([]))[0], 409)
         self.assertEqual(self.request("PUT", self.path + "/schedule", snapshot([], 2))[0], 200)
         self.assertEqual(self.store.db.execute("SELECT state FROM events").fetchone()[0], "cancelled")
-        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": True, "revision": 2, "flowModeSupported": True, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
+        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": True, "revision": 2, "flowModeSupported": True, "flowAlertsSupported": True, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
 
     def test_delete_revokes_existing_and_pre_enrollment_identity_without_readiness(self):
         self.request("PUT", self.path, REGISTRATION)

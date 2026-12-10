@@ -129,7 +129,7 @@ final class LocalFlowNotificationService: FlowNotificationService {
     func scheduleFocusFinished(mode: FlowMode, focusedSeconds: Int, fireDate: Date) {
         schedule(
             id: NotificationID.focusFinished,
-            title: focusTitle(mode: mode, focusedSeconds: focusedSeconds),
+            title: Self.focusTitle(focusedSeconds: focusedSeconds),
             fireDate: fireDate
         )
     }
@@ -217,13 +217,15 @@ final class LocalFlowNotificationService: FlowNotificationService {
 
         let signposter = FlowPerformanceSignposts.signposter
         let addInterval = signposter.beginInterval("FlowNotificationAdd", id: signposter.makeSignpostID())
-        center.add(request) { [weak self] error in
+        center.add(request) { [weak self] _ in
             signposter.endInterval("FlowNotificationAdd", addInterval)
             guard let self else { return }
             let isStale = self.withStateLock {
                 scheduledGeneration != self.generation
             }
-            guard error != nil || isStale else { return }
+            // A denied local add can still have a valid server schedule. Keep the
+            // generation tracked for cancellation even when local delivery fails.
+            guard isStale else { return }
 
             self.center.removePendingNotificationRequests(withIdentifiers: [identifier])
             self.center.removeDeliveredNotifications(withIdentifiers: [identifier])
@@ -251,29 +253,8 @@ final class LocalFlowNotificationService: FlowNotificationService {
         return operation()
     }
 
-    private func focusTitle(mode: FlowMode, focusedSeconds: Int) -> String {
-        switch completionMode(for: mode, focusedSeconds: focusedSeconds) {
-        case .sprint:
-            String(localized: "お疲れ様です。Sprintが完了しました。")
-        case .twentyFiveFive:
-            String(localized: "お疲れ様です。Focusが完了しました。")
-        case .fiftyTen:
-            String(localized: "お疲れ様です。Deepが完了しました。")
-        case .adaptive:
-            String(localized: "お疲れ様です。Flowが完了しました。")
-        }
-    }
-
-    private func completionMode(for mode: FlowMode, focusedSeconds: Int) -> FlowMode {
-        guard mode == .adaptive else { return mode }
-
-        switch focusedSeconds {
-        case (50 * 60)...:
-            return .fiftyTen
-        case (25 * 60)...:
-            return .twentyFiveFive
-        default:
-            return .sprint
-        }
+    static func focusTitle(focusedSeconds: Int) -> String {
+        let minutes = max(1, focusedSeconds / 60)
+        return String(localized: "お疲れさまでした。\(minutes)分の集中時間が終わりました。")
     }
 }

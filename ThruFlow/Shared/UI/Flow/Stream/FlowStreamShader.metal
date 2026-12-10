@@ -87,12 +87,12 @@ static half4 revealMix(half4 legacyValue, half4 dailyValue, float reveal) {
     constexpr int ribbonCount = 7;
     float2 safeSize = max(size, float2(1.0));
     float2 uv = position / safeSize;
-    // New colors enter from the right, with a soft moving boundary. Once the
+    // New colors enter from the left, with a soft moving boundary. Once the
     // sweep is over every pixel already shows the target palette, so the
     // per-pixel blend is only evaluated while a transition is running.
     if (paletteProgress < 1.0) {
-        float paletteEdge = 1.15 - clamp(paletteProgress, 0.0, 1.0) * 1.3;
-        half paletteMix = half(smoothstep(paletteEdge - 0.15, paletteEdge + 0.15, uv.x));
+        float paletteEdge = clamp(paletteProgress, 0.0, 1.0) * 1.3 - 0.15;
+        half paletteMix = half(1.0 - smoothstep(paletteEdge - 0.15, paletteEdge + 0.15, uv.x));
         color0 = mix(previousColor0, color0, paletteMix);
         color1 = mix(previousColor1, color1, paletteMix);
         color2 = mix(previousColor2, color2, paletteMix);
@@ -134,7 +134,7 @@ static half4 revealMix(half4 legacyValue, half4 dailyValue, float reveal) {
     float legacySpine = 0.5;
     if (usesLegacy) {
         legacySpine += sin(uv.x * 3.14159 * 1.45 - time * 0.16) * 0.070;
-        legacySpine += sin(uv.x * 6.28318 * 0.72 + time * 0.09) * 0.028;
+        legacySpine += sin(uv.x * 6.28318 * 0.72 - time * 0.09) * 0.028;
     }
 
     float directionSign = dailyBend < 0.5 ? -1.0 : 1.0;
@@ -142,7 +142,7 @@ static half4 revealMix(half4 legacyValue, half4 dailyValue, float reveal) {
     float dailySpine = 0.5;
     if (usesDaily) {
         dailySpine += sin(uv.x * 4.10 + topologyPhase - time * 0.105) * mix(0.048, 0.082, topology);
-        dailySpine += sin(uv.x * 7.15 - topologyPhase * 0.63 + time * 0.062) * 0.024 * directionSign;
+        dailySpine += sin(uv.x * 7.15 - topologyPhase * 0.63 - time * 0.062) * 0.024 * directionSign;
         dailySpine += (uv.x - 0.5) * mix(-0.075, 0.075, dailyBend);
     }
     float spine = revealMix(legacySpine, dailySpine, dailyReveal);
@@ -197,7 +197,7 @@ static half4 revealMix(half4 legacyValue, half4 dailyValue, float reveal) {
             float legacyDepthSpeed = depthIndex == 0 ? 0.70 : (depthIndex == 1 ? 1.0 : 1.24);
             legacyPhase = time * mix(0.78, 1.22, legacySeed) * legacyDepthSpeed + layer * 0.91;
 
-            float legacyPrimary = sin(uv.x * 6.28318 * waveFrequency + legacyPhase);
+            float legacyPrimary = sin(uv.x * 6.28318 * waveFrequency - legacyPhase);
             float legacySecondary = sin(
                 uv.x * 12.56636 * (0.72 + legacySeed * 0.34) - legacyPhase * 0.63
             );
@@ -221,7 +221,7 @@ static half4 revealMix(half4 legacyValue, half4 dailyValue, float reveal) {
 
             float dailyPrimary = sin(
                 uv.x * 6.2831853 * waveFrequency
-                    + dailyPhase
+                    - dailyPhase
                     + topologyPhase * mix(-0.45, 0.45, dailyLane)
             );
             float dailySecondary = sin(
@@ -284,7 +284,7 @@ static half4 revealMix(half4 legacyValue, half4 dailyValue, float reveal) {
             legacyMist = exp(-squaredDistance / (squaredThickness * 12.0));
             float legacyEdgeLight = smoothstep(thickness * 0.62, thickness * 0.18, distanceToBand);
 
-            float firstBlend = 0.5 + sin(uv.x * 4.8 + legacySeed * 6.28318 + time * 0.08) * 0.5;
+            float firstBlend = 0.5 + sin(uv.x * 4.8 + legacySeed * 6.28318 - time * 0.08) * 0.5;
             float secondBlend = 0.5 + sin(uv.x * 3.6 - legacySeed * 4.2 - time * 0.06) * 0.5;
             half4 firstPair = mix(color0, color1, half(firstBlend));
             half4 secondPair = mix(color2, color3, half(secondBlend));
