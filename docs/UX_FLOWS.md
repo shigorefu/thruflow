@@ -21,8 +21,10 @@ Invalid goal text keeps the editor open with the goal validation message.
 ## Tasks and quick capture
 
 Create ordinary Tasks in Tasks or Flow. Expanded Tasks has a persistent input
-panel; compact iPhone/folded Duo retains the plus button. Panels have an opaque
-system background and preserve drafts across layout changes without forcing focus.
+panel; compact iPhone/folded Duo retains the plus button. On iOS and macOS 26+
+the inline composer groups the field, tokens and actions on one Liquid Glass
+surface. Mobile keeps an opaque backing between the composer and the list.
+Drafts survive layout changes without forcing focus.
 
 Suggestions float above the mobile composer. Mac menu-bar capture places them
 below the field; owned forms close with the host window. Task title suggestions

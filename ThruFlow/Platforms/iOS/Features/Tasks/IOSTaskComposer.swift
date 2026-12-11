@@ -169,6 +169,7 @@ struct IOSTaskComposer: View {
 
             }
             .padding(12)
+            .modifier(TaskComposerSurface())
         }
         .background {
             if suppliedSuggestionTodos == nil, isPresented, isFocused {

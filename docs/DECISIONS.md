@@ -2270,3 +2270,9 @@ alert schedule independently of Live Activity registration. Focus completion
 uses the adjusted planned minutes. At 60 active minutes the completion and
 hourly reminder coalesce. Longer plans retain the hour reminder, and a later
 edit does not replay an elapsed reminder. See [Notifications](NOTIFICATIONS.md).
+
+## Task input surface — 2026-12-11
+
+Accepted: use one regular Liquid Glass surface for inline Task capture on
+macOS and iOS 26+. Mac popovers use their native surface. Older systems retain
+the previous presentation. Input, focus, suggestions and submission are unchanged.
