@@ -177,7 +177,7 @@ duplicating navigation. Day content starts directly with its timeline. Calendar,
 Task and Area modes use this same header; global search retains its existing
 results presentation.
 
-On iOS, History and Statistics use the system search field in the navigation
+On iOS, Tasks, History and Statistics use the system search field in the navigation
 bar. The close button beside the field clears the query, hides the keyboard and
 collapses search. The clear button inside the field and Backspace let the user
 edit or replace the query while search stays open.
