@@ -65,7 +65,7 @@ def validate_events(payload: object, now: float) -> tuple[int, list[dict], str]:
         if not isinstance(event, dict) or set(event) != {"identifier", "version", "fireAt", "title", "body", "badge"}:
             raise RequestError(400, "invalid_event")
         identifier = event["identifier"]
-        if not isinstance(identifier, str) or not IDENTIFIER.fullmatch(identifier) or identifier in identifiers or identifier.startswith("liveactivity."):
+        if not isinstance(identifier, str) or not IDENTIFIER.fullmatch(identifier) or identifier in identifiers or identifier.startswith(("liveactivity.", "control.")):
             raise RequestError(400, "invalid_identifier")
         identifiers.add(identifier)
         checked_uuid(event["version"])
@@ -109,19 +109,35 @@ def runtime_order(runtime: dict) -> tuple:
     return runtime["updatedAt"], runtime["revision"], runtime["mutationID"].upper()
 
 
-def validate_mode(value: object, now: float) -> dict:
-    if not isinstance(value, dict) or set(value) != MODE_FIELDS:
+def validate_binding(value: object, now: float, *, recovering=False) -> dict:
+    fields = {"channel", "sessionID", "runtime"}
+    if recovering and isinstance(value, dict) and "channel" not in value:
+        fields.remove("channel")
+    if not isinstance(value, dict) or set(value) != fields:
         raise RequestError(400, "invalid_mode_update")
     runtime = value["runtime"]
     if not isinstance(runtime, dict) or set(runtime) != {"updatedAt", "revision", "mutationID"}:
         raise RequestError(400, "invalid_runtime_version")
     checked_uuid(runtime["mutationID"])
     checked_uuid(value["sessionID"])
-    if not isinstance(value["channel"], str) or not re.fullmatch("[0-9a-f]{64}", value["channel"]):
-        raise RequestError(400, "invalid_channel")
+    channel = None
+    if "channel" in value:
+        if not isinstance(value["channel"], str) or not re.fullmatch("[0-9a-f]{64}", value["channel"]):
+            raise RequestError(400, "invalid_channel")
+        channel = Store.secret_hash(value["channel"])
     if type(runtime["revision"]) is not int or not 0 <= runtime["revision"] <= 2**63 - 1:
         raise RequestError(400, "invalid_runtime_version")
-    for date in (runtime["updatedAt"], value["timerStartedAt"], value["plannedEndAt"]):
+    date = runtime["updatedAt"]
+    if type(date) not in (float, int) or not math.isfinite(date) or not 0 <= date + REFERENCE_DATE_OFFSET <= now + MAX_HORIZON:
+        raise RequestError(400, "invalid_date")
+    return dict(value, channel=channel, sessionID=value["sessionID"].lower())
+
+
+def validate_mode(value: object, now: float) -> dict:
+    if not isinstance(value, dict) or set(value) != MODE_FIELDS:
+        raise RequestError(400, "invalid_mode_update")
+    binding = validate_binding({key: value[key] for key in ("channel", "sessionID", "runtime")}, now)
+    for date in (value["timerStartedAt"], value["plannedEndAt"]):
         if type(date) not in (float, int) or not math.isfinite(date) or not 0 <= date + REFERENCE_DATE_OFFSET <= now + MAX_HORIZON:
             raise RequestError(400, "invalid_date")
     if value["plannedEndAt"] < value["timerStartedAt"]:
@@ -133,8 +149,7 @@ def validate_mode(value: object, now: float) -> dict:
     if (type(value["remainingSeconds"]) is not int or abs(value["remainingSeconds"]) > 2**53
             or type(value["progress"]) not in (float, int) or not 0 <= value["progress"] <= 1):
         raise RequestError(400, "invalid_progress")
-    # Only the derived digest is retained, even in the replay cache.
-    return dict(value, channel=Store.secret_hash(value["channel"]), sessionID=value["sessionID"].lower())
+    return dict(value, **binding)
 
 
 def has_boundary(value: dict) -> bool:
@@ -255,6 +270,12 @@ class Store:
                     payload TEXT NOT NULL, updated REAL NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS flow_channel_members ON flow_channels(channel,session,receiver);
+                CREATE TABLE IF NOT EXISTS flow_alert_routes (
+                    installation TEXT PRIMARY KEY REFERENCES installations(id) ON DELETE CASCADE,
+                    channel TEXT NOT NULL, session TEXT NOT NULL, runtime TEXT NOT NULL,
+                    local_versions TEXT NOT NULL, updated REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS flow_alert_members ON flow_alert_routes(channel,session);
                 CREATE TABLE IF NOT EXISTS events (
                     installation TEXT NOT NULL REFERENCES installations(id) ON DELETE CASCADE,
                     identifier TEXT NOT NULL, version TEXT NOT NULL, revision INTEGER NOT NULL,
@@ -305,7 +326,7 @@ class Store:
     def next_deadline(self) -> float | None:
         with self.lock:
             row = self.db.execute("""SELECT
-                min(CASE WHEN (transport_kind='liveactivity' AND activity_token!='') OR (transport_kind='alert' AND token!='') THEN next_attempt END), min(fire_at)
+                min(CASE WHEN (transport_kind='liveactivity' AND activity_token!='') OR (transport_kind!='liveactivity' AND token!='') THEN next_attempt END), min(fire_at)
                 FROM events JOIN installations ON events.installation=installations.id
                 WHERE state='queued'""").fetchone()
             deadlines = []
@@ -350,7 +371,7 @@ class Store:
                     self.db.execute("UPDATE installations SET token=?,environment=?,platform=?,updated=? WHERE id=?",
                                     (token.lower(), environment, platform, now, installation))
                     if row["token"] != token.lower() or row["environment"] != environment:
-                        self.db.execute("UPDATE events SET state='queued' WHERE installation=? AND transport_kind='alert' AND state='sending'", (installation,))
+                        self.db.execute("UPDATE events SET state='queued' WHERE installation=? AND transport_kind!='liveactivity' AND state='sending'", (installation,))
                 else:
                     count = self.db.execute("SELECT (SELECT count(*) FROM installations) + (SELECT count(*) FROM revoked_installations)").fetchone()[0]
                     if count >= self.enrollment_limit:
@@ -393,8 +414,16 @@ class Store:
                 raise
 
     def replace(self, installation: str, secret: str, payload: object, now: float) -> int:
+        binding = None
+        if isinstance(payload, dict) and "flow" in payload:
+            payload = payload.copy()
+            binding = validate_binding(payload.pop("flow"), now, recovering=True)
         revision, events, digest = validate_events(payload, now)
-        return self._replace_queue(installation, secret, revision, events, digest, now, "alert")
+        if binding:
+            if sum(event["identifier"].startswith("flow.") for event in events) > 4:
+                raise RequestError(400, "invalid_flow_count")
+            digest = hashlib.sha256(canonical([digest, binding]).encode()).hexdigest()
+        return self._replace_queue(installation, secret, revision, events, digest, now, "alert", binding)
 
     def replace_live_activity(self, installation: str, secret: str, payload: object, now: float) -> int:
         revision, events, digest = validate_live_activity(payload, now)
@@ -439,6 +468,8 @@ class Store:
                             events = self._mode_events(registration, latest, now)
                             registration["applied"] = latest
                         self._remember(installation, registration, True, now)
+                if kind == "alert":
+                    events = self._route_alerts(row, registration, events, now)
                 self._write_events(installation, revision, events, now, kind)
                 self.db.execute(f"UPDATE installations SET {revision_key}=?,{hash_key}=?,updated=? WHERE id=?",
                                 (revision, digest, now, installation))
@@ -449,9 +480,59 @@ class Store:
                 raise
         return revision
 
-    def _write_events(self, installation, revision, events, now, kind):
+    def _route_alerts(self, owner, binding, events, now):
+        # Alert routing is independent of ActivityKit registration and of Task reminders.
+        installation = owner["id"]
+        if binding and binding["channel"] is None:
+            route = self.db.execute("SELECT channel FROM flow_alert_routes WHERE installation=? AND session=?",
+                                    (installation, binding["sessionID"])).fetchone()
+            binding = dict(binding, channel=route["channel"]) if route and owner["platform"] == "iOS" else None
+        if not binding:
+            self.db.execute("DELETE FROM flow_alert_routes WHERE installation=?", (installation,))
+            return events
+        channel, session = binding["channel"], binding["sessionID"]
+        runtime = binding["runtime"]
+        flow = [event for event in events if event["identifier"].startswith("flow.")]
+        versions = [event["version"] for event in flow]
+        peers = self.db.execute("""SELECT r.*, i.platform, i.revision FROM flow_alert_routes r
+            JOIN installations i ON i.id=r.installation WHERE channel=? AND session=? AND i.environment=?""",
+            (channel, session, owner["environment"])).fetchall()
+        if owner["platform"] == "macOS":
+            for peer in peers:
+                if peer["platform"] != "iOS" or runtime_order(json.loads(peer["runtime"])) >= runtime_order(runtime):
+                    continue
+                self._cancel_reserves(peer["installation"], peer["revision"], json.loads(peer["local_versions"]), now)
+                self._write_events(peer["installation"], peer["revision"], flow, now, "alert", flow_only=True)
+                self.db.execute("UPDATE flow_alert_routes SET runtime=?, updated=? WHERE installation=?",
+                                (canonical(runtime), now, peer["installation"]))
+        else:
+            # A phone can reconnect before CloudKit delivers the pause. Keep the
+            # newest server schedule, including an empty paused schedule, on replay.
+            latest = max((peer for peer in peers if peer["installation"] == installation or peer["platform"] == "macOS"),
+                         key=lambda peer: runtime_order(json.loads(peer["runtime"])), default=None)
+            if latest and runtime_order(json.loads(latest["runtime"])) > runtime_order(runtime):
+                runtime = json.loads(latest["runtime"])
+                self._cancel_reserves(installation, owner["revision"] or 0, versions, now)
+                events = [event for event in events if not event["identifier"].startswith("flow.")]
+                events.extend(dict(row) for row in self.db.execute("""SELECT identifier, version, fire_at AS fireAt,
+                    title, body, badge, payload_hash AS source_hash FROM events WHERE installation=? AND identifier LIKE 'flow.%'
+                    AND transport_kind='alert' AND state IN ('queued','sending')""", (latest["installation"],)))
+        self.db.execute("""INSERT OR REPLACE INTO flow_alert_routes
+            (installation,channel,session,runtime,local_versions,updated) VALUES (?,?,?,?,?,?)""",
+            (installation, channel, session, canonical(runtime), canonical(versions), now))
+        return events
+
+    def _cancel_reserves(self, installation, revision, versions, now):
+        if not versions:
+            return
+        control = dict(identifier="control.cancelFlow", version=str(uuid.uuid4()), fireAt=now,
+                       title="", body="", badge=0, activity_state=canonical(versions))
+        self._write_events(installation, revision, [control], now, "background")
+
+    def _write_events(self, installation, revision, events, now, kind, flow_only=False):
         existing = {row["identifier"]: row for row in self.db.execute(
-            "SELECT * FROM events WHERE installation=? AND transport_kind=?", (installation, kind))}
+            "SELECT * FROM events WHERE installation=? AND transport_kind=?", (installation, kind))
+            if not flow_only or row["identifier"].startswith("flow.")}
         incoming = {event["identifier"] for event in events}
         for identifier in existing.keys() - incoming:
             self.db.execute("UPDATE events SET state='cancelled',title='',body='',activity_token='',activity_state='',revision=?,updated=? WHERE installation=? AND identifier=?",
@@ -541,7 +622,7 @@ class Store:
                 CASE WHEN transport_kind='liveactivity' THEN activity_token ELSE installations.token END AS token,
                 CASE WHEN transport_kind='liveactivity' THEN activity_environment ELSE installations.environment END AS environment
                 FROM events JOIN installations ON events.installation=installations.id
-                WHERE events.state='queued' AND events.next_attempt<=? AND ((transport_kind='liveactivity' AND activity_token!='') OR (transport_kind='alert' AND installations.token!=''))
+                WHERE events.state='queued' AND events.next_attempt<=? AND ((transport_kind='liveactivity' AND activity_token!='') OR (transport_kind!='liveactivity' AND installations.token!=''))
                 ORDER BY events.next_attempt LIMIT 1""", (now,)).fetchone()
             if row is None:
                 return None
@@ -599,6 +680,7 @@ class Store:
             self.db.execute("DELETE FROM installations WHERE updated<? AND NOT EXISTS (SELECT 1 FROM events WHERE installation=installations.id)",
                             (now - 90 * 86400,))
             self.db.execute("DELETE FROM flow_channels WHERE updated<?", (now - 86400,))
+            self.db.execute("DELETE FROM flow_alert_routes WHERE updated<?", (now - 86400,))
             self.db.execute("DELETE FROM revoked_installations WHERE revoked_at<?", (now - 90 * 86400,))
             self.db.execute("PRAGMA wal_checkpoint(PASSIVE)")
 
@@ -665,8 +747,14 @@ class APNs:
             return None
         host = "api.sandbox.push.apple.com" if event["environment"] == "sandbox" else "api.push.apple.com"
         is_live_activity = event.get("transport_kind", "alert") == "liveactivity"
-        payload = live_activity_payload(event, now) if is_live_activity else apns_payload({"identifier": event["identifier"], "version": event["version"], "fireAt": event["fire_at"],
-                                "title": event["title"], "body": event["body"], "badge": event["badge"]})
+        push_type = event.get("transport_kind", "alert")
+        if push_type == "background":
+            payload = {"aps": {"content-available": 1}, "cancel_flow_versions": json.loads(event["activity_state"])}
+        elif is_live_activity:
+            payload = live_activity_payload(event, now)
+        else:
+            payload = apns_payload({"identifier": event["identifier"], "version": event["version"], "fireAt": event["fire_at"],
+                                    "title": event["title"], "body": event["body"], "badge": event["badge"]})
         collapse_id = hashlib.sha256((event["installation"] + ":" + event["identifier"]).encode()).hexdigest()
         # Every private value travels on stdin rather than in process arguments.
         lines = {
@@ -675,7 +763,7 @@ class APNs:
         }
         config = "".join(f'{key} = {json.dumps(value, ensure_ascii=False)}\n' for key, value in lines.items())
         headers = [f"authorization: bearer {self.authorization(now)}", f"apns-topic: {self.topic + '.push-type.liveactivity' if is_live_activity else self.topic}",
-                   f"apns-push-type: {'liveactivity' if is_live_activity else 'alert'}", "apns-priority: 10", f"apns-expiration: {int(event['fire_at'] + RETRY_WINDOW)}",
+                   f"apns-push-type: {push_type}", f"apns-priority: {5 if push_type == 'background' else 10}", f"apns-expiration: {int(event['fire_at'] + RETRY_WINDOW)}",
                    f"apns-collapse-id: {collapse_id}", "content-type: application/json"]
         config += "".join(f'header = {json.dumps(header)}\n' for header in headers)
         try:
@@ -866,7 +954,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.store.register(installation, secret, payload, time.time())
                 self.response(200, {"ready": bool(self.server.apns.ready),
                                     "revision": self.server.store.revision(installation, secret),
-                                    "liveActivitySupported": payload["platform"] == "iOS", "flowModeSupported": True,
+                                    "liveActivitySupported": payload["platform"] == "iOS", "flowModeSupported": True, "flowAlertsSupported": True,
                                     "liveActivityReady": bool(self.server.apns.ready) and payload["platform"] == "iOS",
                                     "liveActivityRevision": self.server.store.live_activity_revision(installation, secret)})
         except RequestError as error:

@@ -16,6 +16,7 @@ final class StatisticsPresentationCache {
     private struct Entry {
         let key: StatisticsReportKey
         var cards = StatisticsPresentationCards()
+        var displayedCards: StatisticsPresentationCards
         var snapshot: StatisticsPeriodSnapshot?
     }
 
@@ -33,6 +34,15 @@ final class StatisticsPresentationCache {
         entries.first { $0.key == key }?.cards
     }
 
+    /// Preserve each card's geometry while a newer revision is loading.
+    /// Only exact-revision cards may satisfy demand or seed a projection.
+    func displayedCards(for key: StatisticsReportKey) -> StatisticsPresentationCards? {
+        entries.first {
+            $0.key.filter == key.filter && $0.key.calendar == key.calendar &&
+                $0.key.dayBoundary == key.dayBoundary && $0.key.logicalDay == key.logicalDay
+        }?.displayedCards
+    }
+
     func snapshot(for key: StatisticsReportKey) -> StatisticsPeriodSnapshot? {
         entries.first { $0.key == key }?.snapshot
     }
@@ -44,8 +54,11 @@ final class StatisticsPresentationCache {
 
     func apply(_ update: StatisticsPresentationUpdate, for key: StatisticsReportKey) {
         guard key.persistenceRevision == persistenceRevision else { return }
-        var entry = entries.first { $0.key == key } ?? Entry(key: key)
+        var entry = entries.first { $0.key == key } ?? Entry(
+            key: key, displayedCards: displayedCards(for: key) ?? StatisticsPresentationCards()
+        )
         entry.cards.apply(update)
+        entry.displayedCards.apply(update)
         if case .report(let snapshot) = update { entry.snapshot = snapshot }
         entries.removeAll { $0.key.filter == key.filter }
         entries.insert(entry, at: 0)

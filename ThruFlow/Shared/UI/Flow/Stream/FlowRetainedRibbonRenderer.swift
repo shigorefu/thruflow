@@ -21,7 +21,7 @@ final class FlowRetainedRibbonRenderer {
     private var impulseAt: Date?
     // Two viewport widths repeat; another viewport and both overscan margins
     // keep the moving strip's ends outside the card throughout its full loop.
-    private static let stripStart = -0.2
+    private static let stripStart = -FlowRibbonTrajectory.period - 0.2
     private static let stripLength = FlowRibbonTrajectory.period + 1.4
     private static let transportPositions: [CGFloat] = (0...68).map { CGFloat($0) / 68 }
 
@@ -287,7 +287,7 @@ final class FlowRetainedRibbonRenderer {
             // there is no rocking transform or per-frame mask/path animation.
             let animation = CABasicAnimation(keyPath: "transform.translation.x")
             animation.fromValue = 0
-            animation.toValue = -bounds.width * FlowRibbonTrajectory.period
+            animation.toValue = bounds.width * FlowRibbonTrajectory.period
             animation.timingFunction = CAMediaTimingFunction(name: .linear)
             animation.duration = 18.0 + Double(index) * 0.9
             animation.repeatCount = .infinity
@@ -378,7 +378,7 @@ nonisolated enum FlowRibbonTrajectory {
     }
 
     static func viewportX(materialX: Double, travel: Double) -> Double {
-        let shifted = (materialX - travel + 0.5).truncatingRemainder(dividingBy: period)
+        let shifted = (materialX + travel + 0.5).truncatingRemainder(dividingBy: period)
         return (shifted < 0 ? shifted + period : shifted) - 0.5
     }
 }

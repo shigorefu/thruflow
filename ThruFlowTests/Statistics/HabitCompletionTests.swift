@@ -114,6 +114,15 @@ struct HabitCompletionTests {
         #expect(open.rate == 1)
         #expect(open.areas.map(\.id) == ["area:\(area.id)"])
 
+        let yesterday = Todo(title: "", area: area, scheduledDate: day(7))
+        let dashboard = HabitCompletionBuilder(calendar: calendar).dashboardSummary(
+            habits: [complete, partial, zero, yesterday], dayBoundary: boundary, now: day(9, hour: 1)
+        )
+        #expect(dashboard.occurrenceCount == 3)
+        #expect(dashboard.rate == 0.5)
+        #expect(dashboard.areas.first { $0.name == "Study" }?.rate == 0.5)
+        #expect(dashboard.areas.first { $0.name == "Read" }?.rate == 0)
+
         let closed = summary([complete, partial, zero], now: day(9, hour: 2), boundary: boundary)
         #expect(closed.occurrenceCount == 3)
         #expect(closed.rate == 0.5)

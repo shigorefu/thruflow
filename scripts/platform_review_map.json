@@ -51,6 +51,7 @@
         "ThruFlow/Platforms/macOS/Features/Tasks",
         "ThruFlow/Platforms/iOS/Features/Tasks",
         "ThruFlow/Platforms/watchOS/Features/Tasks",
+        "ThruFlow/Shared/UI/Tasks/TaskComposerSurface.swift",
         "ThruFlow/Shared/Domain/Logic/Persistence/OrphanTodoReconciler.swift"
       ],
       "review": [
@@ -62,6 +63,7 @@
         "ThruFlow/Shared/Domain/Logic/Tasks/TaskTimingReconciler.swift",
         "ThruFlow/Shared/Application/Tasks/TaskReminderScheduler.swift",
         "ThruFlow/Shared/UI/Tasks/TaskTimingControls.swift",
+        "ThruFlow/Shared/UI/Tasks/TaskComposerSurface.swift",
         "ThruFlow/Platforms/watchOS/Features/Tasks"
       ],
       "tests": [

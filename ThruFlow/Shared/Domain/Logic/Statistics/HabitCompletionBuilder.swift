@@ -85,19 +85,36 @@ nonisolated struct HabitCompletionBuilder: Sendable {
         let day: Date
     }
 
+    func dashboardSummary(
+        habits: [Todo], dayBoundary: AppDayBoundary, now: Date
+    ) -> HabitCompletionSummary {
+        let today = dayBoundary.day(containing: now, calendar: calendar)
+        let filter = StatisticsPeriodFilter(
+            period: .week, anchorDate: today, customStartDate: today, customEndDate: today
+        )
+        return build(
+            records: habits.compactMap { HabitCompletionRecord(todo: $0, calendar: calendar, dayBoundary: dayBoundary) },
+            filter: filter,
+            bounds: StatisticsPeriodBuilder(calendar: calendar, dayBoundary: dayBoundary).bounds(for: filter),
+            today: today,
+            includeOpenDayProgress: true
+        )
+    }
+
     nonisolated func build(
         records: [HabitCompletionRecord],
         filter: StatisticsPeriodFilter,
         bounds: StatisticsPeriodBounds,
-        today: Date
+        today: Date,
+        includeOpenDayProgress: Bool = false
     ) -> HabitCompletionSummary {
         let term = filter.query.trimmingCharacters(in: .whitespacesAndNewlines)
         var occurrences: [OccurrenceKey: HabitCompletionRecord] = [:]
         for record in records where bounds.containsCurrent(record.scheduledDay) && record.scheduledDay <= today {
             guard (filter.areaIDs.isEmpty || filter.areaIDs.contains(record.areaID)),
                   term.isEmpty || record.searchText.localizedCaseInsensitiveContains(term) else { continue }
-            // An open logical day contributes only fully met goals.
-            guard record.scheduledDay < today || record.fraction == 1 else { continue }
+            // Analytics counts only fully met goals today. Flow also shows live progress.
+            guard includeOpenDayProgress || record.scheduledDay < today || record.fraction == 1 else { continue }
             let key = OccurrenceKey(ownerKey: record.ownerKey, day: record.scheduledDay)
             // A sync collision is one obligation, not two. Never sum duplicated progress.
             if let existing = occurrences[key],

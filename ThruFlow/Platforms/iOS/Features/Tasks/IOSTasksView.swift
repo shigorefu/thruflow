@@ -21,7 +21,6 @@ struct IOSTasksView: View {
     @State private var pendingBacklogMode: IOSBacklogMode?
     @State private var showsBacklogMenu = false
     @State private var searchText = ""
-    @State private var isSearchPresented = false
     @State private var showsComposer = false
     @State private var composerID = UUID()
     @State private var backlogMoveError: String?
@@ -137,12 +136,7 @@ struct IOSTasksView: View {
                 .fill(.background)
                 .ignoresSafeArea()
         }
-        .iosCenteredNavigationTitle(String(localized: "タスク"))
-        .iosToolbarSearch(
-            text: $searchText,
-            isPresented: $isSearchPresented,
-            prompt: String(localized: "検索")
-        )
+        .iosSearchNavigationTitle(String(localized: "タスク"), text: $searchText)
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 ZStack(alignment: .topTrailing) {

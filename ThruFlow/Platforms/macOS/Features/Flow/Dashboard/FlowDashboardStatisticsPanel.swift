@@ -3,6 +3,8 @@ import SwiftUI
 
 struct FlowDashboardStatisticsPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.calendar) private var calendar
+    @Environment(\.appDayBoundary) private var dayBoundary
     @State private var entryEdge: Edge = .trailing
     @Bindable var cards: MacFlowDashboardCards
 
@@ -46,8 +48,14 @@ struct FlowDashboardStatisticsPanel: View {
                             FlowDashboardLoadingView()
                         }
                     case .achievement:
-                        if cards.todoGroups != nil {
-                            statisticsAchievementPage
+                        if let groups = cards.todoGroups {
+                            HabitCompletionCard(
+                                summary: HabitCompletionBuilder(calendar: calendar).dashboardSummary(
+                                    habits: groups.habits, dayBoundary: dayBoundary, now: .now
+                                ),
+                                compact: true, embedded: true
+                            )
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         } else {
                             FlowDashboardLoadingView()
                         }
@@ -86,8 +94,8 @@ struct FlowDashboardStatisticsPanel: View {
             statisticsDonut(snapshot: snapshot, rows: rows)
                 .productContentFade(on: cards.distributionMode)
 
-            VStack(alignment: .leading, spacing: 9) {
-                ForEach(rows.prefix(4)) { row in
+            LazyVStack(alignment: .leading, spacing: 9) {
+                ForEach(rows) { row in
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text("\(row.symbol) \(row.title)")
@@ -167,43 +175,6 @@ struct FlowDashboardStatisticsPanel: View {
         }
     }
 
-    private var statisticsAchievementPage: some View {
-        let standard = cards.todoGroups?.standard ?? []
-        let habits = cards.todoGroups?.habits ?? []
-        let nice = cards.todoGroups?.nice ?? []
-        let required = standard + habits
-        let completed = required.filter(\.isCompleted).count
-        let ratio = required.isEmpty ? 0 : Double(completed) / Double(required.count)
-
-        return VStack(spacing: 10) {
-            ZStack {
-                Circle()
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 16)
-                Circle()
-                    .inset(by: 8)
-                    .trim(from: 0, to: ratio)
-                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 16, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                Text(ratio, format: .percent.precision(.fractionLength(0)))
-                    .font(.largeTitle.bold())
-                    .monospacedDigit()
-            }
-            .frame(width: 160, height: 160)
-
-            achievementRow(String(localized: "タスク"), completed: standard.filter(\.isCompleted).count, total: standard.count)
-            achievementRow(String(localized: "習慣一覧"), completed: habits.filter(\.isCompleted).count, total: habits.count)
-            if !nice.isEmpty {
-                achievementRow(String(localized: "ナイス"), completed: nice.filter(\.isCompleted).count, total: nice.count)
-            }
-
-            Text(String(localized: "今日の達成 \(completed) / \(required.count)"))
-                .font(.callout.weight(.medium))
-                .foregroundStyle(.secondary)
-                .monospacedDigit()
-        }
-        .frame(maxWidth: .infinity)
-    }
-
     private func moveStatisticsPage(_ offset: Int) {
         let pages = DashboardStatisticsPage.allCases
         guard let current = pages.firstIndex(of: cards.statisticsPage) else { return }
@@ -244,17 +215,6 @@ struct FlowDashboardStatisticsPanel: View {
                 .font(.caption.weight(.semibold))
                 .monospacedDigit()
                 .lineLimit(1)
-        }
-    }
-
-    private func achievementRow(_ title: String, completed: Int, total: Int) -> some View {
-        HStack {
-            Text(title)
-                .font(.callout)
-            Spacer()
-            Text("\(completed) / \(total)")
-                .font(.callout.weight(.semibold))
-                .monospacedDigit()
         }
     }
 

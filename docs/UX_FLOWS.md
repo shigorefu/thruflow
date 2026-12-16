@@ -21,8 +21,10 @@ Invalid goal text keeps the editor open with the goal validation message.
 ## Tasks and quick capture
 
 Create ordinary Tasks in Tasks or Flow. Expanded Tasks has a persistent input
-panel; compact iPhone/folded Duo retains the plus button. Panels have an opaque
-system background and preserve drafts across layout changes without forcing focus.
+panel; compact iPhone/folded Duo retains the plus button. On iOS and macOS 26+
+the inline composer groups the field, tokens and actions on one Liquid Glass
+surface. Mobile keeps an opaque backing between the composer and the list.
+Drafts survive layout changes without forcing focus.
 
 Suggestions float above the mobile composer. Mac menu-bar capture places them
 below the field; owned forms close with the host window. Task title suggestions
@@ -121,9 +123,9 @@ keyboard focus changes. Scrolling the stream out of view, hiding or minimizing
 the window, leaving the active iOS scene, and Reduce Motion suspend its animation.
 The timer and persistence have their own lifetimes.
 
-Mac, iPhone and iPad share the Metal ribbon renderer, including the first
-credited minute's weighted Area palette and the 2.4-second right-to-left colour
-sweep. An empty stream appears before dashboard loading completes. Watch keeps
+Mac, iPhone and iPad share a retained ribbon renderer. The stream and its
+2.4-second palette sweep move left to right on all platforms, including the
+first credited minute's weighted Area palette. An empty stream appears before dashboard loading completes. Watch keeps
 its compact Canvas presentation. Motion and playback correctness remain
 independent; a covered player or stream does not pause focused time.
 
@@ -147,7 +149,17 @@ ends during motion. Adjacent elapsed segments share a straight color boundary.
 Rapid mode changes continue from the current visible width. Reduce Motion
 applies these changes immediately.
 
+On Mac, Flow's distribution card scrolls through every Task or Area. Achievement
+uses the Statistics Habit chart for today's scheduled Habits, including zero and
+partial progress. Returning to an obscured Statistics window restores visible
+charts. Updated data replaces the matching cards as each becomes ready.
+
 ## History
+
+On iPhone, horizontal swipes in Tasks and History move between periods. A tap
+on a History record opens its editor. History keeps the outgoing day visible
+until the next projection is ready. Record subtitles and Task summaries use
+Area/Project for linked Tasks and the Area alone otherwise.
 
 History contains focus records, Task summaries and Area summaries. Calendar
 items represent actual sessions and breaks. Selecting a timeline item opens its
@@ -165,7 +177,7 @@ duplicating navigation. Day content starts directly with its timeline. Calendar,
 Task and Area modes use this same header; global search retains its existing
 results presentation.
 
-On iOS, History and Statistics use the system search field in the navigation
+On iOS, Tasks, History and Statistics use the system search field in the navigation
 bar. The close button beside the field clears the query, hides the keyboard and
 collapses search. The clear button inside the field and Backspace let the user
 edit or replace the query while search stays open.
@@ -343,6 +355,7 @@ AI-translation notice and support link. Changing language requires a restart.
 Preference sections share the same controls/values across clients while the
 native Settings window or sheet owns navigation. Reset confirmation and progress
 stay with the data section, including the existing active-Flow restriction.
+The footer shows only the app's short version string on Mac, iPhone and iPad.
 
 ## Motion
 

@@ -50,10 +50,10 @@ struct FlowRibbonPalette {
             if step == 0 { return old }
             if step == 24 { return new }
             let progress = Double(step) / 24
-            let edge = 1.15 - 1.3 * CGFloat(progress)
+            let edge = 1.3 * CGFloat(progress) - 0.15
             return positions.indices.map { index in
                 let x = viewportPosition(positions[index], progress)
-                let fraction = min(1, max(0, (x - edge + 0.15) / 0.30))
+                let fraction = min(1, max(0, (edge - x + 0.15) / 0.30))
                 return mix(sources[index], targets[index], fraction * fraction * (3 - 2 * fraction)).cgColor
             }
         }

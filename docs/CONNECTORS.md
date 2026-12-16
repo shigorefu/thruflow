@@ -141,8 +141,8 @@ deduplication, template rewrites, and pause-driven removal.
 
 ## Credentials and settings
 
-On macOS, Todoist credentials use the data protection Keychain. Background delivery
-queries this store with interaction disabled. If an explicit foreground credential
+On macOS, Todoist credentials use the data protection Keychain. Both foreground
+and background operations disable Keychain UI. If an explicit foreground credential
 read finds no item, it may copy the existing login Keychain item for the same provider.
 A subsequent background action can read the copied credential. Explicit disconnect
 removes the legacy item before the primary item. iOS keeps its existing Keychain
