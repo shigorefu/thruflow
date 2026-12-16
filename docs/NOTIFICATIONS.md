@@ -25,6 +25,9 @@ loss or a race. Do not describe this transport as exactly-once delivery or a
 guaranteed delivery deadline. Notifications muted by permission settings or
 Focus are not treated as failed delivery.
 
+On Mac, installation and shared Flow key access runs without authentication UI.
+An interaction-required error leaves the stored identity intact.
+
 A per-installation random capability is stored in nonsynchronizing Keychain;
 there is no shared secret embedded in the app and no new user account. Mac and
 iOS enroll independently. CloudKit remains authoritative for timer state. Compatible

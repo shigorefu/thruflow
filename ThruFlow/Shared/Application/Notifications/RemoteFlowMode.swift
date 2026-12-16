@@ -2,6 +2,9 @@ import CloudKit
 import CryptoKit
 import Foundation
 import Security
+#if os(macOS)
+import LocalAuthentication
+#endif
 
 /// Contains only persisted timer metadata. The channel is a session-scoped capability.
 nonisolated struct RemoteFlowMode: Codable, Equatable, Sendable {
@@ -66,6 +69,11 @@ nonisolated enum FlowModeChannel {
         ]
         func read() -> (OSStatus, Data?) {
             var query = identity
+#if os(macOS)
+            let context = LAContext()
+            context.interactionNotAllowed = true
+            query[kSecUseAuthenticationContext as String] = context
+#endif
             query[kSecReturnData as String] = true
             var value: CFTypeRef?
             let status = SecItemCopyMatching(query as CFDictionary, &value)

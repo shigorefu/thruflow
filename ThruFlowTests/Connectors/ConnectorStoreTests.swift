@@ -21,7 +21,11 @@ struct ConnectorStoreTests {
             #expect(!ConnectorKeychainInteraction.allowed)
         }
         #expect(ConnectorKeychainInteraction.allowed)
+#if os(macOS)
+        #expect(ConnectorKeychainInteraction.context(allowed: true).interactionNotAllowed)
+#else
         #expect(!ConnectorKeychainInteraction.context(allowed: true).interactionNotAllowed)
+#endif
     }
 
     @Test(arguments: [ConnectorProviderID.reminders, .todoist])

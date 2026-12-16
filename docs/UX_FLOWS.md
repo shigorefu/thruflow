@@ -355,6 +355,7 @@ AI-translation notice and support link. Changing language requires a restart.
 Preference sections share the same controls/values across clients while the
 native Settings window or sheet owns navigation. Reset confirmation and progress
 stay with the data section, including the existing active-Flow restriction.
+The footer shows only the app's short version string on Mac, iPhone and iPad.
 
 ## Motion
 

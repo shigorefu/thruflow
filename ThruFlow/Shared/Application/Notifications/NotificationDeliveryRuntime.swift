@@ -897,7 +897,7 @@ private final class HTTPRemoteNotificationTransport: RemoteNotificationTransport
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let status = SilentKeychain.perform(query) { SecItemCopyMatching(query as CFDictionary, &result) }
         if !rotateIdentity, status == errSecSuccess, let data = result as? Data,
            let stored = try? JSONDecoder().decode(Identity.self, from: data) { identity = stored }
         else if !existingIdentityOnly && (status == errSecItemNotFound || (rotateIdentity && status == errSecSuccess)) {
@@ -906,15 +906,21 @@ private final class HTTPRemoteNotificationTransport: RemoteNotificationTransport
             identity = Identity(id: UUID().uuidString, secret: random.map { String(format: "%02x", $0) }.joined())
             query.removeValue(forKey: kSecReturnData as String)
             query.removeValue(forKey: kSecMatchLimit as String)
+#if !os(macOS)
             query.removeValue(forKey: kSecUseAuthenticationContext as String)
+#endif
             query[kSecValueData as String] = try JSONEncoder().encode(identity)
             query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
             if status == errSecSuccess {
                 let value = query.removeValue(forKey: kSecValueData as String)!
                 query[kSecUseAuthenticationContext as String] = authentication
-                guard SecItemUpdate(query as CFDictionary, [kSecValueData as String: value] as CFDictionary) == errSecSuccess else { throw Failure.keychain }
+                let updateStatus = SilentKeychain.perform(query) {
+                    SecItemUpdate(query as CFDictionary, [kSecValueData as String: value] as CFDictionary)
+                }
+                guard updateStatus == errSecSuccess else { throw Failure.keychain }
             } else {
-                guard SecItemAdd(query as CFDictionary, nil) == errSecSuccess else { throw Failure.keychain }
+                let addStatus = SilentKeychain.perform(query) { SecItemAdd(query as CFDictionary, nil) }
+                guard addStatus == errSecSuccess else { throw Failure.keychain }
             }
         } else { throw Failure.keychain }
     }

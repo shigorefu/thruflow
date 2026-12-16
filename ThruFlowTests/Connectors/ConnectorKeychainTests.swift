@@ -67,7 +67,7 @@ struct ConnectorKeychainTests {
         #expect(access.calls.map(\.operation) == [.read, .read, .update, .add])
         #expect(access.calls.map(\.usesDataProtection) == [true, false, true, true])
         #expect(access.calls.allSatisfy {
-            ($0.query[kSecUseAuthenticationContext as String] as? LAContext)?.interactionNotAllowed == false
+            ($0.query[kSecUseAuthenticationContext as String] as? LAContext)?.interactionNotAllowed == true
         })
         access.calls.removeAll()
         let migrated = try ConnectorKeychainInteraction.$allowed.withValue(false) {
@@ -124,6 +124,9 @@ struct ConnectorKeychainTests {
         try keychain.remove(for: .todoist)
         #expect(access.calls.map(\.operation) == [.delete, .delete])
         #expect(access.calls.map(\.usesDataProtection) == [false, true])
+        #expect(access.calls.allSatisfy {
+            ($0.query[kSecUseAuthenticationContext as String] as? LAContext)?.interactionNotAllowed == true
+        })
         #expect(access.items.isEmpty)
         let restarted = ConnectorKeychain(access: access)
         #expect(try restarted.read(for: .todoist) == nil)

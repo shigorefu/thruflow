@@ -2271,6 +2271,14 @@ uses the adjusted planned minutes. At 60 active minutes the completion and
 hourly reminder coalesce. Longer plans retain the hour reminder, and a later
 edit does not replay an elapsed reminder. See [Notifications](NOTIFICATIONS.md).
 
+## Silent Mac Keychain operations — 2026-12-14
+
+Accepted: even explicit Mac connector actions must use noninteractive Keychain
+access. Keep the original notification identity and the existing Todoist migration
+path. Legacy login keychain operations scope the Security framework's legacy UI
+switch to one synchronous operation. Protected stores use a noninteractive
+authentication context. Denied access must preserve existing credentials.
+
 ## Task input surface — 2026-12-11
 
 Accepted: use one regular Liquid Glass surface for inline Task capture on
