@@ -520,3 +520,25 @@ the next cold launch. A successful mount releases older working generations.
 Without an import, or if preparing or mounting the import fails, the beta opens
 its independent local database. Production App Group, iCloud and APNs
 entitlements are unnecessary for the preview.
+
+## Release 1.5.1 (18) — 2026-12-08
+
+Inspected the live Production schema export in CloudKit Console for team
+`BR727PS795`, container `iCloud.com.shigorefu.thruflow`, and release source
+`21a351e1a78c52157affd7656fdc01415301f7da`. The field names, types and index
+attributes matched the build 17 inventory: Direction (26 fields), FlowBreak
+(20), FlowSegment (16), FlowSession (34), Project (15) and Todo (34), including
+system fields. Session runtime revision is queryable and sortable, and runtime
+mutation ID is also searchable. No schema deployment was required. This check
+read schema metadata only and did not exercise cross-device synchronization.
+
+## Release 1.5.2 (19) — 2026-12-16
+
+Inspected the live Production schema export in CloudKit Console for team
+`BR727PS795`, container `iCloud.com.shigorefu.thruflow`, PR #53 source
+`b59386282be7403235880a402d673854c0addd2e`. Field names, types and indexes
+matched the previous inventory. Including system fields, Direction has 26,
+FlowBreak 20, FlowSegment 16, FlowSession 34, Project 15 and Todo 34.
+FlowSession runtimeRevision is queryable and sortable, and runtimeMutationID
+is also searchable. No schema deployment was required. Cross-device exchange
+was not tested in this schema check.
