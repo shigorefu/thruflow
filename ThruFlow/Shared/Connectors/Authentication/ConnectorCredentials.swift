@@ -7,7 +7,12 @@ nonisolated enum ConnectorKeychainInteraction {
 
     static func context(allowed: Bool) -> LAContext {
         let context = LAContext()
+#if os(macOS)
+        // Foreground actions may migrate legacy credentials, but never request UI.
+        context.interactionNotAllowed = true
+#else
         context.interactionNotAllowed = !allowed
+#endif
         return context
     }
 }
@@ -43,7 +48,7 @@ protocol ConnectorKeychainAccess {
 private final class SystemConnectorKeychainAccess: ConnectorKeychainAccess {
     func copyMatching(_ query: [String: Any]) -> (status: OSStatus, data: Data?) {
         var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let status = SilentKeychain.perform(query) { SecItemCopyMatching(query as CFDictionary, &result) }
         return (status, result as? Data)
     }
 
@@ -56,7 +61,7 @@ private final class SystemConnectorKeychainAccess: ConnectorKeychainAccess {
     }
 
     func delete(_ query: [String: Any]) -> OSStatus {
-        SecItemDelete(query as CFDictionary)
+        SilentKeychain.perform(query) { SecItemDelete(query as CFDictionary) }
     }
 }
 
@@ -72,8 +77,7 @@ final class ConnectorKeychain: ConnectorCredentialStorage {
     func read(for provider: ConnectorProviderID) throws -> ConnectorCredentials? {
         if let data = try readData(for: provider) { return try decode(data) }
 #if os(macOS)
-        // Legacy login-Keychain access can prompt. Only an explicit foreground
-        // action may import an existing item after the current store is absent.
+        // Only an explicit foreground action may import an existing item after the current store is absent.
         guard ConnectorKeychainInteraction.allowed,
               let data = try readData(for: provider, useDataProtection: false) else { return nil }
         let credentials = try decode(data)

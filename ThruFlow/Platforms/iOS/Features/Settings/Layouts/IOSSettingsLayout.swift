@@ -23,6 +23,7 @@ struct IOSSettingsLayout: View {
             }
             SupportSettingsSection()
             IOSAppDataSettingsSection()
+            AppVersionFooter()
         }
         .iosCenteredNavigationTitle(String(localized: "設定"))
         .toolbar {

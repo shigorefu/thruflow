@@ -45,9 +45,17 @@ nonisolated struct RemoteNotificationEvent: Codable, Equatable, Sendable {
     }
 }
 
+nonisolated struct FlowAlertBinding: Codable, Equatable, Sendable {
+    let sessionID: UUID
+    let runtime: FlowActivityRuntimeStamp
+    // Only populated on the wire. The capability never enters UserDefaults.
+    var channel: String?
+}
+
 nonisolated struct RemoteNotificationSnapshot: Codable, Equatable, Sendable {
     var revision: Int64 = 0
     var events: [RemoteNotificationEvent] = []
+    var flow: FlowAlertBinding?
 }
 
 @MainActor
@@ -72,19 +80,21 @@ nonisolated struct RemoteNotificationEnrollment: Decodable, Sendable {
     let liveActivityRevision: Int64
     let liveActivitySupported: Bool
     let flowModeSupported: Bool
+    let flowAlertsSupported: Bool
 
     init(ready: Bool, revision: Int64, liveActivityReady: Bool = false, liveActivityRevision: Int64 = 0,
-         liveActivitySupported: Bool = false, flowModeSupported: Bool = false) {
+         liveActivitySupported: Bool = false, flowModeSupported: Bool = false, flowAlertsSupported: Bool = false) {
         self.ready = ready
         self.revision = revision
         self.liveActivityReady = liveActivityReady
         self.liveActivityRevision = liveActivityRevision
         self.liveActivitySupported = liveActivitySupported
         self.flowModeSupported = flowModeSupported
+        self.flowAlertsSupported = flowAlertsSupported
     }
 
     private enum CodingKeys: String, CodingKey {
-        case ready, revision, liveActivityReady, liveActivityRevision, liveActivitySupported, flowModeSupported
+        case ready, revision, liveActivityReady, liveActivityRevision, liveActivitySupported, flowModeSupported, flowAlertsSupported
     }
 
     init(from decoder: any Decoder) throws {
@@ -94,6 +104,7 @@ nonisolated struct RemoteNotificationEnrollment: Decodable, Sendable {
         // An older alert-only provider remains fully usable without probing a missing endpoint.
         liveActivityReady = try values.decodeIfPresent(Bool.self, forKey: .liveActivityReady) ?? false
         liveActivityRevision = try values.decodeIfPresent(Int64.self, forKey: .liveActivityRevision) ?? 0
+        flowAlertsSupported = try values.decodeIfPresent(Bool.self, forKey: .flowAlertsSupported) ?? false
         flowModeSupported = try values.decodeIfPresent(Bool.self, forKey: .flowModeSupported) ?? false
         liveActivitySupported = try values.decodeIfPresent(Bool.self, forKey: .liveActivitySupported) ?? false
     }
@@ -382,9 +393,24 @@ final class NotificationDeliveryRuntime: ObservableObject {
 
     private func cloudAccountChanged() {
         accountGeneration += 1
+        clearFlowAlertBinding()
         pendingMode = nil
         clearChannel()
         setLiveActivityBoundary(nil)
+    }
+
+    func bindFlowAlerts(sessionID: UUID, runtime: FlowActivityRuntimeStamp) {
+        guard enabled(), allowsChannel() else { return }
+        let binding = FlowAlertBinding(sessionID: sessionID, runtime: runtime)
+        guard snapshot.flow != binding else { return }
+        snapshot.flow = binding
+        changed()
+    }
+
+    func clearFlowAlertBinding() {
+        guard snapshot.flow != nil else { return }
+        snapshot.flow = nil
+        changed()
     }
 
     func publishFlowMode(_ content: FlowLiveActivityContent,
@@ -419,7 +445,7 @@ final class NotificationDeliveryRuntime: ObservableObject {
                   self.generation == preference, self.remoteEnabled, self.resolvingSession == id else { return }
             self.channelTask = nil
             self.resolvingSession = nil
-            guard self.pendingMode?.sessionID == id || self.liveActivitySnapshot.event?.sessionID == id else { return }
+            guard self.pendingMode?.sessionID == id || self.liveActivitySnapshot.event?.sessionID == id || self.snapshot.flow?.sessionID == id else { return }
             guard let value else { self.scheduleRetry(); return }
             self.channel = (id, value)
             if self.liveActivitySnapshot.event?.sessionID == id {
@@ -551,6 +577,17 @@ final class NotificationDeliveryRuntime: ObservableObject {
 
     @discardableResult
     func receive(userInfo: [AnyHashable: Any]) async -> Bool {
+        if let versions = userInfo["cancel_flow_versions"] as? [String] {
+            guard enabled(), remoteEnabled, !versions.isEmpty, versions.count <= 4 else { return false }
+            // Match immutable transport versions, never a timer prefix or a wall-clock timestamp.
+            let obsolete = snapshot.events.filter {
+                $0.identifier.hasPrefix("flow.") && versions.contains($0.version)
+            }
+            guard !obsolete.isEmpty else { return false }
+            removePending(obsolete.map(\.identifier))
+            await localWorker?.value
+            return true
+        }
         guard enabled(), remoteEnabled, let id = userInfo["local_identifier"] as? String,
               let version = userInfo["event_version"] as? String else { return false }
         let logicalID = id.components(separatedBy: ".delivery.").first ?? id
@@ -722,7 +759,11 @@ final class NotificationDeliveryRuntime: ObservableObject {
             if events != snapshot.events { snapshot.events = events; changed() }
             // Let the backend complete its bounded APNs retry window after the original deadline.
             let outgoing = snapshot.events.filter { $0.fireAt + 25 > now().timeIntervalSince1970 && !hasReceipt($0.version) }
-            let sent = RemoteNotificationSnapshot(revision: snapshot.revision, events: outgoing.map(\.publicPayload))
+            var sent = RemoteNotificationSnapshot(revision: snapshot.revision, events: outgoing.map(\.publicPayload))
+            if enrollment.flowAlertsSupported, allowsChannel(), var binding = snapshot.flow {
+                binding.channel = sessionChannel(binding.sessionID)
+                sent.flow = binding
+            }
             let accepted = try await transport.replace(sent)
             guard registered, remoteEnabled, generation == expectedGeneration, !Task.isCancelled else { return }
             guard accepted else { scheduleRetry(); return }
@@ -819,6 +860,9 @@ final class RoutedFlowUserNotificationCenter: FlowUserNotificationCenter {
         NotificationDeliveryRuntime.shared.add(request, completion: completionHandler)
     }
     func removePendingNotificationRequests(withIdentifiers identifiers: [String]) {
+        if identifiers.contains("flow.focusFinished") {
+            NotificationDeliveryRuntime.shared.clearFlowAlertBinding()
+        }
         NotificationDeliveryRuntime.shared.removePending(identifiers)
     }
     func removeDeliveredNotifications(withIdentifiers identifiers: [String]) {
@@ -853,7 +897,7 @@ private final class HTTPRemoteNotificationTransport: RemoteNotificationTransport
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let status = SilentKeychain.perform(query) { SecItemCopyMatching(query as CFDictionary, &result) }
         if !rotateIdentity, status == errSecSuccess, let data = result as? Data,
            let stored = try? JSONDecoder().decode(Identity.self, from: data) { identity = stored }
         else if !existingIdentityOnly && (status == errSecItemNotFound || (rotateIdentity && status == errSecSuccess)) {
@@ -862,15 +906,21 @@ private final class HTTPRemoteNotificationTransport: RemoteNotificationTransport
             identity = Identity(id: UUID().uuidString, secret: random.map { String(format: "%02x", $0) }.joined())
             query.removeValue(forKey: kSecReturnData as String)
             query.removeValue(forKey: kSecMatchLimit as String)
+#if !os(macOS)
             query.removeValue(forKey: kSecUseAuthenticationContext as String)
+#endif
             query[kSecValueData as String] = try JSONEncoder().encode(identity)
             query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
             if status == errSecSuccess {
                 let value = query.removeValue(forKey: kSecValueData as String)!
                 query[kSecUseAuthenticationContext as String] = authentication
-                guard SecItemUpdate(query as CFDictionary, [kSecValueData as String: value] as CFDictionary) == errSecSuccess else { throw Failure.keychain }
+                let updateStatus = SilentKeychain.perform(query) {
+                    SecItemUpdate(query as CFDictionary, [kSecValueData as String: value] as CFDictionary)
+                }
+                guard updateStatus == errSecSuccess else { throw Failure.keychain }
             } else {
-                guard SecItemAdd(query as CFDictionary, nil) == errSecSuccess else { throw Failure.keychain }
+                let addStatus = SilentKeychain.perform(query) { SecItemAdd(query as CFDictionary, nil) }
+                guard addStatus == errSecSuccess else { throw Failure.keychain }
             }
         } else { throw Failure.keychain }
     }

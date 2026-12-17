@@ -44,8 +44,15 @@ struct StatisticsPresentationCacheTests {
         let updatedKey = key(weekly, calendar, boundary)
         cache.apply(.report(week), for: weekKey)
         #expect(cache.cards(for: updatedKey) == nil)
+        #expect(cache.displayedCards(for: updatedKey)?.summary != nil)
+        #expect(cache.displayedCards(for: key(filteredWeek, calendar, boundary)) == nil)
+        #expect(cache.displayedCards(for: key(weekly, calendar, .midnight)) == nil)
+        #expect(cache.displayedCards(for: key(weekly, newCalendar, boundary)) == nil)
+        #expect(cache.displayedCards(for: key(weekly, calendar, boundary, day: anchor.addingTimeInterval(86400))) == nil)
         #expect(cache.missing([.summary, .days], for: updatedKey) == [.summary, .days])
         cache.apply(.dailyFocus([]), for: updatedKey)
+        #expect(cache.displayedCards(for: updatedKey)?.summary != nil)
+        #expect(cache.displayedCards(for: updatedKey)?.dailyFocus == [])
         #expect(cache.missing([.summary, .dailyFocus], for: updatedKey) == [.summary])
     }
 

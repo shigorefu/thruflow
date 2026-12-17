@@ -77,7 +77,7 @@ struct MessengerTodoComposer: View {
             .padding(.horizontal, showsOuterBackground ? 12 : 0)
             .padding(.vertical, showsOuterBackground ? 8 : 0)
             .background {
-                if showsOuterBackground {
+                if #unavailable(macOS 26), showsOuterBackground {
                     Rectangle().fill(.bar)
                 }
             }
@@ -148,14 +148,7 @@ struct MessengerTodoComposer: View {
         .padding(.horizontal, 16)
         .padding(.top, 14)
         .padding(.bottom, 10)
-        .background {
-            RoundedRectangle(cornerRadius: 22)
-                .fill(Color.primary.opacity(0.08))
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 22)
-                .strokeBorder(Color.primary.opacity(0.12))
-        }
+        .modifier(TaskComposerSurface(insidePopover: !showsOuterBackground))
     }
 
     private var inputArea: some View {

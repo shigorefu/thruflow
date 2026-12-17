@@ -15,6 +15,7 @@ struct MacOSSettingsView: View {
             MacSettingsGuideSection()
             SupportSettingsSection()
             MacSettingsDataSection()
+            AppVersionFooter()
         }
         .formStyle(.grouped)
         .padding(20)

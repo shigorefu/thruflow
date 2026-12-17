@@ -1,6 +1,18 @@
 #if os(macOS) || os(iOS)
 import SwiftUI
 
+struct AppVersionFooter: View {
+    var body: some View {
+        if let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+            Text(verbatim: version)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+                .listRowBackground(Color.clear)
+        }
+    }
+}
+
 struct AppearanceSettingsSection: View {
     @EnvironmentObject private var settings: AppSettings
 

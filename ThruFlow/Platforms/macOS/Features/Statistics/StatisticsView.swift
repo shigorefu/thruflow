@@ -172,12 +172,13 @@ struct StatisticsView: View {
 
     private func workspace(request: StatisticsReportKey) -> some View {
         let snapshot = currentSnapshot
-        let cards = cache.cards(for: request) ?? StatisticsPresentationCards()
+        let didFail = snapshot == nil && failedRequest == request
+        let prepared = didFail ? cache.cards(for: request) : cache.displayedCards(for: request)
+        let cards = prepared ?? StatisticsPresentationCards()
         let presentationID = StatisticsCardPresentationID(
             report: .init(filter: filter, calendar: calendar, dayBoundary: dayBoundary),
             isVisible: isVisible && isWindowVisible
         )
-        let didFail = snapshot == nil && failedRequest == request
         let reportPadding: CGFloat = 12
         // Screenshot scrolling needs the final heights of the preceding cards.
         let screenshotAnchor: String? = switch (snapshot != nil, ScreenshotMode.initialScreen()) {

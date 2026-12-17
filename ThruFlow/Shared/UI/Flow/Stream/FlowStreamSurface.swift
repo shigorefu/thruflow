@@ -321,7 +321,7 @@ struct FlowStreamSurface: View, Equatable {
         // running transition `previous == target`, so a solid color is enough.
         let isPaletteTransitioning = paletteTransition.startedAt != nil
         let sweep = paletteTransition.progress(at: .now)
-        let edge = 1.15 - sweep * 1.3
+        let edge = sweep * 1.3 - 0.15
 
         for ribbon in 0..<ribbonCount {
             let progress = Double(ribbon) / Double(max(ribbonCount - 1, 1))
@@ -329,8 +329,8 @@ struct FlowStreamSurface: View, Equatable {
             let shading: GraphicsContext.Shading
             if isPaletteTransitioning {
                 let gradient = Gradient(stops: [
-                    .init(color: previousColors[ribbon], location: max(0, min(1, edge - 0.15))),
-                    .init(color: color, location: max(0, min(1, edge + 0.15)))
+                    .init(color: color, location: max(0, min(1, edge - 0.15))),
+                    .init(color: previousColors[ribbon], location: max(0, min(1, edge + 0.15)))
                 ])
                 shading = .linearGradient(gradient,
                     startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0))
@@ -410,7 +410,7 @@ struct FlowStreamSurface: View, Equatable {
             let xProgress = Double(step) / Double(stepCount)
             let primary = sin(
                 xProgress * .pi * 2 * frequency
-                    + phase * bend
+                    - phase * bend
                     + phaseOffset
             )
             let detail = sin(

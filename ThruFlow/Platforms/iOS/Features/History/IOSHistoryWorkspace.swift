@@ -18,7 +18,7 @@ struct IOSHistoryWorkspace: View {
     @State private var failedRequest: IOSHistoryRequest?
     @State private var indicatorWindow: IOSHistoryIndicatorWindow?
     @State private var indicators: IOSHistoryIndicators?
-    @State private var revealRevision = 0
+    @State private var pendingSwipe: PendingSwipe?
     @State private var range = HistoryCalendarRange.day
     @State private var selectedMode = DayHistoryMode.calendar
     @State private var visibleKinds = Set(HistoryCalendarItemKind.allCases)
@@ -29,6 +29,13 @@ struct IOSHistoryWorkspace: View {
     @State private var recordDraft: RecordDraft?
     @State private var coveredCalendarItems: [HistoryCalendarItem]?
     @State private var searchText = ""
+
+    private struct PendingSwipe {
+        let source: IOSHistoryPresentation
+        let destination: Date
+        let mode: DayHistoryMode
+        let range: HistoryCalendarRange
+    }
 
     private struct RecordDraft: Identifiable {
         let id = UUID()
@@ -101,6 +108,12 @@ struct IOSHistoryWorkspace: View {
         let presentation = exactPresentation ?? key.flatMap { requested in
             presentationCache.first { $0.key.matchesContent(of: requested) }
         } ?? previousCalendar
+        // Keep the outgoing page mounted until the scoped query and projection
+        // finish. It cannot open a record belonging to the previous date.
+        let outgoing = pendingSwipe.flatMap { swipe in
+            swipe.destination == selectedDate && swipe.range == range && swipe.mode == selectedMode
+                && !isSearching && failedRequest != request ? swipe.source : nil
+        }
         let liveItems = visibleCalendarItems(presentation?.calendarItems ?? [])
         let calendarItems = coveredCalendarItems ?? liveItems
         VStack(spacing: 0) {
@@ -108,19 +121,26 @@ struct IOSHistoryWorkspace: View {
                 calendarToolbar(items: calendarItems)
                 Divider()
             }
-            if let presentation {
+            if let displayed = presentation ?? outgoing {
                 Group {
                     if isSearching {
-                        globalSearchContent(presentation: presentation)
+                        globalSearchContent(presentation: displayed)
                     } else {
-                        historyContent(presentation: presentation, items: calendarItems)
-                            .allowsHitTesting(coveredCalendarItems == nil)
+                        historyContent(
+                            presentation: displayed,
+                            items: presentation == nil ? visibleCalendarItems(displayed.calendarItems) : calendarItems
+                        )
+                            .allowsHitTesting(coveredCalendarItems == nil && presentation != nil)
                             .productContentFade(on: selectedMode.rawValue + ":" + range.rawValue)
                             .iosPeriodSwipeNavigation(
-                                pageID: selectedInterval.start,
+                                pageID: displayed.key.input.interval.start,
                                 isEnabled: allowsContentPeriodSwipe
                             ) { offset in
-                                navigatePeriod(by: offset)
+                                guard let destination = periodDate(by: offset) else { return }
+                                pendingSwipe = PendingSwipe(
+                                    source: displayed, destination: destination, mode: selectedMode, range: range
+                                )
+                                selectedDate = destination
                             }
                     }
                 }
@@ -136,7 +156,9 @@ struct IOSHistoryWorkspace: View {
                     .transition(.identity)
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: revealRevision)
+        .onChange(of: presentation?.key.input.interval) { _, interval in
+            if interval != nil, pendingSwipe != nil { pendingSwipe = nil }
+        }
         .background {
             if isVisible, observesRecords {
                 let requested = request
@@ -144,9 +166,6 @@ struct IOSHistoryWorkspace: View {
                     guard isVisible, requested == request else { return }
                     switch result {
                     case .success(let records):
-                        if !recordsCache.contains(where: { $0.request == records.request }) {
-                            revealRevision &+= 1
-                        }
                         if recordsCache.first(where: { $0.request == records.request })?.revision != records.revision {
                             recordsCache.removeAll { $0.request == records.request }
                             recordsCache.insert(records, at: 0)
@@ -154,6 +173,7 @@ struct IOSHistoryWorkspace: View {
                         if recordsCache.count > 3 { recordsCache.removeLast() }
                         failedRequest = nil
                     case .failure(let error):
+                        pendingSwipe = nil
                         failedRequest = request
                         PersistenceIssueCenter.shared.log(error, operation: .dataLoad)
                     }
@@ -226,6 +246,7 @@ struct IOSHistoryWorkspace: View {
         }
         .task(id: isVisible) {
             guard isVisible else {
+                pendingSwipe = nil
                 observesRecords = false
                 return
             }
@@ -295,18 +316,13 @@ struct IOSHistoryWorkspace: View {
 
     @ViewBuilder
     private func historyContent(presentation: IOSHistoryPresentation, items: [HistoryCalendarItem]) -> some View {
-        let date = selectedDate
         switch selectedMode {
         case .calendar:
             switch range {
             case .day:
                 IOSHistoryChronologicalTimeline(
                     items: items,
-                    gapInterval: HistoryCalendarRange.day.interval(
-                        containing: date,
-                        calendar: calendar,
-                        dayBoundary: dayBoundary
-                    ),
+                    gapInterval: presentation.key.input.interval,
                     onSelect: { selectedItem = $0 }
                 )
             case .week:
@@ -543,6 +559,10 @@ struct IOSHistoryWorkspace: View {
     }
 
     private func navigatePeriod(by offset: Int) {
+        if let destination = periodDate(by: offset) { selectedDate = destination }
+    }
+
+    private func periodDate(by offset: Int) -> Date? {
         let component: Calendar.Component
         switch range {
         case .day:
@@ -552,14 +572,8 @@ struct IOSHistoryWorkspace: View {
         case .month:
             component = .month
         }
-        guard let date = calendar.date(
-            byAdding: component,
-            value: offset,
-            to: selectedDate
-        ) else {
-            return
-        }
-        selectedDate = calendar.startOfDay(for: date)
+        return calendar.date(byAdding: component, value: offset, to: selectedDate)
+            .map { calendar.startOfDay(for: $0) }
     }
 
 }

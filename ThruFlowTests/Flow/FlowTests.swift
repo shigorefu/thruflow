@@ -1772,7 +1772,7 @@ struct FlowTests {
         #expect(notifications.runningTooLong.last?.fireDate == start.addingTimeInterval(70 * 60))
     }
 
-    @Test @MainActor func extendingPastOneHourCancelsForgottenTimerReminder() throws {
+    @Test @MainActor func adjustedFocusHasOneHourReminderUnlessItCoincidesWithCompletion() throws {
         let config = ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none)
         let container = try ModelContainer(for: Area.self, Todo.self, FlowSession.self, FlowSegment.self, FlowBreak.self, configurations: config)
         let context = container.mainContext
@@ -1783,20 +1783,50 @@ struct FlowTests {
         let store = ActiveFlowStore(defaults: UserDefaults(suiteName: "FlowTests.\(UUID().uuidString)")!, notifications: notifications)
         store.configure(area: area, todo: nil, mode: .twentyFiveFive)
         store.start(area: area, todo: nil, modelContext: context, now: start)
-        for _ in 0..<7 { store.seekForward(modelContext: context, now: start) }
-        #expect(store.timerState?.plannedFocusDurationSeconds == 3_600)
+        for _ in 0..<6 { store.seekForward(modelContext: context, now: start) }
         let remindersAtOneHour = notifications.runningTooLong.count
+        store.seekForward(modelContext: context, now: start)
+        #expect(store.timerState?.plannedFocusDurationSeconds == 3_600)
+        #expect(notifications.focusFinishedDates.last == start.addingTimeInterval(3_600))
+        #expect(notifications.runningTooLong.count == remindersAtOneHour)
         let cancellations = notifications.cancelCount
         store.seekForward(modelContext: context, now: start)
         #expect(store.timerState?.plannedFocusDurationSeconds == 3_900)
         #expect(notifications.cancelCount > cancellations)
-        #expect(notifications.runningTooLong.count == remindersAtOneHour)
+        #expect(notifications.runningTooLong.count == remindersAtOneHour + 1)
+        #expect(notifications.runningTooLong.last?.fireDate == start.addingTimeInterval(3_600))
         #expect(notifications.focusFinishedDates.last == start.addingTimeInterval(3_900))
         store.pause(modelContext: context, now: start.addingTimeInterval(60))
         store.resume(modelContext: context, now: start.addingTimeInterval(120))
-        #expect(notifications.runningTooLong.count == remindersAtOneHour)
+        #expect(notifications.runningTooLong.count == remindersAtOneHour + 2)
+        #expect(notifications.runningTooLong.last?.fireDate == start.addingTimeInterval(3_660))
         store.seekBackward(modelContext: context, now: start.addingTimeInterval(120))
-        #expect(notifications.runningTooLong.count == remindersAtOneHour + 1)
+        #expect(notifications.focusFinishedDates.last == start.addingTimeInterval(3_660))
+        #expect(notifications.runningTooLong.count == remindersAtOneHour + 2)
+        store.seekForward(modelContext: context, now: start.addingTimeInterval(120))
+        store.seekForward(modelContext: context, now: start.addingTimeInterval(3_661))
+        #expect(notifications.runningTooLong.count == remindersAtOneHour + 3)
+    }
+
+    @Test func adjustedCompletionTitlesUsePlannedMinutes() {
+        for minutes in [12, 20, 45, 50, 60, 65] {
+            let title = LocalFlowNotificationService.focusTitle(focusedSeconds: minutes * 60)
+            #expect(title.contains(String(minutes)))
+        }
+    }
+
+    @Test func deniedLocalDeliveryRetainsRemoteScheduleUntilExplicitCancellation() throws {
+        let suiteName = "FlowNotificationTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let center = TestFlowUserNotificationCenter()
+        let service = LocalFlowNotificationService(center: center, defaults: defaults)
+        service.scheduleFocusFinished(mode: .fiftyTen, focusedSeconds: 3_600, fireDate: .now.addingTimeInterval(3_600))
+        let id = try #require(center.requestedIdentifiers.last)
+        center.completeAdd(for: id, error: CocoaError(.userCancelled))
+        #expect(center.removedPendingBatches.isEmpty)
+        service.cancelPendingFlowNotifications()
+        #expect(center.removedPendingBatches.contains { $0.contains(id) })
     }
 
     @Test func staleNotificationRegistrationCannotSurviveCancellation() throws {
