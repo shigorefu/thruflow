@@ -20,7 +20,7 @@ struct NotificationSettingsSection: View {
             )
             .accessibilityIdentifier("settings.server-notifications")
 
-            Text(String(localized: "オフにすると、この端末の通知は端末内で予約します。iCloud同期とコネクタの設定は変わりません。"))
+            Text(String(localized: "オフにすると、この端末で通知を予約します。オンにすると、通知はサーバーからのみ届きます。オフライン中は通知が届かなかったり、変更前の予定で届いたりすることがあります。iCloud同期とコネクタの設定は変わりません。"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
 

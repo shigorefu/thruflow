@@ -2,7 +2,14 @@
 
 This document is the operational checklist for ThruFlow releases. Product scope remains in [`ROADMAP.md`](ROADMAP.md), and CloudKit details remain in [`CLOUDKIT.md`](CLOUDKIT.md).
 
-## 1.5.3 (20) — current release branch
+## 1.5.4 (21) — in development
+
+Branch `1.5.4` changes [notification delivery](NOTIFICATIONS.md). Deploy the
+compatible server before distributing clients. Verify pause, resume, completion
+and Task cancellation with a locked iPhone and signed Mac in the same APNs
+environment. Check both server-only and local-only scheduling.
+
+## 1.5.3 (20)
 
 Branch `1.5.3` starts from [1.5.2 (19)](https://github.com/shigorefu/thruflow/pull/53).
 [GitHub Actions](https://github.com/shigorefu/thruflow/actions/runs/49738063048)

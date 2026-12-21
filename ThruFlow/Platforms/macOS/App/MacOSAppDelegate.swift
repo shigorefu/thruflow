@@ -19,6 +19,10 @@ final class MacOSAppDelegate: NSObject, NSApplicationDelegate {
             name: .notificationRemotePreferenceChanged,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(remoteNotificationPreferenceChanged(_:)),
+            name: .notificationRegistrationRetry, object: nil
+        )
         updateRemoteNotificationRegistration()
     }
 

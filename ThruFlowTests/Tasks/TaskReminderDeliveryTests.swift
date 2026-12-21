@@ -4,6 +4,81 @@ import Testing
 
 @MainActor
 struct TaskReminderDeliveryTests {
+    @Test func serverOnlyReminderIsReconciledWithoutLocalBackup() async {
+        let clock = Date(timeIntervalSince1970: 2_000_000_000)
+        let item = request(date: clock.addingTimeInterval(60))
+        let event = RemoteNotificationEvent(identifier: item.identifier, version: UUID().uuidString,
+            fireAt: item.fireDate.timeIntervalSince1970, title: item.title, body: item.body, badge: 0)
+        let center = FakeTaskCenter()
+        let pending = PendingTaskNotification.reconcile(local: [], scheduled: [event], remoteEnabled: true)
+        #expect(pending.first?.reminder == item)
+        center.requests[item.identifier] = pending.first
+        let delivery = TaskReminderDelivery(center: center, now: { clock })
+        delivery.update(requests: [item], retainedTaskIDs: [item.taskID])
+        await delivery.waitUntilIdle()
+        #expect(center.additions.isEmpty)
+        delivery.update(requests: [], retainedTaskIDs: [])
+        await delivery.waitUntilIdle()
+        #expect(center.requests.isEmpty)
+
+        let local = PendingTaskNotification.reconcile(local: [], scheduled: [event], remoteEnabled: false)
+        center.requests[item.identifier] = local.first
+        delivery.update(requests: [item], retainedTaskIDs: [item.taskID])
+        await delivery.waitUntilIdle()
+        #expect(center.additions == [item])
+    }
+
+    @Test func completedAndDisabledRemindersPublishTheirChangeWithoutHistoricalReplay() {
+        let calendar = Calendar(identifier: .gregorian)
+        let day = calendar.startOfDay(for: Date(timeIntervalSince1970: 2_000_000_000))
+        let area = Area(name: "Area", type: .neutral)
+        let active = Todo(title: "Active", area: area, scheduledDate: day,
+                          scheduledTimeMinutes: 600, reminderEnabled: true, updatedAt: day)
+        let completed = Todo(title: "Done", area: area, status: .completed, scheduledDate: day,
+                             scheduledTimeMinutes: 600, reminderEnabled: true, updatedAt: day)
+        let disabled = Todo(title: "Disabled", area: area, updatedAt: day)
+        let past = Todo(title: "Past", area: area, status: .completed, scheduledDate: day,
+                        scheduledTimeMinutes: 10, reminderEnabled: true, updatedAt: day)
+        let state = TaskReminderPlan().serverStates(todos: [past, active, completed, disabled],
+            previous: [disabled.id], calendar: calendar, now: day.addingTimeInterval(3600))
+        #expect(state.updatedAt == [active.id: day, completed.id: day, disabled.id: day])
+        #expect(state.active == [active.id])
+    }
+
+    @Test func movingReminderIntoPastCancelsOldDeadlineButNaturalExpiryDoesNot() {
+        let calendar = Calendar(identifier: .gregorian)
+        let day = calendar.startOfDay(for: Date(timeIntervalSince1970: 2_000_000_000))
+        let now = day.addingTimeInterval(3600)
+        let area = Area(name: "Area", type: .neutral)
+        let moved = Todo(title: "Moved", area: area, scheduledDate: day,
+                         scheduledTimeMinutes: 10, reminderEnabled: true, updatedAt: now)
+        let due = Todo(title: "Due", area: area, scheduledDate: day,
+                       scheduledTimeMinutes: 60, reminderEnabled: true, updatedAt: day)
+        let state = TaskReminderPlan().serverStates(todos: [moved, due],
+            previous: [moved.id, due.id], calendar: calendar, now: now)
+        #expect(state.updatedAt == [moved.id: now])
+        #expect(state.active.isEmpty)
+    }
+
+    @Test func serverRetryOccupiesOneSlotUntilExpiry() async {
+        let center = FakeTaskCenter()
+        let clock = Date(timeIntervalSince1970: 2_000_000_000)
+        let item = request(date: clock.addingTimeInterval(-5))
+        let event = RemoteNotificationEvent(identifier: item.identifier, version: UUID().uuidString,
+            fireAt: item.fireDate.timeIntervalSince1970, title: item.title, body: item.body, badge: 0)
+        center.requests[item.identifier] = PendingTaskNotification.reconcile(
+            local: [], scheduled: [event], remoteEnabled: true).first
+        let queued = (1...60).map { request(date: clock.addingTimeInterval(Double($0 * 60))) }
+        var next: Date?
+        let delivery = TaskReminderDelivery(center: center, now: { clock }, onRefillDeadline: { next = $0 })
+        delivery.update(requests: queued, retainedTaskIDs: Set((queued + [item]).map(\.taskID)),
+                        retainedRequests: queued + [item])
+        await delivery.waitUntilIdle()
+        #expect(center.requests[item.identifier] != nil)
+        #expect(center.requests.count == 60)
+        #expect(next == clock.addingTimeInterval(20))
+    }
+
     @Test func updateReplacesTimeAndCancelsOnlyTaskNotifications() async {
         let center = FakeTaskCenter()
         let clock = Date(timeIntervalSince1970: 2_000_000_000)
@@ -47,11 +122,13 @@ struct TaskReminderDeliveryTests {
         let center = FakeTaskCenter()
         let clock = Date(timeIntervalSince1970: 2_000_000_000)
         let item = request(date: clock.addingTimeInterval(60))
+        let second = request(date: clock.addingTimeInterval(120))
         let delivery = TaskReminderDelivery(center: center, now: { clock })
         center.onAdd = { delivery.update(requests: [], retainedTaskIDs: []) }
-        delivery.update(requests: [item], retainedTaskIDs: [item.taskID])
+        delivery.update(requests: [item, second], retainedTaskIDs: [item.taskID, second.taskID])
         await delivery.waitUntilIdle()
         #expect(center.requests.isEmpty)
+        #expect(center.additions == [item])
         center.onAdd = nil
         center.shouldFail = true
         delivery.update(requests: [item], retainedTaskIDs: [item.taskID])

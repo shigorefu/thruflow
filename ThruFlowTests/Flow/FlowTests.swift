@@ -2007,6 +2007,47 @@ struct FlowTests {
         #expect(store.activeSession?.todo?.id == oldTodo.id)
     }
 
+    @Test func terminalAlertsFollowCommittedCompletionAndDiscardWithoutLiveActivity() throws {
+        let schema = Schema([Area.self, Todo.self, FlowSession.self, FlowSegment.self, FlowBreak.self])
+        let container = try ModelContainer(for: schema, configurations: [
+            ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        ])
+        let context = container.mainContext
+        let area = Area(name: "Study", type: .neutral)
+        context.insert(area)
+        let suite = "FlowTests.\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var ended: [(UUID, FlowActivityRuntimeStamp)] = []
+        let store = ActiveFlowStore(
+            defaults: defaults, notifications: TestFlowNotificationService(),
+            endFlowAlerts: { id, stamp in
+                #expect(!context.hasChanges)
+                ended.append((id, stamp))
+            }
+        )
+        let start = Date(timeIntervalSince1970: 300_000)
+        store.start(area: area, todo: nil, modelContext: context, now: start)
+        let first = try #require(store.activeSession)
+        store.pause(modelContext: context, now: start.addingTimeInterval(90))
+        store.finish(modelContext: context, now: start.addingTimeInterval(95))
+        #expect(ended.isEmpty)
+        #expect(store.completeResult(nil, modelContext: context, now: start.addingTimeInterval(100)))
+        let completed = try #require(ended.first)
+        #expect(completed.0 == first.id)
+        #expect(completed.1.mutationID == first.runtimeVersion.mutationID)
+
+        let restart = start.addingTimeInterval(110)
+        store.start(area: area, todo: nil, modelContext: context, now: restart)
+        let second = try #require(store.activeSession)
+        let secondID = second.id
+        let revision = second.runtimeRevision
+        store.finish(modelContext: context, now: restart.addingTimeInterval(5))
+        #expect(ended.count == 2)
+        #expect(ended.last?.0 == secondID)
+        #expect(ended.last?.1.revision == revision + 1)
+    }
+
     @Test @MainActor func activeFlowPublishesLiveActivityContextAndPauseState() throws {
         let schema = Schema([Area.self, Todo.self, FlowSession.self, FlowSegment.self, FlowBreak.self])
         let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)

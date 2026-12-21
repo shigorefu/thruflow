@@ -10,6 +10,24 @@ struct PendingTaskNotification: Equatable {
     let reminder: TaskReminderRequest?
     var fallbackFireDate: Date? = nil
     var triggerFireDate: Date? = nil
+
+    static func reconcile(local: [Self], scheduled: [RemoteNotificationEvent], remoteEnabled: Bool) -> [Self] {
+        // In server mode the system queue is deliberately empty. Reconcile the
+        // durable schedule, without counting unrelated local notifications.
+        let localIDs = Set(local.map(\.identifier))
+        let tracked = scheduled.compactMap { event -> Self? in
+            guard let id = TaskReminderRequest.taskID(for: event.identifier),
+                  remoteEnabled || !localIDs.contains(event.identifier) else { return nil }
+            let fireDate = Date(timeIntervalSince1970: event.fireAt)
+            // A missing local request needs reinstalling even if its snapshot remains.
+            let reminder = remoteEnabled ? TaskReminderRequest(taskID: id, title: event.title,
+                body: event.body, fireDate: fireDate) : nil
+            return Self(identifier: event.identifier, reminder: reminder,
+                        fallbackFireDate: remoteEnabled ? fireDate.addingTimeInterval(25) : nil,
+                        triggerFireDate: fireDate)
+        }
+        return remoteEnabled ? tracked : local + tracked
+    }
 }
 
 @MainActor
@@ -40,12 +58,11 @@ final class SystemTaskNotificationCenter: TaskNotificationCenter {
     }
 
     func pending() async -> [PendingTaskNotification] {
-        await center.pendingNotificationRequests().map { request in
+        let local = await center.pendingNotificationRequests().map { request in
             let content = request.content
             let identifier = content.userInfo["logical_identifier"] as? String ?? request.identifier
             let reminder: TaskReminderRequest?
-            if identifier.hasPrefix(TaskReminderRequest.prefix),
-               let id = UUID(uuidString: String(identifier.dropFirst(TaskReminderRequest.prefix.count))),
+            if let id = TaskReminderRequest.taskID(for: identifier),
                let timestamp = content.userInfo["taskReminderDate"] as? Double {
                 reminder = TaskReminderRequest(taskID: id, title: content.title, body: content.body,
                                                fireDate: Date(timeIntervalSince1970: timestamp))
@@ -57,6 +74,10 @@ final class SystemTaskNotificationCenter: TaskNotificationCenter {
                 triggerFireDate: (request.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() ??
                     (request.trigger as? UNTimeIntervalNotificationTrigger)?.nextTriggerDate())
         }
+        guard NotificationDeliveryRuntime.isEnabled else { return local }
+        let runtime = NotificationDeliveryRuntime.shared
+        return PendingTaskNotification.reconcile(local: local, scheduled: runtime.scheduledTaskEvents,
+                                                 remoteEnabled: runtime.remoteEnabled)
     }
 
     func deliveredIdentifiers() async -> [String] {
@@ -147,36 +168,44 @@ final class TaskReminderDelivery {
     private func apply(_ snapshot: Snapshot) async {
         let authorized = await center.isAuthorized()
         let pending = await center.pending()
+        guard nextSnapshot == nil else { return }
         let foreignCount = pending.filter { !$0.identifier.hasPrefix(TaskReminderRequest.prefix) }.count
         // Leave room for Flow's four notification kinds in the system's bounded queue.
-        let capacity = max(0, 64 - max(4, foreignCount))
+        let grace = pending.filter {
+            authorized && snapshot.retainedIdentifiers.contains($0.identifier) &&
+            (snapshot.retainedRequests == nil || snapshot.retainedRequests?[$0.identifier] == $0.reminder) &&
+            $0.reminder.map { $0.fireDate <= now() } == true &&
+            $0.fallbackFireDate.map { $0 > now() } == true
+        }
+        let graceIdentifiers = Set(grace.map(\.identifier))
+        let capacity = max(0, 64 - max(4, foreignCount) - graceIdentifiers.count)
         let future = snapshot.requests.filter { $0.fireDate > now() }
         let requests = authorized ? Array(future.prefix(capacity)) : []
         let release = pending.compactMap(\.triggerFireDate).filter { $0 > now() }.min()
         var nextRefresh = authorized ? TaskReminderRefill.nextDeadline(requests: future, capacity: capacity,
             pendingReleaseAt: release) : nil
+        if future.count > capacity, let expiry = grace.compactMap(\.fallbackFireDate).min() {
+            nextRefresh = nextRefresh.map { min($0, expiry) } ?? expiry
+        }
         if authorized, !future.isEmpty, capacity == 0, nextRefresh == nil {
             // Unknown/repeating system triggers expose no release date. Retry
             // this outstanding capacity failure without installing an idle poll.
             nextRefresh = now().addingTimeInterval(60)
         }
-        let graceIdentifiers = Set(pending.filter {
-            authorized && snapshot.retainedIdentifiers.contains($0.identifier) &&
-            (snapshot.retainedRequests == nil || snapshot.retainedRequests?[$0.identifier] == $0.reminder) &&
-            $0.reminder.map { $0.fireDate <= now() } == true &&
-            $0.fallbackFireDate.map { $0 > now() } == true
-        }.map(\.identifier))
         let identifiers = Set(requests.map(\.identifier)).union(graceIdentifiers)
         let obsolete = pending.map(\.identifier).filter {
             $0.hasPrefix(TaskReminderRequest.prefix) && !identifiers.contains($0)
         }
         center.removePending(obsolete)
         let delivered = await center.deliveredIdentifiers()
+        guard nextSnapshot == nil else { return }
         center.removeDelivered(delivered.filter {
             $0.hasPrefix(TaskReminderRequest.prefix) && !snapshot.retainedIdentifiers.contains($0)
         })
         let existing = Dictionary(pending.map { ($0.identifier, $0) }, uniquingKeysWith: { first, _ in first })
         for request in requests where existing[request.identifier]?.reminder != request {
+            // A completion can supersede this batch during the previous add.
+            guard nextSnapshot == nil else { return }
             // Never turn a time that elapsed while querying the system into an immediate alert.
             guard request.fireDate > now() else { continue }
             do { try await center.add(request) }
@@ -198,6 +227,7 @@ final class TaskReminderScheduler: ObservableObject {
     private var subscriptions = Set<AnyCancellable>()
     private var delivery: TaskReminderDelivery?
     private var refillTask: Task<Void, Never>?
+    private var trackedTaskIDs = Set<UUID>()
     private let logger = Logger(subsystem: "com.shigorefu.thruflow", category: "TaskReminders")
 
     func start(modelContext: ModelContext, calendar: Calendar) {
@@ -214,7 +244,7 @@ final class TaskReminderScheduler: ObservableObject {
             let center = NotificationCenter.default
             let names: [Notification.Name] = [
                 ModelContext.didSave, .NSPersistentStoreRemoteChange,
-                TaskReminderAuthorization.didChange,
+                TaskReminderAuthorization.didChange, .notificationRemotePreferenceChanged,
                 NSPersistentCloudKitContainer.eventChangedNotification,
                 .NSSystemTimeZoneDidChange, .NSSystemClockDidChange
             ]
@@ -244,11 +274,28 @@ final class TaskReminderScheduler: ObservableObject {
         // A fresh context sees committed local and imported state, never an editor's draft mutations.
         let context = ModelContext(container)
         do {
-            let todos = try context.fetch(FetchDescriptor<Todo>(predicate: #Predicate { $0.reminderEnabled }))
+            var todos = try context.fetch(FetchDescriptor<Todo>(predicate: #Predicate { $0.reminderEnabled }))
             var calendar = calendar
             calendar.timeZone = .current
+            let now = Date.now
+            if NotificationDeliveryRuntime.isRemoteEnabled {
+                let runtime = NotificationDeliveryRuntime.shared
+                let previous = trackedTaskIDs.union(runtime.scheduledTaskEvents.compactMap {
+                    TaskReminderRequest.taskID(for: $0.identifier)
+                })
+                // A disabled reminder is absent from the normal query. Read only
+                // previously tracked IDs to recover its committed change date.
+                let missing = Array(previous.subtracting(todos.map(\.id)))
+                if !missing.isEmpty {
+                    todos += try context.fetch(FetchDescriptor<Todo>(predicate: #Predicate { missing.contains($0.id) }))
+                }
+                let states = TaskReminderPlan().serverStates(todos: todos, previous: previous,
+                                                            calendar: calendar, now: now)
+                runtime.updateTaskReminderStates(states.updatedAt, active: states.active)
+                trackedTaskIDs = states.active
+            }
             let retained = Set(todos.filter(TaskReminderPlan.isEligible).map(\.id))
-            delivery?.update(requests: TaskReminderPlan().requests(todos: todos, calendar: calendar, now: .now, limit: Int.max),
+            delivery?.update(requests: TaskReminderPlan().requests(todos: todos, calendar: calendar, now: now, limit: Int.max),
                              retainedTaskIDs: retained,
                              retainedRequests: TaskReminderPlan().requests(todos: todos, calendar: calendar,
                                  now: .distantPast, limit: Int.max))
@@ -260,7 +307,7 @@ final class TaskReminderScheduler: ObservableObject {
 }
 
 /// Refill the bounded system queue only when a scheduled alert frees a slot.
-/// The local safety notification retains its full thirty-second delivery window.
+/// Allow the server's bounded APNs retries to finish before refilling a slot.
 nonisolated enum TaskReminderRefill {
     static func nextDeadline(requests: [TaskReminderRequest], capacity: Int, pendingReleaseAt: Date? = nil) -> Date? {
         guard !requests.isEmpty, requests.count > capacity else { return nil }

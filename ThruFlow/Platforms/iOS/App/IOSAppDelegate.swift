@@ -14,6 +14,7 @@ final class IOSAppDelegate: NSObject, UIApplicationDelegate {
         guard NotificationDeliveryRuntime.isEnabled else { return true }
         NotificationDeliveryRuntime.shared.start()
         remotePreferenceObserver = NotificationCenter.default.publisher(for: .notificationRemotePreferenceChanged)
+            .merge(with: NotificationCenter.default.publisher(for: .notificationRegistrationRetry))
             .sink { [weak self, weak application] _ in
                 Task { @MainActor in
                     guard let application else { return }

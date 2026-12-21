@@ -1,4 +1,4 @@
-# Notification delivery (1.5.2)
+# Notification delivery (1.5.4)
 
 ## Contract
 
@@ -7,14 +7,12 @@ for Flow completion, break completion, running-too-long alerts, and Task
 reminders. SwiftData/CloudKit and the timer remain authoritative. The service delivers ordinary alerts and, for supported iPhone clients, a separate
 ActivityKit update at the overtime boundary. Watch remains local-only; widgets keep their snapshot contract.
 
-At scheduling time the app installs a local notification first. After an
-explicit durable server acceptance, a still-future local request becomes a
-30-second delayed safety notification. Failure to register with APNs, enroll,
-authenticate, or schedule on the server keeps the original local deadline.
-A matching actual receipt cancels the local safety request. APNs HTTP 200 is
-provider acceptance, not proof of device delivery. The notification service
-extension is embedded in both clients and cancels only the exact notification
-version, avoiding cancellation of a subsequently rescheduled Task.
+With server delivery ON, only the server schedules ordinary alerts. The app
+removes pending local Flow and Task requests on startup and on enabling this
+setting. It retains the latest intent locally and retries registration or upload
+without installing a backup notification. Offline changes can arrive too late
+to prevent an old alert or deliver a new one. APNs acceptance does not prove
+display. With delivery OFF, the device schedules its own alerts.
 
 The app's serialized queue handles adds, cancellations and acceptance callbacks.
 Full snapshots have monotonically increasing revisions and immutable event
@@ -47,17 +45,22 @@ Activities disabled. An existing iOS receiver can recover its own matching
 session route while Keychain resolution is pending. A new route and a Mac
 publication both require the capability. The service stores its digest only.
 
-For the same environment, channel and session, a newer Mac schedule replaces
-only the iOS Flow alerts. Pausing sends an empty Flow schedule. Resuming or
-adjusting the duration delivers the Mac's revised deadlines and localized
-titles until the phone submits an equally recent or newer state. Task
-reminders remain device-specific. Stale phone snapshots cannot replace a
-newer schedule. The server also queues an APNs background push listing only
-superseded Flow versions. The phone cancels exact matching local requests.
-Background delivery may be delayed or skipped by iOS, especially after force
-quit. An offline phone can still display a stale local alert. End-to-end
-delivery requires the updated server, both updated apps, server delivery
-enabled on both devices and access to the same iCloud Keychain capability.
+With `serverAuthoritySupported`, both platforms can replace linked Flow
+deadlines in the same APNs environment. Pausing clears deadlines and resuming
+publishes the new ones. A terminal marker in `endedFlows` closes the session
+and its linked Live Activity even after a new session starts. Stale schedules
+cannot restore it. Legacy clients can still receive version-specific cleanup.
+
+The `tasks` array binds a scheduled event to a shared Task channel and edit
+time. An explicit cancellation omits the event identifier. Capacity limits,
+missing permission and natural expiry do not mean completion. At most 60 Task
+requests share the queue with Flow. A due Task keeps its slot during the
+25-second server retry window. Confirmed cancellations are drained in batches.
+The client retains unsent changes across restarts. Temporary key lookup failure
+allows a replacement using known installation routes and retries shared changes
+later. Cross-device cancellation requires compatible apps and server, both
+devices opted in, a shared iCloud Keychain capability and an established route.
+
 
 ## Live Activity overtime on iPhone
 
@@ -70,7 +73,7 @@ breaks support overtime. Adaptive focus waits for the existing extension
 decision. Pausing or ending the timer invalidates the pending boundary.
 
 The boundary has its own schedule revision and token. It does not replace the
-ordinary completion alert or change the local safety notification. The server
+ordinary completion alert. The server
 sends timer metadata only. Task and Area names, emoji and colors used to render
 the Live Activity are kept on the device. A compatible iPhone app, an enabled
 Live Activity, server delivery, and a usable activity push token are required.
@@ -119,9 +122,7 @@ it off keeps local notification routing active and requires no restart.
 OFF immediately blocks enrollment, schedule uploads and periodic retries,
 cancels in-flight transport work and invalidates its asynchronous responses.
 The serialized local queue restores future notifications to their original
-deadlines. An already-due notification with a still-pending 30-second safety
-request keeps that existing future deadline, including across rapid toggles
-and relaunches; it is not replayed immediately. Transport event versions change
+deadlines. Elapsed deadlines are skipped. Transport event versions change
 so an old push or extension receipt cannot cancel the restored notification.
 The extension also checks the shared App Group preference before cancelling
 local requests.
@@ -140,8 +141,7 @@ recall an APNs push already in flight. Previously accepted notifications may
 therefore still arrive late or duplicate a local notification after OFF. The
 setting must not promise immediate withdrawal of all previously sent alerts.
 Turning ON creates a fresh installation identity and requests fresh native APNs
-registration without restarting the app; local notifications remain available
-when registration or server acceptance fails.
+registration without restarting the app.
 
 Demo, screenshot and test isolation gates take precedence over this preference:
 changing the switch there does not contact the server or write live App Group
@@ -153,7 +153,7 @@ The server receives APNs device token/environment, installation/event IDs,
 revisions, deadlines and fixed localized app notification copy. Task names and
 memo text stay on the device: remote Task reminders have the generic existing
 Task reminder title and an empty body. No SwiftData schema change is required.
-Local fallback retains its normal detailed copy. Enrollment secrets are stored
+Local-only delivery retains its normal detailed copy. Enrollment secrets are stored
 as hashes server-side; device tokens are stored in the private SQLite volume.
 No request bodies, authorization headers, tokens or notification copy are logged.
 Terminal event text is cleared; terminal rows are retained seven days, and
@@ -202,8 +202,7 @@ sudo docker compose ps
 
 Back up the volume and the APNs key through private operational storage, never
 Git. To roll back transport, clear `THRUFLOW_PUSH_ENDPOINT` in both app builds
-and retain the local notifier. Stopping the server leaves already accepted
-clients with their delayed local safety notification; do not delete the volume
+and retain the local notifier. Stopping the server interrupts delivery for opted-in clients. Keep the volume intact
 to perform a deployment. Nginx edits must pass `nginx -t` before reload. Existing
 Matrix services are independent and are not restarted by this deployment.
 
@@ -223,7 +222,7 @@ python3 -m unittest discover -s server/notifications -p 'test_*.py'
 
 Run notification regression suites and the full app unit suite. Signed Mac and
 physical iPhone tests must cover foreground/background/terminated delivery,
-all notification kinds, offline fallback, rescheduling/cancellation, NSE receipt,
+all notification kinds, offline retry without local fallback, rescheduling/cancellation, NSE receipt,
 registration failure and production/sandbox token routing. Simulator injection
 and APNs responses to synthetic tokens do not establish end-to-end delivery.
 

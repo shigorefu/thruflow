@@ -1,4 +1,4 @@
-"""Optional APNs scheduler. Local notifications remain the delivery fallback."""
+"""APNs scheduler for devices using server notifications."""
 from __future__ import annotations
 
 import base64
@@ -6,6 +6,7 @@ import fcntl
 import hashlib
 import hmac
 import json
+import logging
 import math
 import os
 import signal
@@ -30,6 +31,7 @@ IDENTIFIER = re.compile(r"[A-Za-z0-9._:-]{1,200}\Z")
 SECRET = re.compile(r"[0-9a-fA-F]{64}\Z")
 TOKEN = re.compile(r"[0-9a-fA-F]{32,512}\Z")
 PATH = re.compile(r"/v1/installations/([^/]+)(/schedule|/live-activity|/flow-mode)?\Z")
+LOG = logging.getLogger("thruflow.notifications")
 
 
 class RequestError(Exception):
@@ -133,6 +135,30 @@ def validate_binding(value: object, now: float, *, recovering=False) -> dict:
     return dict(value, channel=channel, sessionID=value["sessionID"].lower())
 
 
+def validate_tasks(tasks, events, now):
+    if not isinstance(tasks, list) or len(tasks) > MAX_EVENTS:
+        raise RequestError(400, "invalid_tasks")
+    identifiers = {event["identifier"] for event in events if event["identifier"].startswith("task.reminder.")}
+    channels = set()
+    result = []
+    for item in tasks:
+        if not isinstance(item, dict) or set(item) not in ({"channel", "updatedAt"}, {"channel", "updatedAt", "identifier"}):
+            raise RequestError(400, "invalid_task")
+        channel, stamp = item["channel"], item["updatedAt"]
+        if not isinstance(channel, str) or not re.fullmatch("[0-9a-f]{64}", channel) or channel in channels:
+            raise RequestError(400, "invalid_channel")
+        channels.add(channel)
+        if type(stamp) not in (float, int) or not 0 <= stamp <= now + MAX_HORIZON:
+            raise RequestError(400, "invalid_date")
+        if "identifier" in item:
+            identifier = item["identifier"]
+            if not isinstance(identifier, str) or identifier not in identifiers:
+                raise RequestError(400, "invalid_task_identifier")
+            identifiers.remove(identifier)
+        result.append(dict(item, channel=Store.secret_hash(channel)))
+    return sorted(result, key=lambda item: item["channel"])
+
+
 def validate_mode(value: object, now: float) -> dict:
     if not isinstance(value, dict) or set(value) != MODE_FIELDS:
         raise RequestError(400, "invalid_mode_update")
@@ -226,6 +252,9 @@ def validate_live_activity(payload: object, now: float) -> tuple[int, list[dict]
 def live_activity_payload(event: dict, now: float) -> dict:
     state = json.loads(event["activity_state"])
     aps = {"timestamp": int(now), "event": "update", "content-state": state}
+    if state.pop("endActivity", False):
+        aps.update(event="end", **{"dismissal-date": int(now) - 1})
+        return {"aps": aps}
     if state.get("isRemoteModeUpdate") and not state["isBoundaryUpdate"] and has_boundary(state):
         aps["stale-date"] = math.ceil(state["plannedEndAt"] + REFERENCE_DATE_OFFSET + 1)
     return {"aps": aps}
@@ -276,6 +305,19 @@ class Store:
                     local_versions TEXT NOT NULL, updated REAL NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS flow_alert_members ON flow_alert_routes(channel,session);
+                CREATE TABLE IF NOT EXISTS ended_flows (
+                    environment TEXT NOT NULL, channel TEXT NOT NULL, session TEXT NOT NULL, updated REAL NOT NULL,
+                    PRIMARY KEY(environment, channel, session)
+                );
+                CREATE TABLE IF NOT EXISTS task_versions (
+                    environment TEXT NOT NULL, channel TEXT NOT NULL, stamp REAL NOT NULL, cancelled INTEGER NOT NULL,
+                    updated REAL NOT NULL, PRIMARY KEY(environment, channel)
+                );
+                CREATE TABLE IF NOT EXISTS task_routes (
+                    installation TEXT NOT NULL REFERENCES installations(id) ON DELETE CASCADE,
+                    channel TEXT NOT NULL, identifier TEXT NOT NULL, PRIMARY KEY(installation,channel)
+                );
+                CREATE INDEX IF NOT EXISTS task_members ON task_routes(channel);
                 CREATE TABLE IF NOT EXISTS events (
                     installation TEXT NOT NULL REFERENCES installations(id) ON DELETE CASCADE,
                     identifier TEXT NOT NULL, version TEXT NOT NULL, revision INTEGER NOT NULL,
@@ -288,6 +330,7 @@ class Store:
             """)
             # Additive migration preserves existing alert queues and installation capabilities.
             for table, columns in {
+                "flow_alert_routes": {"authority": "INTEGER NOT NULL DEFAULT 0"},
                 "installations": {"live_activity_revision": "INTEGER", "live_activity_snapshot_hash": "TEXT"},
                 "events": {"transport_kind": "TEXT NOT NULL DEFAULT 'alert'", "activity_token": "TEXT NOT NULL DEFAULT ''",
                            "activity_environment": "TEXT NOT NULL DEFAULT ''", "activity_state": "TEXT NOT NULL DEFAULT ''"}
@@ -415,6 +458,15 @@ class Store:
 
     def replace(self, installation: str, secret: str, payload: object, now: float) -> int:
         binding = None
+        authority = isinstance(payload, dict) and ("tasks" in payload or "endedFlows" in payload)
+        tasks, ended = [], []
+        if authority:
+            payload = payload.copy()
+            tasks = payload.pop("tasks", [])
+            ended = payload.pop("endedFlows", [])
+            if not isinstance(ended, list) or len(ended) > MAX_EVENTS:
+                raise RequestError(400, "invalid_ended_flows")
+            ended = [validate_binding(item, now) for item in ended]
         if isinstance(payload, dict) and "flow" in payload:
             payload = payload.copy()
             binding = validate_binding(payload.pop("flow"), now, recovering=True)
@@ -423,7 +475,11 @@ class Store:
             if sum(event["identifier"].startswith("flow.") for event in events) > 4:
                 raise RequestError(400, "invalid_flow_count")
             digest = hashlib.sha256(canonical([digest, binding]).encode()).hexdigest()
-        return self._replace_queue(installation, secret, revision, events, digest, now, "alert", binding)
+        if authority:
+            tasks = validate_tasks(tasks, events, now)
+            digest = hashlib.sha256(canonical([digest, tasks, ended]).encode()).hexdigest()
+        return self._replace_queue(installation, secret, revision, events, digest, now, "alert", binding,
+                                   authority=authority, tasks=tasks, ended=ended)
 
     def replace_live_activity(self, installation: str, secret: str, payload: object, now: float) -> int:
         revision, events, digest = validate_live_activity(payload, now)
@@ -436,7 +492,8 @@ class Store:
         return self._replace_queue(installation, secret, revision, events, digest, now, "liveactivity", registration)
 
     def _replace_queue(self, installation: str, secret: str, revision: int, events: list[dict],
-                       digest: str, now: float, kind: str, registration: dict | None = None) -> int:
+                       digest: str, now: float, kind: str, registration: dict | None = None, *,
+                       authority=False, tasks=(), ended=()) -> int:
         revision_key = "revision" if kind == "alert" else "live_activity_revision"
         hash_key = "snapshot_hash" if kind == "alert" else "live_activity_snapshot_hash"
         with self.lock:
@@ -457,7 +514,7 @@ class Store:
                     if registration:
                         if registration["environment"] != row["environment"]:
                             raise RequestError(400, "invalid_environment")
-                        latest = self._latest_publication(registration)
+                        latest = self._latest_publication(registration, row["environment"])
                         if previous_route:
                             previous = json.loads(previous_route[0])
                             if (previous["channel"], previous["sessionID"]) == (registration["channel"], registration["sessionID"]):
@@ -468,58 +525,149 @@ class Store:
                             events = self._mode_events(registration, latest, now)
                             registration["applied"] = latest
                         self._remember(installation, registration, True, now)
+                        if self._ended(row["environment"], registration):
+                            events = [self._end_event(registration, now)]
                 if kind == "alert":
-                    events = self._route_alerts(row, registration, events, now)
+                    for binding in ended:
+                        self._end_flow(row["environment"], binding, now)
+                    events = self._route_alerts(row, registration, events, now, authority)
+                    events = self._route_tasks(row, tasks, events, now)
                 self._write_events(installation, revision, events, now, kind)
                 self.db.execute(f"UPDATE installations SET {revision_key}=?,{hash_key}=?,updated=? WHERE id=?",
                                 (revision, digest, now, installation))
                 self.db.execute("COMMIT")
                 self.wake()
+                LOG.info("schedule platform=%s lane=%s events=%d ended=%d task_cancellations=%d",
+                         row["platform"], kind, len(events), len(ended), sum("identifier" not in t for t in tasks))
             except BaseException:
                 self.db.execute("ROLLBACK")
                 raise
         return revision
 
-    def _route_alerts(self, owner, binding, events, now):
+    def _route_tasks(self, owner, tasks, events, now):
+        installation, environment = owner["id"], owner["environment"]
+        suppressed = set()
+        # A transient Keychain outage must not let a phone replay a cancelled
+        # reminder. Recover only this installation's previously proven routes.
+        prior = {row["identifier"].split(".delivery.")[0]: row for row in self.db.execute(
+            """SELECT r.identifier,r.channel,v.stamp,v.cancelled FROM task_routes r
+               JOIN task_versions v ON r.channel=v.channel WHERE r.installation=? AND v.environment=?""",
+            (installation, environment))}
+        mapped = {t.get("identifier") for t in tasks}
+        channels = {t["channel"] for t in tasks}
+        self.db.execute("DELETE FROM task_routes WHERE installation=?", (installation,))
+        for event in events:
+            identifier = event["identifier"]
+            if identifier in mapped or not identifier.startswith("task.reminder."):
+                continue
+            old = prior.get(identifier.split(".delivery.")[0])
+            if old:
+                if old["channel"] in channels:
+                    suppressed.add(identifier)
+                    continue
+                channels.add(old["channel"])
+                if old["cancelled"]:
+                    suppressed.add(identifier)
+                self.db.execute("INSERT INTO task_routes(installation,channel,identifier) VALUES(?,?,?)",
+                                (installation, old["channel"], identifier))
+        for task in tasks:
+            channel, stamp = task["channel"], task["updatedAt"]
+            identifier = task.get("identifier")
+            latest = self.db.execute("SELECT stamp,cancelled FROM task_versions WHERE environment=? AND channel=?",
+                                     (environment, channel)).fetchone()
+            if identifier:
+                self.db.execute("INSERT INTO task_routes(installation,channel,identifier) VALUES(?,?,?)",
+                                (installation, channel, identifier))
+            if latest and (stamp, identifier is None) < (latest["stamp"], latest["cancelled"]):
+                if identifier:
+                    suppressed.add(identifier)
+                continue
+            self.db.execute("""INSERT OR REPLACE INTO task_versions
+                (environment,channel,stamp,cancelled,updated) VALUES(?,?,?,?,?)""",
+                (environment, channel, stamp, identifier is None, now))
+            if not identifier:
+                self.db.execute("""UPDATE events SET state='cancelled',title='',body='',updated=?
+                    WHERE transport_kind='alert' AND state IN ('queued','sending') AND (installation,identifier) IN
+                    (SELECT r.installation,r.identifier FROM task_routes r JOIN installations i ON i.id=r.installation
+                     WHERE r.channel=? AND i.environment=?)""", (now, channel, environment))
+        return [e for e in events if e["identifier"] not in suppressed]
+
+    def _ended(self, environment, binding):
+        return self.db.execute("SELECT 1 FROM ended_flows WHERE environment=? AND channel=? AND session=?",
+                               (environment, binding["channel"], binding["sessionID"])).fetchone() is not None
+
+    @staticmethod
+    def _end_event(registration, now):
+        event = remote_event(registration, registration.get("applied", registration), now, False)
+        event["activity_state"] = canonical(dict(json.loads(event["activity_state"]), endActivity=True))
+        return event
+
+    def _end_flow(self, environment, binding, now):
+        # Session IDs are immutable. A terminal marker survives a new session
+        # replacing its route, including when the receiving phone was offline.
+        values = (environment, binding["channel"], binding["sessionID"])
+        if self._ended(environment, binding):
+            return
+        self.db.execute("INSERT INTO ended_flows(environment,channel,session,updated) VALUES(?,?,?,?)", (*values, now))
+        routes = self.db.execute("""SELECT r.*,i.revision FROM flow_alert_routes r
+            JOIN installations i ON i.id=r.installation WHERE i.environment=? AND channel=? AND session=?""", values)
+        for route in routes.fetchall():
+            if not route["authority"]:
+                self._cancel_reserves(route["installation"], route["revision"], json.loads(route["local_versions"]), now)
+            self._write_events(route["installation"], route["revision"], [], now, "alert", flow_only=True)
+        receivers = self.db.execute("""SELECT c.*,i.live_activity_revision FROM flow_channels c
+            JOIN installations i ON i.id=c.installation WHERE i.environment=? AND channel=? AND session=? AND receiver=1""",
+            values)
+        for receiver in receivers.fetchall():
+            event = self._end_event(json.loads(receiver["payload"]), now)
+            self._write_events(receiver["installation"], receiver["live_activity_revision"], [event], now, "liveactivity")
+
+    def _route_alerts(self, owner, binding, events, now, authority):
         # Alert routing is independent of ActivityKit registration and of Task reminders.
         installation = owner["id"]
         if binding and binding["channel"] is None:
             route = self.db.execute("SELECT channel FROM flow_alert_routes WHERE installation=? AND session=?",
                                     (installation, binding["sessionID"])).fetchone()
-            binding = dict(binding, channel=route["channel"]) if route and owner["platform"] == "iOS" else None
+            binding = dict(binding, channel=route["channel"]) if route and (authority or owner["platform"] == "iOS") else None
         if not binding:
             self.db.execute("DELETE FROM flow_alert_routes WHERE installation=?", (installation,))
             return events
         channel, session = binding["channel"], binding["sessionID"]
         runtime = binding["runtime"]
         flow = [event for event in events if event["identifier"].startswith("flow.")]
-        versions = [event["version"] for event in flow]
+        versions = [] if authority else [event["version"] for event in flow]
+        if self._ended(owner["environment"], binding):
+            self._cancel_reserves(installation, owner["revision"] or 0, versions, now)
+            self.db.execute("DELETE FROM flow_alert_routes WHERE installation=? AND session!=?", (installation, session))
+            return [e for e in events if not e["identifier"].startswith("flow.")]
         peers = self.db.execute("""SELECT r.*, i.platform, i.revision FROM flow_alert_routes r
             JOIN installations i ON i.id=r.installation WHERE channel=? AND session=? AND i.environment=?""",
             (channel, session, owner["environment"])).fetchall()
-        if owner["platform"] == "macOS":
+        latest = max((peer for peer in peers if authority or peer["installation"] == installation or peer["platform"] == "macOS"),
+                     key=lambda peer: runtime_order(json.loads(peer["runtime"])), default=None)
+        stale = latest and runtime_order(json.loads(latest["runtime"])) > runtime_order(runtime)
+        if (authority and not stale) or (not authority and owner["platform"] == "macOS"):
             for peer in peers:
-                if peer["platform"] != "iOS" or runtime_order(json.loads(peer["runtime"])) >= runtime_order(runtime):
+                if peer["installation"] == installation or (not authority and peer["platform"] != "iOS"):
+                    continue
+                if runtime_order(json.loads(peer["runtime"])) >= runtime_order(runtime):
                     continue
                 self._cancel_reserves(peer["installation"], peer["revision"], json.loads(peer["local_versions"]), now)
                 self._write_events(peer["installation"], peer["revision"], flow, now, "alert", flow_only=True)
                 self.db.execute("UPDATE flow_alert_routes SET runtime=?, updated=? WHERE installation=?",
                                 (canonical(runtime), now, peer["installation"]))
-        else:
+        if stale and (authority or owner["platform"] == "iOS"):
             # A phone can reconnect before CloudKit delivers the pause. Keep the
             # newest server schedule, including an empty paused schedule, on replay.
-            latest = max((peer for peer in peers if peer["installation"] == installation or peer["platform"] == "macOS"),
-                         key=lambda peer: runtime_order(json.loads(peer["runtime"])), default=None)
-            if latest and runtime_order(json.loads(latest["runtime"])) > runtime_order(runtime):
-                runtime = json.loads(latest["runtime"])
-                self._cancel_reserves(installation, owner["revision"] or 0, versions, now)
-                events = [event for event in events if not event["identifier"].startswith("flow.")]
-                events.extend(dict(row) for row in self.db.execute("""SELECT identifier, version, fire_at AS fireAt,
-                    title, body, badge, payload_hash AS source_hash FROM events WHERE installation=? AND identifier LIKE 'flow.%'
-                    AND transport_kind='alert' AND state IN ('queued','sending')""", (latest["installation"],)))
+            runtime = json.loads(latest["runtime"])
+            self._cancel_reserves(installation, owner["revision"] or 0, versions, now)
+            events = [event for event in events if not event["identifier"].startswith("flow.")]
+            events.extend(dict(row) for row in self.db.execute("""SELECT identifier, version, fire_at AS fireAt,
+                title, body, badge, payload_hash AS source_hash FROM events WHERE installation=? AND identifier LIKE 'flow.%'
+                AND transport_kind='alert' AND state IN ('queued','sending')""", (latest["installation"],)))
         self.db.execute("""INSERT OR REPLACE INTO flow_alert_routes
-            (installation,channel,session,runtime,local_versions,updated) VALUES (?,?,?,?,?,?)""",
-            (installation, channel, session, canonical(runtime), canonical(versions), now))
+            (installation,channel,session,runtime,local_versions,updated,authority) VALUES (?,?,?,?,?,?,?)""",
+            (installation, channel, session, canonical(runtime), canonical(versions), now, authority))
         return events
 
     def _cancel_reserves(self, installation, revision, versions, now):
@@ -574,9 +722,10 @@ class Store:
                         (installation,channel,session,receiver,payload,updated) VALUES(?,?,?,?,?,?)""",
                         (installation, payload["channel"], payload["sessionID"], receiver, canonical(payload), now))
 
-    def _latest_publication(self, registration):
-        rows = self.db.execute("SELECT payload FROM flow_channels WHERE channel=? AND session=? AND receiver=0",
-                               (registration["channel"], registration["sessionID"]))
+    def _latest_publication(self, registration, environment):
+        rows = self.db.execute("""SELECT c.payload FROM flow_channels c JOIN installations i ON i.id=c.installation
+            WHERE c.channel=? AND c.session=? AND c.receiver=0 AND i.environment=?""",
+            (registration["channel"], registration["sessionID"], environment))
         return max((json.loads(row[0]) for row in rows), key=lambda item: runtime_order(item["runtime"]), default=None)
 
     @staticmethod
@@ -593,16 +742,18 @@ class Store:
             sender = self.authenticate(installation, secret)
             if sender["platform"] != "macOS":
                 raise RequestError(400, "invalid_platform")
+            if self._ended(sender["environment"], mode):
+                return mode["runtime"]["revision"]
             earlier = self.db.execute("SELECT payload FROM flow_channels WHERE installation=?", (installation,)).fetchone()
             if earlier and runtime_order(json.loads(earlier[0])["runtime"]) >= runtime_order(mode["runtime"]):
                 return mode["runtime"]["revision"]
-            latest = self._latest_publication(mode)
+            latest = self._latest_publication(mode, sender["environment"])
             self._remember(installation, mode, False, now)
             if latest and runtime_order(latest["runtime"]) >= runtime_order(mode["runtime"]):
                 return mode["runtime"]["revision"]
             rows = self.db.execute("""SELECT i.id,i.live_activity_revision,c.payload FROM flow_channels c
-                JOIN installations i ON i.id=c.installation WHERE c.channel=? AND c.session=? AND c.receiver=1""",
-                (mode["channel"], mode["sessionID"])).fetchall()
+                JOIN installations i ON i.id=c.installation WHERE c.channel=? AND c.session=? AND c.receiver=1
+                AND i.environment=?""", (mode["channel"], mode["sessionID"], sender["environment"])).fetchall()
             for row in rows:
                 registration = json.loads(row["payload"])
                 if runtime_order(mode["runtime"]) > runtime_order(registration.get("applied", registration)["runtime"]):
@@ -681,6 +832,8 @@ class Store:
                             (now - 90 * 86400,))
             self.db.execute("DELETE FROM flow_channels WHERE updated<?", (now - 86400,))
             self.db.execute("DELETE FROM flow_alert_routes WHERE updated<?", (now - 86400,))
+            self.db.execute("DELETE FROM ended_flows WHERE updated<?", (now - MAX_HORIZON,))
+            self.db.execute("DELETE FROM task_versions WHERE updated<?", (now - MAX_HORIZON,))
             self.db.execute("DELETE FROM revoked_installations WHERE revoked_at<?", (now - 90 * 86400,))
             self.db.execute("PRAGMA wal_checkpoint(PASSIVE)")
 
@@ -807,9 +960,11 @@ class Worker:
             self.claimed = None
             return True
         try:
+            LOG.info("APNs dispatch lane=%s attempt=%d", event["transport_kind"], event["attempts"])
             status = self.apns.send(event, self.clock())
         except (OSError, ValueError, subprocess.SubprocessError):
             status = None
+        LOG.info("APNs result lane=%s status=%s", event["transport_kind"], status)
         self.pending = event, status
         self.claimed = None
         self.store.finish(event, status, self.clock())
@@ -944,7 +1099,9 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.store.authenticate(installation, secret)
                 is_live_cancel = (match.group(2) == "/live-activity" and isinstance(payload, dict)
                                   and "event" in payload and payload["event"] is None)
-                if not self.server.apns.ready and not is_live_cancel:
+                authoritative = (match.group(2) == "/schedule" and isinstance(payload, dict)
+                                 and ("tasks" in payload or "endedFlows" in payload))
+                if not self.server.apns.ready and not is_live_cancel and not authoritative:
                     raise RequestError(503, "provider_unavailable")
                 replace = {"/live-activity": self.server.store.replace_live_activity, "/flow-mode": self.server.store.publish_mode,
                            "/schedule": self.server.store.replace}[match.group(2)]
@@ -954,6 +1111,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.store.register(installation, secret, payload, time.time())
                 self.response(200, {"ready": bool(self.server.apns.ready),
                                     "revision": self.server.store.revision(installation, secret),
+                                    "serverAuthoritySupported": True,
                                     "liveActivitySupported": payload["platform"] == "iOS", "flowModeSupported": True, "flowAlertsSupported": True,
                                     "liveActivityReady": bool(self.server.apns.ready) and payload["platform"] == "iOS",
                                     "liveActivityRevision": self.server.store.live_activity_revision(installation, secret)})
@@ -966,6 +1124,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     os.umask(0o077)
     path = os.environ.get("NOTIFICATION_DB", "/state/notifications.sqlite3")
     store = Store(path, int(os.environ.get("MAX_INSTALLATIONS", "10000")))

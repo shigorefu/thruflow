@@ -61,8 +61,8 @@ for calculations and date boundaries.
 - Widgets and Live Activities project app-owned state rather than running another
   timer or opening another SwiftData store.
 - Data is local first, with optional private CloudKit synchronization.
-- In 1.5.0, Mac/iOS notifications prefer the Docker-backed APNs scheduler with
-  a local safety notification. See [Notifications](NOTIFICATIONS.md) for delivery
+- In 1.5.4, Mac/iOS use the server exclusively when enabled and schedule
+  notifications locally when disabled. See [Notifications](NOTIFICATIONS.md) for delivery
   limits, privacy and operational verification.
 - Connectors import Reminders/Todoist Tasks and synchronize checkbox
   completion both ways. See [Connectors](CONNECTORS.md) for exact limitations.

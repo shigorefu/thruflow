@@ -5050,36 +5050,36 @@
         }
       }
     },
-    "オフにすると、この端末の通知は端末内で予約します。iCloud同期とコネクタの設定は変わりません。" : {
+    "オフにすると、この端末で通知を予約します。オンにすると、通知はサーバーからのみ届きます。オフライン中は通知が届かなかったり、変更前の予定で届いたりすることがあります。iCloud同期とコネクタの設定は変わりません。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When off, this device schedules notifications locally. iCloud sync and connector settings are unchanged."
+            "value" : "When off, this device schedules notifications locally. When on, only the server sends notifications. If you’re offline, you may miss notifications or receive outdated ones. iCloud sync and connector settings are unchanged."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "オフにすると、この端末の通知は端末内で予約します。iCloud同期とコネクタの設定は変わりません。"
+            "value" : "オフにすると、この端末で通知を予約します。オンにすると、通知はサーバーからのみ届きます。オフライン中は通知が届かなかったり、変更前の予定で届いたりすることがあります。iCloud同期とコネクタの設定は変わりません。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Если выключить, уведомления на этом устройстве будут планироваться локально. Настройки синхронизации iCloud и коннекторов не изменятся."
+            "value" : "Если выключено, уведомления планирует само устройство. Если включено, их отправляет только сервер. Без интернета уведомления могут не прийти или прийти по старому расписанию. Настройки синхронизации iCloud и коннекторов не изменятся."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关闭后，此设备的通知将在本机安排。iCloud 同步和连接器设置不会改变。"
+            "value" : "关闭时，由本设备安排通知。开启时，仅由服务器发送通知。离线时，你可能收不到通知，或收到过时的通知。iCloud 同步和连接器设置不会改变。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "關閉後，此裝置的通知會在本機排程。iCloud 同步與連接器設定不會變更。"
+            "value" : "關閉時，由此裝置安排通知。開啟時，僅由伺服器傳送通知。離線時，你可能收不到通知，或收到過時的通知。iCloud 同步與連接器設定不會變更。"
           }
         }
       }

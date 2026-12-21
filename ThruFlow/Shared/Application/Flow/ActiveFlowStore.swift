@@ -50,6 +50,7 @@ final class ActiveFlowStore: ObservableObject {
     private let contextSwitchPolicy = FlowContextSwitchPolicy()
     private let syncCoordinator = ActiveFlowSyncCoordinator()
     private let notifications: FlowNotificationService
+    private let endFlowAlerts: @MainActor (UUID, FlowActivityRuntimeStamp) -> Void
     private let liveActivities: any LiveActivityService
     private let defaults: UserDefaults
     private let persistenceNotificationCenter: NotificationCenter
@@ -97,6 +98,10 @@ final class ActiveFlowStore: ObservableObject {
     init(
         defaults: UserDefaults = .standard,
         notifications: FlowNotificationService? = nil,
+        endFlowAlerts: @escaping @MainActor (UUID, FlowActivityRuntimeStamp) -> Void = { id, stamp in
+            guard NotificationDeliveryRuntime.isRemoteEnabled else { return }
+            NotificationDeliveryRuntime.shared.endFlowAlerts(sessionID: id, runtime: stamp)
+        },
         liveActivities: (any LiveActivityService)? = nil,
         persistenceNotificationCenter: NotificationCenter = .default,
         saveModeChange: @escaping @MainActor (ModelContext) throws -> Void = { try $0.save() },
@@ -107,6 +112,7 @@ final class ActiveFlowStore: ObservableObject {
     ) {
         self.defaults = defaults
         self.notifications = notifications ?? LocalFlowNotificationService(center: RoutedFlowUserNotificationCenter())
+        self.endFlowAlerts = endFlowAlerts
         self.liveActivities = liveActivities ?? NoopLiveActivityService()
         self.persistenceNotificationCenter = persistenceNotificationCenter
         self.saveModeChange = saveModeChange
@@ -596,6 +602,9 @@ final class ActiveFlowStore: ObservableObject {
                 now: now
             )
             guard modelContext.saveReporting(.flowSynchronization) else { return }
+            for session in resolution.supersededSessions {
+                endFlowAlerts(session.id, session.runtimeVersion.alertStamp)
+            }
         }
 
         guard let canonicalSession = resolution.canonicalSession,
@@ -1007,6 +1016,7 @@ final class ActiveFlowStore: ObservableObject {
 
     func destroy(modelContext: ModelContext, now: Date = .now) {
         guard flushPendingModeChange() else { return }
+        var removed: FlowAlertBinding?
         if isBreakPhase {
             if let activeSession {
                 do {
@@ -1019,8 +1029,10 @@ final class ActiveFlowStore: ObservableObject {
                     return
                 }
                 activeSession.complete(now: now)
+                removed = FlowAlertBinding(sessionID: activeSession.id, runtime: activeSession.runtimeVersion.alertStamp)
             }
         } else if let activeSession {
+            removed = deletionAlertBinding(for: activeSession, at: now)
             if didApplyProgress {
                 do {
                     try historyEditor.delete(session: activeSession, modelContext: modelContext, now: now)
@@ -1035,6 +1047,7 @@ final class ActiveFlowStore: ObservableObject {
         }
 
         guard modelContext.saveReporting(.flowDelete) else { return }
+        if let removed { endFlowAlerts(removed.sessionID, removed.runtime) }
         activeSession = nil
         timerState = nil
         flowBreakInteraction = nil
@@ -1323,11 +1336,14 @@ final class ActiveFlowStore: ObservableObject {
     }
 
     private func scheduleNotifications(for state: FlowTimerState, now: Date) {
-        if NotificationDeliveryRuntime.isEnabled, let session = activeSession {
-            let version = session.runtimeVersion
-            NotificationDeliveryRuntime.shared.bindFlowAlerts(sessionID: session.id,
-                runtime: FlowActivityRuntimeStamp(updatedAt: version.updatedAt, revision: version.revision,
-                                                  mutationID: version.mutationID))
+        if let session = activeSession {
+            if state.phase == .completed {
+                endFlowAlerts(session.id, session.runtimeVersion.alertStamp)
+            } else if NotificationDeliveryRuntime.isEnabled {
+                NotificationDeliveryRuntime.shared.bindFlowAlerts(
+                    sessionID: session.id, runtime: session.runtimeVersion.alertStamp
+                )
+            }
         }
         switch state.phase {
         case .focusing:
@@ -1476,6 +1492,15 @@ final class ActiveFlowStore: ObservableObject {
         currentSegment.todo = todo
     }
 
+    // A deleted model has no persisted terminal version. Capture a successor
+    // before SwiftData invalidates the model, then send only after a successful save.
+    private func deletionAlertBinding(for session: FlowSession, at now: Date) -> FlowAlertBinding {
+        let version = session.runtimeVersion
+        return FlowAlertBinding(sessionID: session.id, runtime: FlowActivityRuntimeStamp(
+            updatedAt: max(now, version.updatedAt), revision: version.revision + 1, mutationID: UUID()
+        ))
+    }
+
     private func discardShortFlowIfNeeded(
         _ state: FlowTimerState,
         modelContext: ModelContext,
@@ -1485,11 +1510,10 @@ final class ActiveFlowStore: ObservableObject {
             return false
         }
 
-        if let activeSession {
-            modelContext.delete(activeSession)
-        }
-
+        let removed = activeSession.map { deletionAlertBinding(for: $0, at: now) }
+        if let activeSession { modelContext.delete(activeSession) }
         guard modelContext.saveReporting(.flowDelete) else { return true }
+        if let removed { endFlowAlerts(removed.sessionID, removed.runtime) }
         activeSession = nil
         timerState = nil
         didApplyProgress = false
@@ -1589,9 +1613,7 @@ final class ActiveFlowStore: ObservableObject {
             remainingSeconds: engine.remainingSeconds(for: state, now: now),
             progress: phaseProgress(now: now),
             updatedAt: now,
-            runtime: FlowActivityRuntimeStamp(updatedAt: activeSession.runtimeVersion.updatedAt,
-                                              revision: activeSession.runtimeVersion.revision,
-                                              mutationID: activeSession.runtimeVersion.mutationID)
+            runtime: activeSession.runtimeVersion.alertStamp
         )
     }
 
@@ -1629,6 +1651,12 @@ private enum ActiveFlowPersistenceEvent {
         }
 
         return endDate
+    }
+}
+
+private extension FlowRuntimeVersion {
+    var alertStamp: FlowActivityRuntimeStamp {
+        FlowActivityRuntimeStamp(updatedAt: updatedAt, revision: revision, mutationID: mutationID)
     }
 }
 
