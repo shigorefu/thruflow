@@ -3,10 +3,39 @@
 All notable user-facing changes to ThruFlow are documented in this file.
 Release dates below record GitHub publication in Asia/Tokyo (JST).
 
-## [Unreleased 1.5.1]
+## [Unreleased] — 1.5.4 (21)
 
-Candidate version **1.5.1**, build **18**. See the [localized release notes](docs/releases/1.5.1.md).
-App Store publication is tracked separately in [Release](docs/RELEASE.md).
+The notification service has been updated. The client changes are in development.
+
+- With server notifications enabled, Mac, iPhone and iPad use only the server
+  schedule. Turning the setting off restores local scheduling on that device.
+- Pausing a linked Flow clears its alerts. Resuming sets new deadlines, and
+  ending the session closes the linked Live Activity. Completing a Task cancels
+  its reminder across linked devices.
+- The app retries pending changes after connection failures. While offline,
+  a new alert may be missed or an earlier alert may still arrive.
+
+## [1.5.3] - 2026-12-18
+
+[GitHub release](https://github.com/shigorefu/thruflow/releases/tag/v1.5.3) · Build **20**
+
+Updated the build and signing workflows and the Addressable dependency.
+The changes since the previous GitHub release are listed by version below.
+
+## [1.5.2] — Build 19
+
+- Flow shows completed and total Tasks and Habits for today. Mac also shows
+  live Habit progress and all rows in the time distribution chart.
+- Quick Task entry uses Liquid Glass on macOS and iOS 26 or later.
+- Closing search in Tasks, History and Statistics on iPhone keeps it closed.
+- Pausing, resuming or adjusting a Flow on Mac updates linked iPhone alerts.
+  A 60-minute Flow sends one completion alert at the hour mark.
+- Mac avoids Keychain password prompts during connector and notification
+  operations. Settings shows the app version without the build number.
+
+## [1.5.1] — Build 18
+
+[Localized release notes](docs/releases/1.5.1.md)
 
 - Limit Task title suggestions to the selected Area across Mac, iPhone, iPad and Watch.
 - Flow on Mac, iPhone and iPad uses the custom optimized Metal shader for moving
@@ -36,11 +65,9 @@ App Store publication is tracked separately in [Release](docs/RELEASE.md).
   CloudKit. Explicit Debug builds retain Development CloudKit; persisted schema
   and existing data remain unchanged.
 
-## [1.5.0] — previous release preparation
+## [1.5.0] — Build 17
 
-Earlier candidate version **1.5.0**, build **16**. Publication is not confirmed.
-See [Release](docs/RELEASE.md) for the subsequent build 17 delivery record.
-Proposed localized App Store notes are in [the release draft](docs/releases/1.5.0.md).
+[Localized release notes](docs/releases/1.5.0.md) · [Build history](docs/RELEASE.md)
 
 - Redesign Statistics with daily focus time, Task estimate accuracy, responsive
   analysis cards and improved Mac chart controls.
@@ -52,8 +79,7 @@ Proposed localized App Store notes are in [the release draft](docs/releases/1.5.
 - Refine the Mac Task editor and retain Area context in Task presentation.
 - Prefer server notification delivery on Mac and iOS with an on-device safety
   notification. A per-device switch restores local scheduling without changing
-  iCloud or connectors. Actual signed-device delivery remains unverified; see
-  [release preparation](docs/RELEASE.md#local-validation).
+  iCloud or connectors.
 
 ## [1.4.1] - 2026-11-12
 
@@ -364,6 +390,11 @@ App, extensions, Watch, and test targets use version **1.3.0**, build **11**.
 
 - Improved History timeline editing and natural localized copy before release.
 
+[Unreleased]: https://github.com/shigorefu/thruflow/compare/v1.5.3...2b0bbdf2cd450ffe915233a502112e6a82a79113
+[1.5.3]: https://github.com/shigorefu/thruflow/compare/v1.4.1...v1.5.3
+[1.5.2]: https://github.com/shigorefu/thruflow/pull/53
+[1.5.1]: https://github.com/shigorefu/thruflow/pull/51
+[1.5.0]: https://github.com/shigorefu/thruflow/pull/45
 [1.4.1]: https://github.com/shigorefu/thruflow/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/shigorefu/thruflow/compare/v1.3.1...v1.4.0
 [1.3.1]: https://github.com/shigorefu/thruflow/compare/v1.3.0...v1.3.1
