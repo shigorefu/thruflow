@@ -542,3 +542,12 @@ FlowBreak 20, FlowSegment 16, FlowSession 34, Project 15 and Todo 34.
 FlowSession runtimeRevision is queryable and sortable, and runtimeMutationID
 is also searchable. No schema deployment was required. Cross-device exchange
 was not tested in this schema check.
+
+## Release 1.5.4 (21) — 2026-12-22 JST
+
+Live Production schema verification remains open for team `BR727PS795`,
+container `iCloud.com.shigorefu.thruflow`. The export attempt returned
+`No management token` and CloudKit Console required sign-in. PR #56 changes
+notification scheduling without changing SwiftData models or CloudKit
+entitlements. No schema deployment was performed. Signed cross-device
+exchange remains unverified. App Store Connect processing does not verify it.
