@@ -4,7 +4,7 @@
 
 ThruFlow / スルフロ is a free, open-source app for focused work and building habits on Apple devices. Its flexible Pomodoro timer turns time spent working into visible progress on your tasks.
 
-**[Download on the App Store](https://apps.apple.com/app/id6798609191)** · **1.4.1 (15): available on the App Store** · [What's new](CHANGELOG.md#141---2026-11-12)
+**[Download on the App Store](https://apps.apple.com/app/id6798609191)** · [GitHub releases](https://github.com/shigorefu/thruflow/releases/latest) · [What's new](CHANGELOG.md)
 
 | Device | Minimum OS |
 | --- | --- |
