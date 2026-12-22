@@ -36,9 +36,44 @@ struct TaskReminderRequest: Equatable, Sendable {
     let body: String
     let fireDate: Date
     var identifier: String { Self.prefix + taskID.uuidString }
+
+    static func taskID(for identifier: String) -> UUID? {
+        guard identifier.hasPrefix(prefix) else { return nil }
+        return UUID(uuidString: String(identifier.dropFirst(prefix.count)))
+    }
 }
 
 struct TaskReminderPlan {
+    /// Independent of the device's display permission and queue capacity.
+    /// Keep recent cancellations only while a peer could still have an alarm.
+    func serverStates(todos: [Todo], previous: Set<UUID>, calendar: Calendar, now: Date)
+        -> (updatedAt: [UUID: Date], active: Set<UUID>) {
+        var updatedAt: [UUID: Date] = [:]
+        var active = Set<UUID>()
+        for todo in todos {
+            var eligible = Self.isEligible(todo)
+            if eligible || !previous.contains(todo.id) {
+                guard todo.reminderEnabled, let day = todo.scheduledDate, let minutes = todo.scheduledTimeMinutes,
+                      let fire = TaskTimeFormatting.date(on: day, minutes: minutes, calendar: calendar) else { continue }
+                if fire <= now {
+                    // Moving a reminder into the past cancels the old future
+                    // deadline. Natural expiry must not race an APNs retry.
+                    guard previous.contains(todo.id), todo.updatedAt > fire else { continue }
+                    eligible = false
+                }
+            }
+            let stamp = max(todo.updatedAt, todo.area?.archivedAt ?? .distantPast)
+            if let existing = updatedAt[todo.id], existing > stamp { continue }
+            updatedAt[todo.id] = stamp
+            if eligible {
+                active.insert(todo.id)
+            } else {
+                active.remove(todo.id)
+            }
+        }
+        return (updatedAt, active)
+    }
+
     static func isEligible(_ todo: Todo) -> Bool {
         todo.reminderEnabled && !todo.isCompleted && !todo.isArchived && !todo.isDeleted &&
             todo.area.map { !$0.isArchived } == true && todo.scheduledDate != nil &&

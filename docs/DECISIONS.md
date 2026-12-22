@@ -2284,3 +2284,12 @@ authentication context. Denied access must preserve existing credentials.
 Accepted: use one regular Liquid Glass surface for inline Task capture on
 macOS and iOS 26+. Mac popovers use their native surface. Older systems retain
 the previous presentation. Input, focus, suggestions and submission are unchanged.
+
+## Single notification scheduler per installation — 2026-12-21
+
+Accepted for 1.5.4. Supersedes the delayed local backup rule. With server
+notifications enabled, only the service schedules ordinary alerts. Clients
+persist and retry changes, including linked Flow endings and Task cancellations.
+This trades offline availability for fewer stale alerts on disconnected peers.
+With server notifications disabled, scheduling remains local. Watch keeps its
+existing local behavior. See [Notifications](NOTIFICATIONS.md).

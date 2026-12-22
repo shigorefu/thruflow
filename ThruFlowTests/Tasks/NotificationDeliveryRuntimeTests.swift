@@ -114,11 +114,13 @@ struct NotificationDeliveryRuntimeTests {
         let taskVersion = try #require(sent.events.first { $0.identifier.hasPrefix("task.") }?.version)
         #expect(await runtime.receive(userInfo: ["cancel_flow_versions": [version, taskVersion]]))
         #expect(f.center.logicalRequest(id) == nil)
-        #expect(f.center.logicalRequest(f.identifier) != nil)
+        #expect(f.center.requests.isEmpty)
+        #expect(runtime.scheduledTaskEvents.first?.version == taskVersion)
         try await runtime.add(request)
         await runtime.waitUntilIdle()
         #expect(!(await runtime.receive(userInfo: ["cancel_flow_versions": [version]])))
-        #expect(f.center.logicalRequest(id) != nil)
+        #expect(f.center.requests.isEmpty)
+        #expect(f.transport.snapshots.last?.events.contains { $0.identifier == id } == true)
     }
 
     @Test func legacyEnrollmentDisablesOnlyTheUnsupportedActivityLane() async throws {
@@ -192,9 +194,10 @@ struct NotificationDeliveryRuntimeTests {
         fixture.runtime.registerDeviceToken(Data([1]), environment: "sandbox")
         await fixture.runtime.waitUntilIdle()
         #expect(fixture.transport.liveActivitySnapshots.last?.event == event)
-        let local = try #require(fixture.center.logicalRequest(fixture.identifier))
+        let local = try #require(fixture.runtime.scheduledTaskEvents.first).localRequest()
+        #expect(fixture.center.requests.isEmpty)
         #expect(abs(local.fireDate!.timeIntervalSince(fixture.fireDate)) < 2)
-        #expect(fixture.center.requests.count == 1)
+        #expect(fixture.center.requests.isEmpty)
     }
 
     @Test func activityFailureNeverChangesAcceptedAlertOrCreatesAnAlert() async throws {
@@ -206,9 +209,10 @@ struct NotificationDeliveryRuntimeTests {
         try await fixture.runtime.add(fixture.request())
         fixture.runtime.registerDeviceToken(Data([1]), environment: "sandbox")
         await fixture.runtime.waitUntilIdle()
-        let local = try #require(fixture.center.logicalRequest(fixture.identifier))
-        #expect(abs(local.fireDate!.timeIntervalSince(fixture.fireDate) - 30) < 2)
-        #expect(fixture.center.requests.count == 1)
+        let local = try #require(fixture.runtime.scheduledTaskEvents.first).localRequest()
+        #expect(fixture.center.requests.isEmpty)
+        #expect(abs(local.fireDate!.timeIntervalSince(fixture.fireDate)) < 2)
+        #expect(fixture.center.requests.isEmpty)
         #expect(fixture.runtime.retryDeadline != nil)
         fixture.transport.failsLiveActivities = false
         fixture.runtime.registerDeviceToken(Data([1]), environment: "sandbox")
@@ -351,7 +355,7 @@ struct NotificationDeliveryRuntimeTests {
         #expect(fixture.runtime.retryDeadline == nil)
     }
 
-    @Test func noServerReadinessKeepsOriginalLocalDeadlineAndPrivateTextLocal() async throws {
+    @Test func unreadyServerQueuesIntentWithoutSchedulingLocally() async throws {
         let fixture = Fixture()
         defer { fixture.clean() }
         fixture.transport.ready = false
@@ -359,28 +363,31 @@ struct NotificationDeliveryRuntimeTests {
         let request = fixture.request()
         try await fixture.runtime.add(request)
         await fixture.runtime.waitUntilIdle()
-        let local = try #require(fixture.center.logicalRequest(request.identifier))
+        let local = try #require(fixture.runtime.scheduledTaskEvents.first).localRequest()
+        #expect(fixture.center.requests.isEmpty)
         #expect(local.content.body == "Private task title")
         #expect(abs(local.fireDate!.timeIntervalSince(fixture.fireDate)) < 2)
         #expect(fixture.transport.snapshots.isEmpty)
     }
 
-    @Test func durableAcceptanceDelaysFallbackAndExportsOnlyGenericTaskCopy() async throws {
+    @Test func durableAcceptanceLeavesNoLocalRequestAndExportsOnlyGenericTaskCopy() async throws {
         let fixture = Fixture()
         defer { fixture.clean() }
         fixture.runtime.registerDeviceToken(Data([1]), environment: "production")
         let request = fixture.request()
         try await fixture.runtime.add(request)
         await fixture.runtime.waitUntilIdle()
-        let local = try #require(fixture.center.logicalRequest(request.identifier))
-        #expect(abs(local.fireDate!.timeIntervalSince(fixture.fireDate) - 30) < 2)
+        let local = try #require(fixture.runtime.scheduledTaskEvents.first).localRequest()
+        #expect(fixture.center.requests.isEmpty)
+        #expect(abs(local.fireDate!.timeIntervalSince(fixture.fireDate)) < 2)
         #expect(local.content.body == "Private task title")
         #expect(local.content.userInfo["taskReminderDate"] as? Double == fixture.fireDate.timeIntervalSince1970)
         let sent = try #require(fixture.transport.snapshots.last?.events.first)
         #expect(sent.title == "タスクの時間です")
         #expect(sent.body.isEmpty)
         #expect(sent.fireAt == fixture.fireDate.timeIntervalSince1970)
-        #expect(fixture.center.logicalRequest(request.identifier) != nil)
+        #expect(!fixture.runtime.scheduledTaskEvents.isEmpty)
+        #expect(fixture.center.requests.isEmpty)
     }
 
     @Test func receiptMustMatchCurrentVersionAndNeverCancelsRescheduledTask() async throws {
@@ -388,14 +395,17 @@ struct NotificationDeliveryRuntimeTests {
         defer { fixture.clean() }
         let request = fixture.request()
         try await fixture.runtime.add(request)
-        let first = try #require(fixture.center.logicalRequest(request.identifier))
+        let first = try #require(fixture.runtime.scheduledTaskEvents.first).localRequest()
+        #expect(fixture.center.requests.isEmpty)
         let moved = fixture.request(date: fixture.fireDate.addingTimeInterval(60))
         try await fixture.runtime.add(moved)
-        let second = try #require(fixture.center.logicalRequest(request.identifier))
+        let second = try #require(fixture.runtime.scheduledTaskEvents.first).localRequest()
+        #expect(fixture.center.requests.isEmpty)
         #expect(first.content.userInfo["event_version"] as? String != second.content.userInfo["event_version"] as? String)
         #expect(!(await fixture.runtime.receive(userInfo: first.content.userInfo)))
         await fixture.runtime.waitUntilIdle()
-        #expect(fixture.center.logicalRequest(request.identifier) != nil)
+        #expect(!fixture.runtime.scheduledTaskEvents.isEmpty)
+        #expect(fixture.center.requests.isEmpty)
         #expect(await fixture.runtime.receive(userInfo: second.content.userInfo))
         await fixture.runtime.waitUntilIdle()
         #expect(fixture.center.logicalRequest(request.identifier) == nil)
@@ -415,7 +425,7 @@ struct NotificationDeliveryRuntimeTests {
         #expect(fixture.transport.snapshots.map(\.revision).sorted() == fixture.transport.snapshots.map(\.revision))
     }
 
-    @Test func registrationFailureRestoresOriginalDeadlineAndNoSavedTokenEnablesRelaunch() async throws {
+    @Test func registrationFailureRetainsIntentAndNoSavedTokenEnablesRelaunch() async throws {
         let fixture = Fixture()
         defer { fixture.clean() }
         fixture.runtime.registerDeviceToken(Data([1]), environment: "sandbox")
@@ -423,7 +433,8 @@ struct NotificationDeliveryRuntimeTests {
         await fixture.runtime.waitUntilIdle()
         fixture.runtime.registrationFailed()
         await fixture.runtime.waitUntilIdle()
-        let local = try #require(fixture.center.logicalRequest(fixture.identifier))
+        let local = try #require(fixture.runtime.scheduledTaskEvents.first).localRequest()
+        #expect(fixture.center.requests.isEmpty)
         #expect(abs(local.fireDate!.timeIntervalSince(fixture.fireDate)) < 2)
         let transport = FakeRemoteTransport()
         let restored = NotificationDeliveryRuntime(center: fixture.center, defaults: fixture.defaults,
@@ -440,7 +451,8 @@ struct NotificationDeliveryRuntimeTests {
         let fixture = Fixture()
         defer { fixture.clean() }
         try await fixture.runtime.add(fixture.request())
-        let local = try #require(fixture.center.logicalRequest(fixture.identifier))
+        let local = try #require(fixture.runtime.scheduledTaskEvents.first).localRequest()
+        #expect(fixture.center.requests.isEmpty)
         fixture.transport.onReplaceAsync = { _ = await fixture.runtime.receive(userInfo: local.content.userInfo) }
         fixture.runtime.registerDeviceToken(Data([1]), environment: "sandbox")
         await fixture.runtime.waitUntilIdle()
@@ -572,61 +584,115 @@ struct NotificationDeliveryRuntimeTests {
         #expect(fixture.defaults.integer(forKey: "notification.remote.pendingRevocations") == 1)
     }
 
-    @Test func oldReceiptCannotCancelReenabledLocalGeneration() async throws {
+    @Test func oldReceiptCannotCancelReenabledServerGeneration() async throws {
         let fixture = Fixture()
         defer { fixture.clean() }
         fixture.runtime.registerDeviceToken(Data([1]), environment: "sandbox")
         try await fixture.runtime.add(fixture.request())
         await fixture.runtime.waitUntilIdle()
-        let old = try #require(fixture.center.logicalRequest(fixture.identifier))
+        let old = try #require(fixture.runtime.scheduledTaskEvents.first).localRequest()
+        #expect(fixture.center.requests.isEmpty)
         fixture.runtime.setRemoteEnabled(false)
         fixture.runtime.setRemoteEnabled(true)
         await fixture.runtime.waitUntilIdle()
-        let current = try #require(fixture.center.logicalRequest(fixture.identifier))
+        let current = try #require(fixture.runtime.scheduledTaskEvents.first).localRequest()
+        #expect(fixture.center.requests.isEmpty)
         #expect(current.content.userInfo["event_version"] as? String != old.content.userInfo["event_version"] as? String)
         #expect(!(await fixture.runtime.receive(userInfo: old.content.userInfo)))
-        #expect(fixture.center.logicalRequest(fixture.identifier) != nil)
+        #expect(!fixture.runtime.scheduledTaskEvents.isEmpty)
+        #expect(fixture.center.requests.isEmpty)
     }
 
-    @Test func disablingKeepsAlreadyDueSafetyRequestInsteadOfReplayingPastDeadline() async throws {
+    @Test func disablingDoesNotReplayElapsedDeadline() async throws {
         let clock = MutableClock()
         let fixture = Fixture(now: { clock.date })
         defer { fixture.clean() }
-        fixture.runtime.registerDeviceToken(Data([1]), environment: "sandbox")
         try await fixture.runtime.add(fixture.request())
-        await fixture.runtime.waitUntilIdle()
-        let previous = try #require(fixture.center.logicalRequest(fixture.identifier))
         clock.date = fixture.fireDate.addingTimeInterval(10)
         fixture.runtime.setRemoteEnabled(false)
         await fixture.runtime.waitUntilIdle()
-        let current = try #require(fixture.center.logicalRequest(fixture.identifier))
-        #expect(current.content.userInfo["fallback_fire_at"] as? Double == previous.content.userInfo["fallback_fire_at"] as? Double)
-        #expect((current.content.userInfo["fallback_fire_at"] as? Double ?? 0) > clock.date.timeIntervalSince1970)
+        #expect(fixture.center.requests.isEmpty)
     }
 
-    @Test func alreadyDueSafetyRequestSurvivesRapidTogglesAndColdOffRelaunch() async throws {
-        let clock = MutableClock()
-        let fixture = Fixture(now: { clock.date })
-        defer { fixture.clean() }
-        fixture.runtime.registerDeviceToken(Data([1]), environment: "sandbox")
-        try await fixture.runtime.add(fixture.request())
-        await fixture.runtime.waitUntilIdle()
-        clock.date = fixture.fireDate.addingTimeInterval(10)
-        fixture.runtime.setRemoteEnabled(false)
-        fixture.runtime.setRemoteEnabled(true)
-        fixture.runtime.setRemoteEnabled(false)
-        await fixture.runtime.waitUntilIdle()
-        let first = try #require(fixture.center.logicalRequest(fixture.identifier))
-        #expect(first.content.userInfo["fallback_fire_at"] as? Double == fixture.fireDate.addingTimeInterval(30).timeIntervalSince1970)
-        let restored = NotificationDeliveryRuntime(center: fixture.center, defaults: fixture.defaults,
-            transport: FakeRemoteTransport(), enabled: { true }, now: { clock.date }, systemHooks: false)
-        restored.start()
-        restored.setRemoteEnabled(true)
-        restored.setRemoteEnabled(false)
+    @Test func startupPurgesOnlyOwnedLegacyNotifications() async throws {
+        let f = Fixture()
+        defer { f.clean() }
+        try await f.center.add(f.request())
+        try await f.center.add(UNNotificationRequest(identifier: "unrelated", content: UNMutableNotificationContent(), trigger: nil))
+        f.runtime.start()
+        await f.runtime.waitUntilIdle()
+        #expect(Array(f.center.requests.keys) == ["unrelated"])
+    }
+
+    @Test func missingSharedKeyDoesNotBlockScheduleOrAcknowledgeCancellation() async throws {
+        let f = Fixture()
+        defer { f.clean() }
+        f.transport.serverAuthoritySupported = true
+        let id = UUID()
+        let channel = String(repeating: "ab", count: 32)
+        let runtime = NotificationDeliveryRuntime(center: f.center, defaults: f.defaults, transport: f.transport,
+            enabled: { true }, systemHooks: false, resolveBatch: { _, _ in
+                if f.transport.snapshots.isEmpty { throw URLError(.notConnectedToInternet) }
+                return NotificationChannels(flows: [:], tasks: [id: channel])
+            }, allowsChannel: { true })
+        let date = Date.now
+        runtime.updateTaskReminderStates([id: date], active: [])
+        try await runtime.add(f.request())
+        runtime.registerDeviceToken(Data([1]), environment: "production")
+        await runtime.waitUntilIdle()
+        #expect(f.transport.snapshots.last?.events.count == 1)
+        #expect(f.transport.snapshots.last?.tasks?.isEmpty == true)
+        #expect(runtime.retryDeadline != nil)
+        #expect(f.center.requests.isEmpty)
+        runtime.registerDeviceToken(Data([2]), environment: "production")
+        await runtime.waitUntilIdle()
+        #expect(f.transport.snapshots.last?.tasks?.first?.channel == channel)
+        let count = f.transport.snapshots.count
+        runtime.updateTaskReminderStates([id: date], active: [])
+        await runtime.waitUntilIdle()
+        #expect(f.transport.snapshots.count == count)
+    }
+
+    @Test func offlineCompletionSurvivesRelaunchUntilServerAcknowledges() async throws {
+        let f = Fixture()
+        defer { f.clean() }
+        f.transport.serverAuthoritySupported = true
+        f.transport.failsAlerts = true
+        let session = UUID()
+        let task = try #require(UUID(uuidString: String(f.identifier.dropFirst("task.reminder.".count))))
+        let channel = String(repeating: "af", count: 32)
+        func makeRuntime() -> NotificationDeliveryRuntime {
+            NotificationDeliveryRuntime(center: f.center, defaults: f.defaults, transport: f.transport,
+                enabled: { true }, systemHooks: false,
+                resolveBatch: { _, _ in NotificationChannels(flows: [session: channel], tasks: [task: channel]) },
+                allowsChannel: { true })
+        }
+        let runtime = makeRuntime()
+        runtime.registerDeviceToken(Data([1]), environment: "production")
+        try await runtime.add(f.request())
+        runtime.updateTaskReminderStates([task: .now], active: [task])
+        await runtime.waitUntilIdle()
+        let scheduled = try #require(f.transport.snapshots.last)
+        #expect(scheduled.tasks?.first?.identifier == scheduled.events.first?.identifier)
+        #expect(scheduled.taskChanges == nil)
+        runtime.updateTaskReminderStates([task: .now], active: [])
+        runtime.endFlowAlerts(sessionID: session, runtime: .init(updatedAt: .now, revision: 3, mutationID: UUID()))
+        await runtime.waitUntilIdle()
+        #expect(runtime.scheduledTaskEvents.isEmpty)
+        #expect(f.center.requests.isEmpty)
+        f.transport.failsAlerts = false
+        let restored = makeRuntime()
+        restored.registerDeviceToken(Data([2]), environment: "production")
         await restored.waitUntilIdle()
-        let current = try #require(fixture.center.logicalRequest(fixture.identifier))
-        #expect(current.content.userInfo["fallback_fire_at"] as? Double == fixture.fireDate.addingTimeInterval(30).timeIntervalSince1970)
-        #expect((current.content.userInfo["fallback_fire_at"] as? Double ?? 0) > clock.date.timeIntervalSince1970)
+        let sent = try #require(f.transport.snapshots.last)
+        #expect(sent.events.isEmpty)
+        #expect(sent.tasks?.first?.channel == channel)
+        #expect(sent.tasks?.first?.identifier == nil)
+        #expect(sent.endedFlows?.first?.sessionID == session)
+        restored.registerDeviceToken(Data([3]), environment: "production")
+        await restored.waitUntilIdle()
+        #expect(f.transport.snapshots.last?.endedFlows?.isEmpty == true)
+        #expect(f.transport.snapshots.last?.tasks?.isEmpty == true)
     }
 
     @Test func isolatedRuntimePreferenceCommandHasNoPersistentOrTransportEffects() async {
@@ -643,7 +709,8 @@ struct NotificationDeliveryRuntimeTests {
         let fixture = Fixture()
         defer { fixture.clean() }
         try await fixture.runtime.add(fixture.request())
-        let local = try #require(fixture.center.logicalRequest(fixture.identifier))
+        let local = try #require(fixture.runtime.scheduledTaskEvents.first).localRequest()
+        #expect(fixture.center.requests.isEmpty)
         #expect(await fixture.runtime.receive(userInfo: local.content.userInfo))
         #expect(await fixture.runtime.shouldPresentRemote(userInfo: local.content.userInfo))
         #expect(!(await fixture.runtime.shouldPresentRemote(userInfo: local.content.userInfo)))
@@ -664,7 +731,8 @@ struct NotificationDeliveryRuntimeTests {
         let fixture = Fixture()
         defer { fixture.clean() }
         try await fixture.runtime.add(fixture.request())
-        let local = try #require(fixture.center.logicalRequest(fixture.identifier))
+        let local = try #require(fixture.runtime.scheduledTaskEvents.first).localRequest()
+        #expect(fixture.center.requests.isEmpty)
         #expect(await fixture.runtime.receive(userInfo: local.content.userInfo))
         fixture.runtime.removePending([fixture.identifier])
         await fixture.runtime.waitUntilIdle()
@@ -723,6 +791,7 @@ private final class FakeRemoteTransport: RemoteNotificationTransport {
     var liveActivitySupported = false
     var flowModeSupported = false
     var flowAlertsSupported = false
+    var serverAuthoritySupported = false
     var liveActivityRevision: Int64 = 0
     var liveActivitySnapshots: [RemoteLiveActivityBoundarySnapshot] = []
     var onLiveActivityReplace: (() -> Void)?
@@ -757,7 +826,7 @@ private final class FakeRemoteTransport: RemoteNotificationTransport {
         return RemoteNotificationEnrollment(ready: ready, revision: revision,
             liveActivityReady: liveActivityReady, liveActivityRevision: liveActivityRevision,
             liveActivitySupported: liveActivitySupported, flowModeSupported: flowModeSupported,
-            flowAlertsSupported: flowAlertsSupported)
+            flowAlertsSupported: flowAlertsSupported, serverAuthoritySupported: serverAuthoritySupported)
     }
     func replace(_ snapshot: RemoteNotificationSnapshot) async throws -> Bool {
         snapshots.append(snapshot)

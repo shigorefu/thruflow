@@ -46,7 +46,7 @@ Area -> Task -> Flow session -> focused time -> progress -> statistics
 
 ## Connectors
 
-Version 1.5.1 supports two task importers on Mac, iPhone and iPad.
+Version 1.5.3 supports two task importers on Mac, iPhone and iPad.
 
 - **Apple Reminders** — import unfinished tasks from selected lists.
 - **Todoist** — import unfinished tasks from selected projects.

@@ -1,3 +1,4 @@
+from contextlib import closing
 import http.client
 import io
 import json
@@ -530,7 +531,7 @@ class SchedulingTests(unittest.TestCase):
                 self.assertIn(b"already has a service owner", result.stderr)
                 self.assertTrue(store.current(claimed))
                 # Ordinary read-only SQLite inspection remains supported.
-                with server.sqlite3.connect("file:" + path + "?mode=ro", uri=True) as reader:
+                with closing(server.sqlite3.connect("file:" + path + "?mode=ro", uri=True)) as reader:
                     self.assertEqual(reader.execute("SELECT state FROM events").fetchone()[0], "sending")
             finally:
                 store.close()
@@ -686,7 +687,8 @@ class LiveActivityTests(unittest.TestCase):
             old.register(INSTALLATION, SECRET, dict(REGISTRATION, platform="iOS"), 999)
             old.replace(INSTALLATION, SECRET, snapshot([event()]), 999)
             old.close()
-            with sqlite3.connect(path) as legacy:
+            with closing(sqlite3.connect(path)) as legacy, legacy:
+                legacy.execute("ALTER TABLE flow_alert_routes DROP COLUMN authority")
                 for column in ["transport_kind", "activity_token", "activity_environment", "activity_state"]:
                     legacy.execute("ALTER TABLE events DROP COLUMN " + column)
                 for column in ["live_activity_revision", "live_activity_snapshot_hash"]:
@@ -724,6 +726,92 @@ class FlowModeTests(unittest.TestCase):
         binding = {key: mode[key] for key in ("sessionID", "runtime", "channel")}
         self.store.replace(INSTALLATION if phone else self.mac, OTHER_SECRET if phone else SECRET,
                            dict(snapshot(events, revision), flow=binding), 996)
+
+    def authority(self, phone, revision, events, *, mode=None, ended=None, tasks=None):
+        payload = dict(snapshot(events, revision), endedFlows=ended or [], tasks=tasks or [])
+        if mode:
+            payload["flow"] = {key: mode[key] for key in ("sessionID", "runtime", "channel")}
+        self.store.replace(INSTALLATION if phone else self.mac, OTHER_SECRET if phone else SECRET, payload, 996)
+
+    def test_authoritative_phone_pause_blocks_mac_replay_and_resume_reaches_both(self):
+        self.authority(False, 1, [event(1100)], mode=self.registration)
+        self.authority(True, 1, [], mode=self.mode)
+        self.authority(False, 2, [event(1100)], mode=self.registration)
+        self.assertIsNone(self.store.claim(1100))
+        resumed = dict(self.mode, runtime=dict(self.mode["runtime"], revision=3))
+        self.authority(True, 2, [event(1200)], mode=resumed)
+        self.assertCountEqual([self.store.claim(1200)["installation"] for _ in range(2)], [self.mac, INSTALLATION])
+
+    def test_terminal_cancels_claim_and_ends_activity_despite_late_registration_and_mode(self):
+        self.subscribe()
+        self.authority(True, 1, [event(996)], mode=self.registration)
+        claimed = self.store.claim(996)
+        terminal = {k: self.mode[k] for k in ("sessionID", "runtime", "channel")}
+        self.authority(False, 1, [], ended=[terminal])
+        self.assertFalse(self.store.current(claimed))
+        self.publish()
+        for now in [996, 997]:
+            end = self.store.claim(now)
+            aps = server.live_activity_payload(end, now)["aps"]
+            self.assertEqual(aps["event"], "end")
+            self.assertLess(aps["dismissal-date"], now)
+            self.assertNotIn("endActivity", aps["content-state"])
+            self.store.finish(end, 200, now)
+            if now == 996:
+                self.subscribe(revision=2)
+        self.authority(True, 2, [event(1100)], mode=self.registration)
+        self.assertIsNone(self.store.claim(1100))
+        self.assertIsNone(self.store.claim(2001))
+
+    def test_terminal_activity_cannot_be_reopened_from_another_environment(self):
+        self.subscribe()
+        terminal = {k: self.mode[k] for k in ("sessionID", "runtime", "channel")}
+        self.authority(False, 1, [], ended=[terminal])
+        other = str(uuid.uuid4())
+        self.store.register(other, SECRET, dict(REGISTRATION, environment="production"), 996)
+        self.store.publish_mode(other, SECRET, self.mode, 997)
+        end = self.store.claim(997)
+        self.assertEqual(server.live_activity_payload(end, 997)["aps"]["event"], "end")
+        self.assertIsNone(self.store.claim(2001))
+
+    def test_task_cancel_ties_and_replays_are_scoped_and_newer_reopen_wins(self):
+        task = event(1100, "task.reminder.example.delivery.1")
+        other = event(1200, "task.reminder.other")
+        route = dict(channel="1" * 64, updatedAt=980)
+        self.authority(True, 1, [task, other], tasks=[dict(route, identifier=task["identifier"])])
+        self.authority(False, 1, [], tasks=[route])
+        for revision in [2, 3, 4]:
+            stale = event(1100, "task.reminder.example.delivery." + str(revision))
+            tasks = [dict(route, identifier=stale["identifier"])] if revision == 2 else []
+            self.authority(True, revision, [stale, other], tasks=tasks)
+            self.assertIsNone(self.store.claim(1100))
+        self.assertEqual(self.store.claim(1200)["version"], other["version"])
+        new = event(1300, "task.reminder.example.delivery.5")
+        self.authority(True, 5, [new], tasks=[dict(route, updatedAt=990, identifier=new["identifier"])])
+        self.authority(False, 2, [], tasks=[route])
+        self.assertEqual(self.store.claim(1300)["version"], new["version"])
+
+    def test_terminal_and_task_changes_rollback_with_invalid_event_version(self):
+        task = event(1110, "task.reminder.example")
+        route = dict(channel="1" * 64, updatedAt=980)
+        focus, mac_task = event(1100), event(1120, "task.reminder.mac")
+        self.authority(True, 1, [focus, task], mode=self.registration, tasks=[dict(route, identifier=task["identifier"])])
+        self.authority(False, 1, [mac_task])
+        terminal = {k: self.mode[k] for k in ("sessionID", "runtime", "channel")}
+        with self.assertRaises(server.RequestError):
+            self.authority(False, 2, [dict(mac_task, title="invalid")], ended=[terminal], tasks=[route])
+        self.assertEqual(self.store.claim(1100)["version"], focus["version"])
+        self.assertEqual(self.store.claim(1110)["version"], task["version"])
+
+    def test_no_shared_capability_never_crosses_installation_and_invalid_task_binding_fails(self):
+        task = event(1100, "task.reminder.example")
+        self.authority(True, 1, [task])
+        self.authority(False, 1, [], tasks=[dict(channel="1" * 64, updatedAt=980)])
+        self.assertEqual(self.store.claim(1100)["version"], task["version"])
+        for invalid in [{"channel": "1" * 64, "updatedAt": True}, {"channel": "", "updatedAt": 980},
+                        {"channel": "1" * 64, "updatedAt": 980, "identifier": "flow.example"}]:
+            with self.assertRaises(server.RequestError):
+                self.authority(False, 2, [], tasks=[invalid])
 
     def test_pause_cancels_phone_alerts_and_local_versions_without_touching_tasks(self):
         focus, hour = event(1100), event(3600, "flow.focusRunningTooLong.test")
@@ -938,12 +1026,13 @@ class HTTPTests(unittest.TestCase):
         conn.close()
         return result
 
-    def test_readiness_false_registers_but_never_acknowledges_schedule(self):
+    def test_provider_outage_accepts_authoritative_schedules_only(self):
         self.assertEqual(self.request("GET", "/health"), (200, {"ready": False}))
-        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": False, "revision": 0, "flowModeSupported": True, "flowAlertsSupported": True, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
+        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": False, "revision": 0, "flowModeSupported": True, "flowAlertsSupported": True, "serverAuthoritySupported": True, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
         status, body = self.request("PUT", self.path + "/schedule", snapshot([]))
         self.assertEqual((status, body["error"]), (503, "provider_unavailable"))
         self.assertIsNone(self.store.db.execute("SELECT revision FROM installations").fetchone()[0])
+        self.assertEqual(self.request("PUT", self.path + "/schedule", dict(snapshot([]), tasks=[], endedFlows=[]))[0], 200)
 
     def test_authentication_precedes_readiness_and_cannot_replace_registration(self):
         self.request("PUT", self.path, REGISTRATION)
@@ -953,14 +1042,14 @@ class HTTPTests(unittest.TestCase):
 
     def test_validated_snapshot_ack_revision_idempotence_and_cancel(self):
         self.apns.ready = True
-        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": True, "revision": 0, "flowModeSupported": True, "flowAlertsSupported": True, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
+        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": True, "revision": 0, "flowModeSupported": True, "flowAlertsSupported": True, "serverAuthoritySupported": True, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
         value = snapshot([event(fire_at=time.time() + 10)])
         self.assertEqual(self.request("PUT", self.path + "/schedule", value), (200, {"accepted": True, "revision": 1}))
         self.assertEqual(self.request("PUT", self.path + "/schedule", value)[0], 200)
         self.assertEqual(self.request("PUT", self.path + "/schedule", snapshot([]))[0], 409)
         self.assertEqual(self.request("PUT", self.path + "/schedule", snapshot([], 2))[0], 200)
         self.assertEqual(self.store.db.execute("SELECT state FROM events").fetchone()[0], "cancelled")
-        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": True, "revision": 2, "flowModeSupported": True, "flowAlertsSupported": True, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
+        self.assertEqual(self.request("PUT", self.path, REGISTRATION), (200, {"ready": True, "revision": 2, "flowModeSupported": True, "flowAlertsSupported": True, "serverAuthoritySupported": True, "liveActivitySupported": False, "liveActivityReady": False, "liveActivityRevision": 0}))
 
     def test_delete_revokes_existing_and_pre_enrollment_identity_without_readiness(self):
         self.request("PUT", self.path, REGISTRATION)

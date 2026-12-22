@@ -37,17 +37,32 @@ nonisolated enum FlowModeChannel {
     enum Failure: Error { case unavailable }
 
     @MainActor static func resolve(sessionID: UUID) async throws -> String {
+        try await derive(sessionID: sessionID, key: sharedKey())
+    }
+
+    @MainActor static func resolveBatch(_ sessions: [UUID], _ tasks: [UUID]) async throws -> NotificationChannels {
+        let key = try await sharedKey()
+        return NotificationChannels(
+            flows: Dictionary(uniqueKeysWithValues: sessions.map { ($0, derive(sessionID: $0, key: key)) }),
+            tasks: Dictionary(uniqueKeysWithValues: tasks.map { ($0, digest("thruflow.task-reminder.v1/" + $0.uuidString, key: key)) })
+        )
+    }
+
+    @MainActor private static func sharedKey() async throws -> Data {
         guard AppModelContainerFactory.usesCloudKitForCurrentProcess else { throw Failure.unavailable }
         let container = CKContainer(identifier: AppModelContainerFactory.cloudKitContainerIdentifier)
         let account = try await container.userRecordID().recordName
         let key = try await Task.detached(priority: .utility) {
             try accountKey(for: account)
         }.value
-        return derive(sessionID: sessionID, key: key)
+        return key
     }
 
     static func derive(sessionID: UUID, key: Data) -> String {
-        let scope = "thruflow.flow-mode.v1/" + sessionID.uuidString
+        digest("thruflow.flow-mode.v1/" + sessionID.uuidString, key: key)
+    }
+
+    private static func digest(_ scope: String, key: Data) -> String {
         let mac = HMAC<SHA256>.authenticationCode(for: Data(scope.utf8), using: SymmetricKey(data: key))
         return mac.map { String(format: "%02x", $0) }.joined()
     }

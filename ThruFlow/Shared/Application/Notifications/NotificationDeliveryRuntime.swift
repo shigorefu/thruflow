@@ -6,6 +6,10 @@ import LocalAuthentication
 import Security
 import UserNotifications
 
+extension Notification.Name {
+    static let notificationRegistrationRetry = Notification.Name("ThruFlow.notificationRegistrationRetry")
+}
+
 /// Local transport state only; no SwiftData/CloudKit schema or user identity.
 nonisolated struct RemoteNotificationEvent: Codable, Equatable, Sendable {
     let identifier: String
@@ -18,7 +22,7 @@ nonisolated struct RemoteNotificationEvent: Codable, Equatable, Sendable {
         identifier.hasPrefix("task.reminder.") ? identifier + ".delivery." + version : identifier
     }
 
-    func request(deferred: Bool) -> UNNotificationRequest {
+    func localRequest() -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
@@ -26,12 +30,12 @@ nonisolated struct RemoteNotificationEvent: Codable, Equatable, Sendable {
         content.badge = badge as NSNumber
         content.userInfo = ["local_identifier": systemIdentifier, "logical_identifier": identifier,
                             "event_version": version, "original_fire_at": fireAt,
-                            "fallback_fire_at": fireAt + (deferred ? 30 : 0)]
+                            "fallback_fire_at": fireAt]
         if identifier.hasPrefix("task.reminder.") { content.userInfo["taskReminderDate"] = fireAt }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!
         var components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second],
-            from: Date(timeIntervalSince1970: fireAt + (deferred ? 30 : 0)))
+            from: Date(timeIntervalSince1970: fireAt))
         components.calendar = calendar
         components.timeZone = calendar.timeZone
         return UNNotificationRequest(identifier: systemIdentifier, content: content,
@@ -56,6 +60,10 @@ nonisolated struct RemoteNotificationSnapshot: Codable, Equatable, Sendable {
     var revision: Int64 = 0
     var events: [RemoteNotificationEvent] = []
     var flow: FlowAlertBinding?
+    var endedFlows: [FlowAlertBinding]?
+    var tasks: [TaskAlertBinding]?
+    // Local-only state. A fresh snapshot is constructed for each upload.
+    var taskChanges: [UUID: TaskAlertChange]?
 }
 
 @MainActor
@@ -80,20 +88,24 @@ nonisolated struct RemoteNotificationEnrollment: Decodable, Sendable {
     let liveActivityRevision: Int64
     let liveActivitySupported: Bool
     let flowModeSupported: Bool
+    let serverAuthoritySupported: Bool
     let flowAlertsSupported: Bool
 
     init(ready: Bool, revision: Int64, liveActivityReady: Bool = false, liveActivityRevision: Int64 = 0,
-         liveActivitySupported: Bool = false, flowModeSupported: Bool = false, flowAlertsSupported: Bool = false) {
+         liveActivitySupported: Bool = false, flowModeSupported: Bool = false, flowAlertsSupported: Bool = false,
+         serverAuthoritySupported: Bool = false) {
         self.ready = ready
         self.revision = revision
         self.liveActivityReady = liveActivityReady
         self.liveActivityRevision = liveActivityRevision
         self.liveActivitySupported = liveActivitySupported
         self.flowModeSupported = flowModeSupported
+        self.serverAuthoritySupported = serverAuthoritySupported
         self.flowAlertsSupported = flowAlertsSupported
     }
 
     private enum CodingKeys: String, CodingKey {
+        case serverAuthoritySupported
         case ready, revision, liveActivityReady, liveActivityRevision, liveActivitySupported, flowModeSupported, flowAlertsSupported
     }
 
@@ -104,6 +116,7 @@ nonisolated struct RemoteNotificationEnrollment: Decodable, Sendable {
         // An older alert-only provider remains fully usable without probing a missing endpoint.
         liveActivityReady = try values.decodeIfPresent(Bool.self, forKey: .liveActivityReady) ?? false
         liveActivityRevision = try values.decodeIfPresent(Int64.self, forKey: .liveActivityRevision) ?? 0
+        serverAuthoritySupported = try values.decodeIfPresent(Bool.self, forKey: .serverAuthoritySupported) ?? false
         flowAlertsSupported = try values.decodeIfPresent(Bool.self, forKey: .flowAlertsSupported) ?? false
         flowModeSupported = try values.decodeIfPresent(Bool.self, forKey: .flowModeSupported) ?? false
         liveActivitySupported = try values.decodeIfPresent(Bool.self, forKey: .liveActivitySupported) ?? false
@@ -134,14 +147,13 @@ private final class SystemNotificationDeliveryCenter: NotificationDeliveryCenter
     func removeDelivered(_ identifiers: [String]) { center.removeDeliveredNotifications(withIdentifiers: identifiers) }
 }
 
-/// Durable server acceptance postpones a local fallback by 30 seconds. It never
-/// proves APNs delivery; only matching receipt cancels the fallback. NSE execution
-/// is best effort, so delivery cannot be described as exactly once.
+/// One delivery owner per device. Remote schedules survive offline periods
+/// without creating a second deadline in the local notification center.
 @MainActor
 final class NotificationDeliveryRuntime: ObservableObject {
     static let shared = NotificationDeliveryRuntime()
     private static let stateKey = "notifications.remote.snapshot.v1"
-    private static let deferredKey = "notifications.remote.deferred.v1"
+    private static let logger = Logger(subsystem: "com.shigorefu.thruflow", category: "NotificationDelivery")
     private static let liveActivityRevisionKey = "notifications.remote.liveActivityRevision.v1"
     private static let preferenceKey = "notification.remote.enabled"
     private static let unconfirmedKey = "notification.remote.revocationUnconfirmed"
@@ -190,10 +202,10 @@ final class NotificationDeliveryRuntime: ObservableObject {
     private var resolvingSession: UUID?
     private var accountObserver: AnyCancellable?
     private var accountGeneration = 0
+    private let resolveBatch: @MainActor ([UUID], [UUID]) async throws -> NotificationChannels
     private let resolveChannel: @MainActor (UUID) async throws -> String
     private let allowsChannel: @MainActor () -> Bool
     private var liveActivityNeedsSync = true
-    private var deferred: Set<String>
     private var receipts: [String: String] = [:]
     private var presentedVersions = Set<String>()
     private var receiptOrder: [String] = []
@@ -215,8 +227,10 @@ final class NotificationDeliveryRuntime: ObservableObject {
          enabled: @escaping @MainActor () -> Bool = { NotificationDeliveryRuntime.isEnabled },
          now: @escaping () -> Date = { .now }, systemHooks: Bool = true,
          supportsLiveActivities: Bool? = nil,
+         resolveBatch: @escaping @MainActor ([UUID], [UUID]) async throws -> NotificationChannels = FlowModeChannel.resolveBatch,
          resolveChannel: @escaping @MainActor (UUID) async throws -> String = FlowModeChannel.resolve(sessionID:),
          allowsChannel: @escaping @MainActor () -> Bool = { AppModelContainerFactory.usesCloudKitForCurrentProcess }) {
+        self.resolveBatch = resolveBatch
         self.resolveChannel = resolveChannel
         self.allowsChannel = allowsChannel
         self.center = center ?? SystemNotificationDeliveryCenter()
@@ -236,7 +250,7 @@ final class NotificationDeliveryRuntime: ObservableObject {
         snapshot = defaults.data(forKey: Self.stateKey).flatMap {
             try? JSONDecoder().decode(RemoteNotificationSnapshot.self, from: $0)
         } ?? RemoteNotificationSnapshot(revision: Int64(now().timeIntervalSince1970 * 1_000))
-        deferred = Set(defaults.stringArray(forKey: Self.deferredKey) ?? [])
+
         let previousRevision = (defaults.object(forKey: Self.liveActivityRevisionKey) as? NSNumber)?.int64Value ?? 0
         liveActivitySnapshot = RemoteLiveActivityBoundarySnapshot(
             revision: max(previousRevision < Int64.max ? previousRevision + 1 : previousRevision,
@@ -253,18 +267,13 @@ final class NotificationDeliveryRuntime: ObservableObject {
         if remoteEnabled, transport == nil, let endpoint = Self.endpoint {
             transport = try? HTTPRemoteNotificationTransport(endpoint: endpoint)
         }
-        if !remoteEnabled {
-            var retainedSafetyVersions = Set<String>()
-            for event in snapshot.events {
-                if event.fireAt > now().timeIntervalSince1970 {
-                    queueAdd(event.request(deferred: false), event: event)
-                } else if deferred.contains(event.version), event.fireAt + 30 > now().timeIntervalSince1970 {
-                    retainedSafetyVersions.insert(event.version)
-                    queueAdd(event.request(deferred: true), event: event)
-                }
+        defaults.removeObject(forKey: "notifications.remote.deferred.v1")
+        if remoteEnabled {
+            removeLegacyLocalRequests()
+        } else {
+            for event in snapshot.events where event.fireAt > now().timeIntervalSince1970 {
+                queueAdd(event.localRequest(), event: event)
             }
-            deferred = retainedSafetyVersions
-            persist()
         }
         if systemHooks {
             accountObserver = NotificationCenter.default.publisher(for: .CKAccountChanged).sink { [weak self] _ in
@@ -285,6 +294,7 @@ final class NotificationDeliveryRuntime: ObservableObject {
         defaults.set(value, forKey: Self.preferenceKey)
         guard remoteEnabled != value else { return }
         remoteEnabled = value
+        acknowledgedTaskCancellations.removeAll()
         generation += 1
         pendingMode = nil
         clearChannel()
@@ -308,6 +318,7 @@ final class NotificationDeliveryRuntime: ObservableObject {
             else if let endpoint = Self.endpoint {
                 transport = try? HTTPRemoteNotificationTransport(endpoint: endpoint, rotateIdentity: true)
             }
+            if started { removeLegacyLocalRequests() }
             start()
         } else {
             restoreLocalDeadlines()
@@ -344,7 +355,7 @@ final class NotificationDeliveryRuntime: ObservableObject {
     }
 
     private func scheduleRetry() {
-        guard enabled(), remoteEnabled, started, registered, transport != nil else { return }
+        guard enabled(), remoteEnabled, started else { return }
         retryDeadline = now().addingTimeInterval(60)
         guard systemHooks, retryTask == nil else { return }
         retryTask = Task { [weak self] in
@@ -353,32 +364,30 @@ final class NotificationDeliveryRuntime: ObservableObject {
             guard let self, !Task.isCancelled else { return }
             self.retryTask = nil
             self.retryDeadline = nil
-            self.scheduleSynchronization()
+            if !self.registered {
+                NotificationCenter.default.post(name: .notificationRegistrationRetry, object: nil)
+            } else {
+                self.scheduleSynchronization()
+            }
+        }
+    }
+
+    private func removeLegacyLocalRequests() {
+        // Serialize with any in-flight local add, including a rapid off/on toggle.
+        enqueue { [center] in
+            let ids = await center.pending().map(\.identifier).filter { Self.owns($0) }
+            if !ids.isEmpty { center.removePending(ids) }
         }
     }
 
     private func restoreLocalDeadlines() {
-        // Already-due safety requests retain their current pending deadline;
-        // replaying a past calendar date could lose the alert or cause a burst.
-        let previousEvents = snapshot.events
-        snapshot.events = previousEvents.map { event in
+        let previous = snapshot.events
+        snapshot.events = previous.filter { $0.fireAt > now().timeIntervalSince1970 }.map { event in
             RemoteNotificationEvent(identifier: event.identifier, version: UUID().uuidString,
                 fireAt: event.fireAt, title: event.title, body: event.body, badge: event.badge)
         }
-        var retainedSafetyVersions = Set<String>()
-        for (old, event) in zip(previousEvents, snapshot.events) {
-            enqueue { [center] in center.removePending([old.systemIdentifier]) }
-            if event.fireAt > now().timeIntervalSince1970 {
-                queueAdd(event.request(deferred: false), event: event)
-            } else if deferred.contains(old.version), event.fireAt + 30 > now().timeIntervalSince1970 {
-                retainedSafetyVersions.insert(event.version)
-                queueAdd(event.request(deferred: true), event: event)
-            }
-        }
-        // New versions also protect restored local requests if an old NSE runs
-        // after the user re-enables the server and its App Group gate is open.
-        // Keep the due-window metadata across rapid toggles and relaunches.
-        deferred = retainedSafetyVersions
+        enqueue { [center] in center.removePending(previous.map(\.systemIdentifier)) }
+        for event in snapshot.events { queueAdd(event.localRequest(), event: event) }
         persist()
     }
 
@@ -393,10 +402,58 @@ final class NotificationDeliveryRuntime: ObservableObject {
 
     private func cloudAccountChanged() {
         accountGeneration += 1
+        acknowledgedTaskCancellations.removeAll()
+        snapshot.endedFlows = nil
+        snapshot.taskChanges = nil
+        persist()
         clearFlowAlertBinding()
         pendingMode = nil
         clearChannel()
         setLiveActivityBoundary(nil)
+    }
+
+    var scheduledTaskEvents: [RemoteNotificationEvent] {
+        snapshot.events.filter { $0.identifier.hasPrefix("task.reminder.") }
+    }
+
+    private var acknowledgedTaskCancellations: [UUID: Date] = [:]
+
+    func updateTaskReminderStates(_ states: [UUID: Date], active: Set<UUID>) {
+        guard enabled(), remoteEnabled, allowsChannel() else { return }
+        let timestamp = now().timeIntervalSince1970
+        let retrying = Set(scheduledTaskEvents.compactMap { event in
+            event.fireAt <= timestamp && event.fireAt + 25 > timestamp
+                ? TaskReminderRequest.taskID(for: event.identifier) : nil
+        })
+        var changes = (snapshot.taskChanges ?? [:]).filter {
+            !$0.value.active || states[$0.key] != nil || retrying.contains($0.key)
+        }
+        acknowledgedTaskCancellations = acknowledgedTaskCancellations.filter {
+            !active.contains($0.key) && states[$0.key] == $0.value
+        }
+        for (id, date) in states {
+            if acknowledgedTaskCancellations[id] == date { continue }
+            if let previous = changes[id], previous.updatedAt > date { continue }
+            changes[id] = TaskAlertChange(updatedAt: date, active: active.contains(id))
+        }
+        let cancelled = Set(changes.compactMap { id, change in
+            change.active ? nil : "task.reminder.\(id.uuidString)"
+        })
+        let stale = scheduledTaskEvents.map(\.identifier).filter { cancelled.contains($0) }
+        guard !stale.isEmpty || changes != (snapshot.taskChanges ?? [:]) else { return }
+        snapshot.taskChanges = changes
+        if stale.isEmpty { changed() } else { removePending(stale) }
+    }
+
+    func endFlowAlerts(sessionID: UUID, runtime: FlowActivityRuntimeStamp) {
+        guard enabled(), remoteEnabled, allowsChannel() else { return }
+        if snapshot.flow?.sessionID == sessionID { snapshot.flow = nil }
+        if pendingMode?.sessionID == sessionID { pendingMode = nil }
+        var finished = snapshot.endedFlows ?? []
+        finished.removeAll { $0.sessionID == sessionID }
+        finished.append(FlowAlertBinding(sessionID: sessionID, runtime: runtime))
+        snapshot.endedFlows = finished
+        changed()
     }
 
     func bindFlowAlerts(sessionID: UUID, runtime: FlowActivityRuntimeStamp) {
@@ -501,11 +558,8 @@ final class NotificationDeliveryRuntime: ObservableObject {
         retryDeadline = nil
         registered = false
         token = nil
-        for event in snapshot.events where deferred.contains(event.version) && event.fireAt > now().timeIntervalSince1970 {
-            queueAdd(event.request(deferred: false), event: event)
-        }
-        deferred.removeAll()
-        persist()
+        Self.logger.error("APNs registration failed. Server schedule retained.")
+        scheduleRetry()
     }
 
     /// One queue owns all local adds/removals, including asynchronous ACK changes.
@@ -537,7 +591,11 @@ final class NotificationDeliveryRuntime: ObservableObject {
             receipts[event.identifier] = nil
             changed()
         }
-        queueAdd(event.request(deferred: deferred.contains(event.version)), event: event, completion: completion)
+        if remoteEnabled {
+            completion?(nil)
+        } else {
+            queueAdd(event.localRequest(), event: event, completion: completion)
+        }
     }
 
     func add(_ request: UNNotificationRequest) async throws {
@@ -552,6 +610,7 @@ final class NotificationDeliveryRuntime: ObservableObject {
         let ids = Set(identifiers)
         let obsolete = snapshot.events.filter { ids.contains($0.identifier) || ids.contains($0.systemIdentifier) }
         if !obsolete.isEmpty {
+            Self.logger.info("Removed scheduled events: \(obsolete.count)")
             snapshot.events.removeAll { ids.contains($0.identifier) || ids.contains($0.systemIdentifier) }
             changed()
         }
@@ -596,6 +655,7 @@ final class NotificationDeliveryRuntime: ObservableObject {
         if receipts[id] == version { return true }
         // An NSE marker proves arrival, never currentness: completed/cancelled events stay rejected.
         guard let current, current.systemIdentifier == id else { return false }
+        Self.logger.info("Received current remote alert")
         receipts[id] = version
         receiptOrder.append(id)
         if receiptOrder.count > 256 { receipts[receiptOrder.removeFirst()] = nil }
@@ -624,6 +684,7 @@ final class NotificationDeliveryRuntime: ObservableObject {
     }
     func shouldPresentLocal(userInfo: [AnyHashable: Any]) -> Bool {
         guard let version = userInfo["event_version"] as? String else { return true }
+        guard !remoteEnabled else { return false }
         return markPresented(version)
     }
     private func markPresented(_ version: String) -> Bool {
@@ -641,8 +702,7 @@ final class NotificationDeliveryRuntime: ObservableObject {
             let pendingRevocations = revocations
             revocations.removeAll()
             for revocation in pendingRevocations { await revocation.value }
-            // A local fallback ACK may enqueue a new synchronization while an
-            // earlier one was awaited. Drain that work too, excluding future retries.
+            // Drain follow-up operations, excluding future retries.
         } while localWorker != nil || synchronization != nil || channelTask != nil || !revocations.isEmpty
     }
 
@@ -650,15 +710,12 @@ final class NotificationDeliveryRuntime: ObservableObject {
                           completion: (@Sendable ((any Error)?) -> Void)? = nil) {
         let scheduledGeneration = generation
         enqueue { [weak self, center] in
-            guard let self, self.isCurrent(event), !self.hasReceipt(event.version) else {
+            guard let self, !self.remoteEnabled, self.generation == scheduledGeneration, self.isCurrent(event) else {
                 completion?(nil); return
             }
             do {
-                let effective = (!self.remoteEnabled || self.generation != scheduledGeneration) && event.fireAt > self.now().timeIntervalSince1970
-                    ? event.request(deferred: false) : request
-                try await center.add(effective)
+                try await center.add(request)
                 completion?(nil)
-                self.scheduleSynchronization()
             } catch { completion?(error) }
         }
     }
@@ -681,16 +738,18 @@ final class NotificationDeliveryRuntime: ObservableObject {
     }
     private func changed() {
         snapshot.revision = max(snapshot.revision + 1, Int64(now().timeIntervalSince1970 * 1_000))
-        deferred.formIntersection(Set(snapshot.events.map(\.version)))
         persist()
         scheduleSynchronization()
     }
     private func persist() {
         if let data = try? JSONEncoder().encode(snapshot) { defaults.set(data, forKey: Self.stateKey) }
-        defaults.set(Array(deferred), forKey: Self.deferredKey)
     }
     private func scheduleSynchronization() {
-        guard enabled(), remoteEnabled, started, registered, transport != nil else { return }
+        guard enabled(), remoteEnabled, started, registered else { return }
+        if transport == nil, systemHooks, let endpoint = Self.endpoint {
+            transport = try? HTTPRemoteNotificationTransport(endpoint: endpoint)
+        }
+        guard transport != nil else { scheduleRetry(); return }
         needsSync = true
         retryTask?.cancel()
         retryTask = nil
@@ -711,7 +770,7 @@ final class NotificationDeliveryRuntime: ObservableObject {
         do {
             let enrollment = try await transport.enroll(token: token, environment: environment)
             guard registered, remoteEnabled, generation == expectedGeneration, !Task.isCancelled else { return }
-            if enrollment.ready {
+            if enrollment.ready || enrollment.serverAuthoritySupported {
                 await synchronizeAlerts(transport: transport, enrollment: enrollment, generation: expectedGeneration)
             } else {
                 scheduleRetry()
@@ -764,19 +823,46 @@ final class NotificationDeliveryRuntime: ObservableObject {
                 binding.channel = sessionChannel(binding.sessionID)
                 sent.flow = binding
             }
+            let account = accountGeneration
+            let batch = NotificationAuthorityBatch(snapshot: snapshot, outgoing: outgoing)
+            var resolved = false
+            if enrollment.serverAuthoritySupported {
+                sent.endedFlows = []
+                sent.tasks = []
+                if allowsChannel(), !batch.isEmpty {
+                    do {
+                        let channels = try await resolveBatch(batch.sessions, batch.taskIDs)
+                        guard batch.sessions.allSatisfy({ channels.flows[$0] != nil }),
+                              batch.taskIDs.allSatisfy({ channels.tasks[$0] != nil }) else {
+                            throw URLError(.cannotDecodeContentData)
+                        }
+                        batch.attach(to: &sent, channels: channels)
+                        resolved = true
+                    } catch {
+                        Self.logger.error("Shared notification channels unavailable. Retrying.")
+                        scheduleRetry()
+                        // The server can still use previous routes for this installation.
+                    }
+                }
+            }
+            guard accountGeneration == account, remoteEnabled, registered, generation == expectedGeneration,
+                  snapshot.revision == sent.revision, !Task.isCancelled else { return }
             let accepted = try await transport.replace(sent)
             guard registered, remoteEnabled, generation == expectedGeneration, !Task.isCancelled else { return }
             guard accepted else { scheduleRetry(); return }
-            for sentEvent in sent.events {
-                guard let event = snapshot.events.first(where: { $0.version == sentEvent.version }),
-                      !hasReceipt(event.version), !deferred.contains(event.version),
-                      event.fireAt > now().timeIntervalSince1970 else { continue }
-                deferred.insert(event.version)
-                queueAdd(event.request(deferred: true), event: event)
+            Self.logger.info("Server accepted schedule revision \(sent.revision), events \(sent.events.count)")
+            if resolved, accountGeneration == account {
+                for id in batch.taskIDs {
+                    if let change = snapshot.taskChanges?[id], !change.active, batch.cancelled(id, at: change.updatedAt) {
+                        acknowledgedTaskCancellations[id] = change.updatedAt
+                    }
+                }
+                batch.acknowledge(in: &snapshot)
+                persist()
+                if batch.hasMore { changed() }
             }
-            persist()
         } catch {
-            // Keep the local fallback, and retry only this outstanding failed operation.
+            Self.logger.error("Schedule upload failed. Retrying latest revision.")
             if generation == expectedGeneration, !Task.isCancelled { scheduleRetry() }
         }
     }
