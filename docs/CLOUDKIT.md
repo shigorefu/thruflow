@@ -545,9 +545,12 @@ was not tested in this schema check.
 
 ## Release 1.5.4 (21) — 2026-12-22 JST
 
-Live Production schema verification remains open for team `BR727PS795`,
-container `iCloud.com.shigorefu.thruflow`. The export attempt returned
-`No management token` and CloudKit Console required sign-in. PR #56 changes
-notification scheduling without changing SwiftData models or CloudKit
-entitlements. No schema deployment was performed. Signed cross-device
-exchange remains unverified. App Store Connect processing does not verify it.
+After signing in to CloudKit Console, inspected the live Production schema
+export for team `BR727PS795`, container `iCloud.com.shigorefu.thruflow`
+and release commit `6e79063e74ffb6af6a0f073a35043656bda54a30`.
+Field names, types and index attributes matched the previous inventory.
+Counts including system fields were Direction 26, FlowBreak 20, FlowSegment 16,
+FlowSession 34, Project 15 and Todo 34. FlowSession runtimeRevision is queryable
+and sortable. runtimeMutationID is also searchable. No schema deployment was
+needed. Only metadata was inspected. Signed cross-device exchange remains
+unverified.

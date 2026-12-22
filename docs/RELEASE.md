@@ -2,12 +2,16 @@
 
 This document is the operational checklist for ThruFlow releases. Product scope remains in [`ROADMAP.md`](ROADMAP.md), and CloudKit details remain in [`CLOUDKIT.md`](CLOUDKIT.md).
 
-## 1.5.4 (21) — in development
+## 1.5.4 (21) — App Store Connect processing completed on 2026-12-22
 
-Branch `1.5.4` changes [notification delivery](NOTIFICATIONS.md). Deploy the
-compatible server before distributing clients. Verify pause, resume, completion
-and Task cancellation with a locked iPhone and signed Mac in the same APNs
-environment. Check both server-only and local-only scheduling.
+[GitHub Actions](https://github.com/shigorefu/thruflow/actions/runs/50931304833)
+confirmed processing of both iOS and macOS builds from
+`6e79063e74ffb6af6a0f073a35043656bda54a30`. The first attempt stopped before
+upload in the beta snapshot isolation test. The full suite passed on retry
+with unchanged source. See [CloudKit](CLOUDKIT.md) for the Production check.
+The compatible [notification service](NOTIFICATIONS.md) was deployed first.
+Signed cross-device delivery remains unverified. The upload did not submit
+either platform for App Review.
 
 ## 1.5.3 (20)
 
