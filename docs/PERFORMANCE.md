@@ -1,5 +1,24 @@
 # Performance
 
+## iPhone Tasks day swipes — 2026-12-24
+
+Compared 1bc792e with 1.5.5 (22) on the iPhone 17 simulator running iOS 27.3.
+Both used Release optimization with DEBUG enabled for the same isolated Tasks
+screenshot fixture. XCTest dragged horizontally between 82% and 18% of the
+screen width at 48% height, then reversed. After one warm-up pair, the
+largest gaps between frames in each simulator recording were as follows.
+
+| Direction | 1bc792e (ms) | 1.5.5 (ms) |
+| --- | --- | --- |
+| Today to tomorrow | 117, 99, 71, 106 | 60, 62, 65, 70 |
+| Tomorrow to today | 55, 30, 31, 33 | 35, 39, 47, 42 |
+
+The first forward swipe still had a 135 ms recording gap (96 ms before).
+Recordings include capture overhead and can omit unchanged frames. The
+forward repeats improved in this sample. Neither the return direction nor
+CPU time showed a consistent gain. Verify first-use and repeated swipes
+with Instruments on a physical iPhone before drawing frame-rate conclusions.
+
 ## Investigating a Mac timer-start spike
 
 With the signed Release app open on Flow and its timer stopped, run the

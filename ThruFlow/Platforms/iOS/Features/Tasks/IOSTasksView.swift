@@ -14,6 +14,8 @@ struct IOSTasksView: View {
     @State private var observesRecords = false
     @Bindable var presentation: IOSTasksPresentationState
     @State private var loadFailed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var swipeStarted: ContinuousClock.Instant?
     @State private var revealsInitialRows = false
     @State private var hasMountedComposer = false
     @State private var editorMode: IOSTaskEditorMode?
@@ -83,7 +85,8 @@ struct IOSTasksView: View {
     }
 
     private func content(snapshot: TaskCalendarSnapshot?) -> some View {
-        VStack(spacing: 0) {
+        let request = isVisible ? requiredTodoMaterializationID : nil
+        return VStack(spacing: 0) {
             if !isSearching {
                 controls(snapshot: snapshot)
                 Divider()
@@ -217,9 +220,8 @@ struct IOSTasksView: View {
             guard !Task.isCancelled else { return }
             observesRecords = true
         }
-        .task(id: isVisible ? requiredTodoMaterializationID : nil) {
-            let request = requiredTodoMaterializationID
-            guard isVisible, hasCurrentRecords, request != presentation.lastMaterializationID else { return }
+        .task(id: request) {
+            guard let request, !Task.isCancelled, hasCurrentRecords, request != presentation.lastMaterializationID else { return }
             if !presentation.hasPerformedInitialMaterialization {
                 await Task.yield()
                 guard !Task.isCancelled else { return }
@@ -229,8 +231,12 @@ struct IOSTasksView: View {
                 }
                 return
             }
+            // Only the visible dates changed. Past days have no occurrences
+            // to create, but a changed data revision still needs reconciliation.
+            if request.isPastNavigation(from: presentation.lastMaterializationID) { return }
             do {
-                try await Task.sleep(for: .milliseconds(180))
+                let deadline = IOSPeriodSwipe.taskRefreshDeadline(now: .now, swipeStarted: swipeStarted)
+                try await Task.sleep(until: deadline, clock: .continuous)
             } catch {
                 return
             }
@@ -297,6 +303,8 @@ struct IOSTasksView: View {
     }
 
     private func navigatePeriod(by offset: Int) {
+        revealsInitialRows = false
+        swipeStarted = reduceMotion ? nil : .now
         let date = calendarBuilder.advancedDate(
             from: presentation.selectedDate,
             range: presentation.range,
@@ -673,7 +681,13 @@ fileprivate struct IOSRequiredTodoMaterializationID: Hashable {
     let hasRecords: Bool
     let recordsRevision: IOSTaskCalendarRevision?
     let rangeRawValue: String
-    let visibleDates: [Date]
+    var visibleDates: [Date]
+
+    func isPastNavigation(from previous: Self?) -> Bool {
+        guard var previous, !visibleDates.isEmpty, visibleDates.allSatisfy({ $0 < logicalDay }) else { return false }
+        previous.visibleDates = visibleDates
+        return previous == self
+    }
     let habitRevisions: [IOSHabitMaterializationRevision]
     let projectRevisions: [IOSProjectMaterializationRevision]
     let calendar: Calendar

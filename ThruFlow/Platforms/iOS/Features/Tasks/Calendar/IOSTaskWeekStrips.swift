@@ -16,7 +16,8 @@ struct IOSWeekDateStrip: View {
             unit: .day,
             visibleItemCount: 7,
             spacing: 5,
-            height: 55
+            height: 55,
+            animatesAdjacentDays: true
         ) { date, isSelected in
             Button {
                 selectedDate = calendar.startOfDay(for: date)

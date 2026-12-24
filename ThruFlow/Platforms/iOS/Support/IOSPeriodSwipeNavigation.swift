@@ -1,6 +1,21 @@
 import SwiftUI
 
 enum IOSPeriodSwipe {
+    static let durationMilliseconds = 240
+    static let animation = Animation.easeOut(duration: Double(durationMilliseconds) / 1_000)
+
+    static func taskRefreshDeadline(now: ContinuousClock.Instant, swipeStarted: ContinuousClock.Instant?) -> ContinuousClock.Instant {
+        let normal = now.advanced(by: .milliseconds(180))
+        guard let swipeStarted else { return normal }
+        return max(normal, swipeStarted.advanced(by: .milliseconds(durationMilliseconds + 80)))
+    }
+
+    static func adjacentDays(_ first: Date, _ second: Date, calendar: Calendar) -> Bool {
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: first),
+                                           to: calendar.startOfDay(for: second)).day
+        return days == 1 || days == -1
+    }
+
     static func offset(translation: CGSize, predicted: CGSize) -> Int? {
         // A flick may finish quickly, but it must actually move horizontally.
         guard abs(translation.width) >= 24,
@@ -30,7 +45,7 @@ private struct IOSPeriodSwipeNavigationModifier<PageID: Hashable>: ViewModifier 
             }
             // Animate the replacement only, once the destination is ready. Date
             // queries, the strip and the contents of each row stay outside it.
-            .animation(reduceMotion || navigationDirection == nil ? nil : .easeOut(duration: 0.24), value: pageID)
+            .animation(reduceMotion || navigationDirection == nil ? nil : IOSPeriodSwipe.animation, value: pageID)
             .onChange(of: pageID) { _, _ in navigationDirection = nil }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .mask {

@@ -41,6 +41,8 @@ enum IOSPeriodStripUnit {
 struct IOSScrollablePeriodStrip<Content: View>: View {
     @Environment(\.calendar) private var calendar
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let animatesAdjacentDays: Bool
     @Binding private var selectedDate: Date
     private let unit: IOSPeriodStripUnit
     private let visibleItemCount: Int
@@ -61,6 +63,7 @@ struct IOSScrollablePeriodStrip<Content: View>: View {
         visibleItemCount: Int,
         spacing: CGFloat,
         height: CGFloat,
+        animatesAdjacentDays: Bool = false,
         onWindowChange: ((DateInterval) -> Void)? = nil,
         @ViewBuilder content: @escaping (Date, Bool) -> Content
     ) {
@@ -69,6 +72,7 @@ struct IOSScrollablePeriodStrip<Content: View>: View {
         self.visibleItemCount = visibleItemCount
         self.spacing = spacing
         self.height = height
+        self.animatesAdjacentDays = animatesAdjacentDays
         self.onWindowChange = onWindowChange
         self.content = content
         _anchorDate = State(initialValue: selectedDate.wrappedValue)
@@ -142,7 +146,7 @@ struct IOSScrollablePeriodStrip<Content: View>: View {
         .onAppear {
             scrollTarget = unit.normalized(selectedDate, calendar: calendar)
         }
-        .onChange(of: selectedDate) { _, date in
+        .onChange(of: selectedDate) { oldDate, date in
             invalidatePendingSelection()
             let normalizedDate = unit.normalized(date, calendar: calendar)
             // Keep the same date identities and indicator query until the
@@ -152,7 +156,14 @@ struct IOSScrollablePeriodStrip<Content: View>: View {
                 recenterWindow(around: normalizedDate)
             }
             guard scrollTarget != normalizedDate else { return }
-            scrollTarget = normalizedDate
+            // iOS 17 estimates scroll completion after 140 ms and could
+            // commit an intermediate date during a longer animated scroll.
+            if #available(iOS 18.0, *), animatesAdjacentDays, !reduceMotion,
+               IOSPeriodSwipe.adjacentDays(oldDate, date, calendar: calendar) {
+                withAnimation(IOSPeriodSwipe.animation) { scrollTarget = normalizedDate }
+            } else {
+                scrollTarget = normalizedDate
+            }
         }
     }
 

@@ -156,8 +156,11 @@ charts. Updated data replaces the matching cards as each becomes ready.
 
 ## History
 
-On iPhone, horizontal swipes in Tasks and History move between periods. A tap
-on a History record opens its editor. History keeps the outgoing day visible
+On iPhone, horizontal swipes in Tasks and History move between periods.
+The Tasks list slides as one page without replaying the initial row reveal.
+On iOS 18 and later, the Tasks date strip slides with adjacent day changes
+when Reduce Motion is off. Older versions position the strip immediately.
+A tap on a History record opens its editor. History keeps the outgoing day visible
 until the next projection is ready. Record subtitles and Task summaries use
 Area/Project for linked Tasks and the Area alone otherwise.
 

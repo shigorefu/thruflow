@@ -2293,3 +2293,13 @@ persist and retry changes, including linked Flow endings and Task cancellations.
 This trades offline availability for fewer stale alerts on disconnected peers.
 With server notifications disabled, scheduling remains local. Watch keeps its
 existing local behavior. See [Notifications](NOTIFICATIONS.md).
+
+## Tasks swipe scheduling — 2026-12-24
+
+Accepted for 1.5.5. Keep the 240 ms page transition independent of initial
+row effects. Allow an additional 80 ms before follow-up Habit work after a
+swipe. Retain the existing 180 ms debounce for ordinary changes and cancel
+superseded requests. Skip past-only navigation when the last successful
+request matches every input except dates. Initial reconciliation and revisions
+from saves, imports or a new logical day still run. Only the Tasks day strip
+opts into adjacent-day animation on iOS 18 and later.
