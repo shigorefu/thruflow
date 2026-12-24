@@ -2,16 +2,20 @@
 
 This document is the operational checklist for ThruFlow releases. Product scope remains in [`ROADMAP.md`](ROADMAP.md), and CloudKit details remain in [`CLOUDKIT.md`](CLOUDKIT.md).
 
-## 1.5.4 (21) — App Store Connect processing completed on 2026-12-22
+## 1.5.4 (21) — published
+
+The maintainer confirmed publication. The [Japanese App Store](https://apps.apple.com/jp/app/id6798609191)
+lists version 1.5.4 with a release date of 2026-12-23 JST. The [GitHub release](https://github.com/shigorefu/thruflow/releases/tag/v1.5.4)
+was published on 2026-12-24 JST and points to the uploaded source commit.
 
 [GitHub Actions](https://github.com/shigorefu/thruflow/actions/runs/50931304833)
-confirmed processing of both iOS and macOS builds from
+confirmed processing on 2026-12-22 of both iOS and macOS builds from
 `6e79063e74ffb6af6a0f073a35043656bda54a30`. The first attempt stopped before
 upload in the beta snapshot isolation test. The full suite passed on retry
 with unchanged source. See [CloudKit](CLOUDKIT.md) for the Production check.
 The compatible [notification service](NOTIFICATIONS.md) was deployed first.
-Signed cross-device delivery remains unverified. The upload did not submit
-either platform for App Review.
+Signed cross-device delivery remains unverified. Both platforms were subsequently
+submitted to App Review with automatic release after approval.
 
 ## 1.5.3 (20)
 

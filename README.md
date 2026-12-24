@@ -4,7 +4,7 @@
 
 ThruFlow / スルフロ is a free, open-source app for focused work and building habits on Apple devices. Its flexible Pomodoro timer turns time spent working into visible progress on your tasks.
 
-**[Download on the App Store](https://apps.apple.com/app/id6798609191)** · [GitHub releases](https://github.com/shigorefu/thruflow/releases/latest) · [What's new](CHANGELOG.md)
+**[Download 1.5.4 on the App Store](https://apps.apple.com/app/id6798609191)** · [GitHub releases](https://github.com/shigorefu/thruflow/releases/latest) · [What's new](CHANGELOG.md)
 
 | Device | Minimum OS |
 | --- | --- |
@@ -46,7 +46,7 @@ Area -> Task -> Flow session -> focused time -> progress -> statistics
 
 ## Connectors
 
-Version 1.5.3 supports two task importers on Mac, iPhone and iPad.
+ThruFlow supports two task importers on Mac, iPhone and iPad.
 
 - **Apple Reminders** — import unfinished tasks from selected lists.
 - **Todoist** — import unfinished tasks from selected projects.

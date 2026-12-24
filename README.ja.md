@@ -4,7 +4,7 @@
 
 ThruFlow / スルフロは、Appleデバイスでの集中作業と習慣づくりを支える、無料のオープンソースアプリです。柔軟に調整できるポモドーロタイマーで、作業に使った時間をタスクの進捗として可視化します。
 
-**[App Storeで入手](https://apps.apple.com/app/id6798609191)** · [GitHubの最新リリース](https://github.com/shigorefu/thruflow/releases/latest) · [更新内容](CHANGELOG.md)
+**[App Storeでバージョン1.5.4を入手](https://apps.apple.com/app/id6798609191)** · [GitHubの最新リリース](https://github.com/shigorefu/thruflow/releases/latest) · [更新内容](CHANGELOG.md)
 
 | デバイス | 対応OS |
 | --- | --- |
@@ -46,7 +46,7 @@ MacとiPhoneのフロー画面です。バージョン1.4.0のデモデータを
 
 ## 外部サービス連携
 
-1.5.3では、Mac・iPhone・iPadで次の2つのサービスからタスクを取り込めます。
+Mac・iPhone・iPadでは、次の2つのサービスからタスクを取り込めます。
 
 - **Appleリマインダー** — 選択したリストから未完了のタスクを取り込みます。
 - **Todoist** — 選択したプロジェクトから未完了のタスクを取り込みます。
