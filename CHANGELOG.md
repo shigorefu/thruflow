@@ -3,9 +3,11 @@
 All notable user-facing changes to ThruFlow are documented in this file.
 Release dates below record GitHub publication in Asia/Tokyo (JST).
 
-## [Unreleased] — 1.5.4 (21)
+## [1.5.4] - 2026-12-24
 
-The notification service has been updated. The client changes are in development.
+[GitHub release](https://github.com/shigorefu/thruflow/releases/tag/v1.5.4) · Build **21**
+
+Available on the [Japanese App Store](https://apps.apple.com/jp/app/id6798609191) since 2026-12-23 (JST).
 
 - With server notifications enabled, Mac, iPhone and iPad use only the server
   schedule. Turning the setting off restores local scheduling on that device.
@@ -390,7 +392,7 @@ App, extensions, Watch, and test targets use version **1.3.0**, build **11**.
 
 - Improved History timeline editing and natural localized copy before release.
 
-[Unreleased]: https://github.com/shigorefu/thruflow/compare/v1.5.3...2b0bbdf2cd450ffe915233a502112e6a82a79113
+[1.5.4]: https://github.com/shigorefu/thruflow/compare/v1.5.3...v1.5.4
 [1.5.3]: https://github.com/shigorefu/thruflow/compare/v1.4.1...v1.5.3
 [1.5.2]: https://github.com/shigorefu/thruflow/pull/53
 [1.5.1]: https://github.com/shigorefu/thruflow/pull/51
