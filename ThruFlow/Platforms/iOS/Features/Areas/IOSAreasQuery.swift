@@ -38,14 +38,15 @@ struct IOSAreaBoardSnapshot {
 
     init(areas: [Area], order: [AreaType]) {
         let typeIndexes = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($0.element, $0.offset) })
+        func group(_ area: Area) -> AreaType { AreaGroupOrder.group(for: area.type, in: order) }
         let sorted = areas.sorted { lhs, rhs in
             if lhs.sortIndex != rhs.sortIndex { return lhs.sortIndex < rhs.sortIndex }
-            if lhs.type != rhs.type {
-                return (typeIndexes[lhs.type] ?? order.count) < (typeIndexes[rhs.type] ?? order.count)
+            if group(lhs) != group(rhs) {
+                return (typeIndexes[group(lhs)] ?? order.count) < (typeIndexes[group(rhs)] ?? order.count)
             }
             return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
         }
-        let byType = Dictionary(grouping: sorted, by: \.type)
+        let byType = Dictionary(grouping: sorted, by: group)
         areasByType = byType
         groups = order.map { Group(type: $0, areas: byType[$0] ?? []) }
     }

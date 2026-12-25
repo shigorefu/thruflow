@@ -1,6 +1,29 @@
 # CloudKit
 
-## Configuration
+## 2.0.0 preview check — 2026-12-25
+
+Inspected Record Types and Indexes in CloudKit Console, team `BR727PS795`,
+container `iCloud.com.shigorefu.thruflow`, Production. Counts below exclude
+the six metadata fields. All six `CD_id` fields were queryable.
+
+| Record | App fields | Queryable | Sortable | Searchable |
+| --- | ---: | ---: | ---: | ---: |
+| CD_Direction | 20 | 19 | 19 | 11 |
+| CD_FlowBreak | 14 | 14 | 14 | 5 |
+| CD_FlowSegment | 10 | 10 | 10 | 5 |
+| CD_FlowSession | 28 | 27 | 27 | 12 |
+| CD_Project | 9 | 8 | 8 | 5 |
+| CD_Todo | 28 | 25 | 25 | 10 |
+
+The existing Todo direction and project fields were STRING, habitOccurrence
+and isRoomIfPossible were INT64, and scheduledDate was DATE/TIME. No user
+records were queried in Console. No deployment or edits were performed.
+Development was not changed. The preview's two Activity entities are private
+to the beta. The beta has no iCloud entitlement and does not test device
+exchange. A later iCloud build requires a separate live schema comparison
+and device checks before distribution.
+
+## Configuration (1.x)
 
 - Apple Developer Team: `BR727PS795`.
 - macOS and iOS bundle identifier: `com.shigorefu.thruflow`.

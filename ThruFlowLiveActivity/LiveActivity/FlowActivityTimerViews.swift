@@ -71,14 +71,8 @@ struct FlowActivityTimeLabel: View {
     @ViewBuilder
     private var runningTime: some View {
         if state.remainingSeconds < 0 {
-            (
-                Text(verbatim: "+")
-                + Text(
-                    timerInterval: state.overtimeRange,
-                    countsDown: false,
-                    showsHours: false
-                )
-            )
+            let elapsed = Text(timerInterval: state.overtimeRange, countsDown: false, showsHours: false)
+            Text("+\(elapsed)")
             .environment(\.locale, Locale(identifier: "en_US_POSIX"))
         } else {
             Text(

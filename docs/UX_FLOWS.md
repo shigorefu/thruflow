@@ -3,7 +3,34 @@
 This document describes the current presentation. Business rules belong in
 [Domain model](DOMAIN_MODEL.md); persistence contracts in [Data model](DATA_MODEL.md).
 
-## Areas and Projects
+## 2.0.0 preview
+
+Use system controls for selection. Flow mode uses a segmented picker on
+Mac and iPhone/iPad and an inline picker on Watch. A legacy adaptive value
+remains readable while selected. Weekdays are independent button-style
+toggles. A stepped slider with a visible count selects one to seven times
+per week. The iOS History menu and Mac quick-capture priority use pickers.
+The optional low-priority flag uses a native checkbox on Mac.
+
+The Areas board groups legacy Optional entries with ordinary Areas.
+Today's dashboard and Task lists show ordinary Tasks and Habits. An Inbox
+Task with daily repetition appears only in Habits. Grouping leaves stored
+type values and completion history intact.
+Open a manual Task editor for daily repetition. The top timer menu on Mac
+and iPhone/iPad offers Flow, the built-in and custom activities, creation
+and history. The Mac menu-bar player uses the same control. Watch combines
+focus modes and activities in its existing navigation picker. During a
+running or paused session the type is locked. Allowed changes between
+focus lengths still work. Activities replace the countdown with elapsed
+time and a Start or Stop button. The separate Activities panel supports
+direct switching. The onboarding demo remains independent of real timers.
+
+Use Liquid Glass for timer controls, with a shared capsule on Mac. Each
+button animates its own symbol on activation. Reduce Motion disables the
+extra animation. Timer sounds are in Notifications. Watch uses system feedback.
+The preview shows the production notification switch as disabled and off.
+
+## Areas and Projects (1.x)
 
 Areas are grouped as Anytime, Habit and Optional. Mac and expanded iPad/Duo show
 three columns; compact layouts use a type picker. Group descriptions appear once

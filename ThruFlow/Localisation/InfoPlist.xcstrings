@@ -7,31 +7,31 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ThruFlow"
+            "value" : "ThruFlow (2.0 β)"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "スルフロ"
+            "value" : "スルフロ (2.0 β)"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ThruFlow"
+            "value" : "ThruFlow (2.0 β)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ThruFlow"
+            "value" : "ThruFlow (2.0 β)"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ThruFlow"
+            "value" : "ThruFlow (2.0 β)"
           }
         }
       }

@@ -3,6 +3,16 @@ import Testing
 @testable import ThruFlow
 
 struct AreaGroupOrderTests {
+#if THRUFLOW_LOCAL_BETA
+    @Test func betaBoardFoldsOptionalIntoOrdinaryAndKeepsStoredOrder() {
+        let visible = AreaGroupOrder.visibleOrder(from: "nice,habit,neutral")
+        #expect(visible == [.habit, .neutral])
+        #expect(AreaGroupOrder.group(for: .nice, in: visible) == .neutral)
+        #expect(AreaGroupOrder.group(for: .habit, in: visible) == .habit)
+        #expect(AreaGroupOrder.visibleOrder(from: AreaGroupOrder.encode(visible)) == visible)
+    }
+#endif
+
     @Test func defaultsToNormalHabitNice() {
         #expect(AreaGroupOrder.decode("") == [.neutral, .habit, .nice])
     }

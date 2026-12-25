@@ -9,7 +9,7 @@ struct IOSAreaGroupOrderView: View {
 
     init(orderRawValue: Binding<String>) {
         _orderRawValue = orderRawValue
-        _order = State(initialValue: AreaGroupOrder.decode(orderRawValue.wrappedValue))
+        _order = State(initialValue: AreaGroupOrder.visibleOrder(from: orderRawValue.wrappedValue))
     }
 
     var body: some View {

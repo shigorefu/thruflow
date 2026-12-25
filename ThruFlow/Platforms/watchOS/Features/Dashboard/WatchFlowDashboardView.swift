@@ -37,6 +37,9 @@ struct WatchFlowDashboardView: View {
                 WatchFlowStreamView(isVisible: selectedPage == .flow && scenePhase == .active)
                     .tag(WatchDashboardPage.flow)
 
+#if THRUFLOW_LOCAL_BETA
+                DayActivityPanel().tag(WatchDashboardPage.activities)
+#endif
                 WatchTasksView()
                     .tag(WatchDashboardPage.tasks)
 
@@ -140,6 +143,7 @@ struct WatchFlowDashboardView: View {
 
 private enum WatchDashboardPage: Hashable {
     case timer
+    case activities
     case flow
     case tasks
     case statistics

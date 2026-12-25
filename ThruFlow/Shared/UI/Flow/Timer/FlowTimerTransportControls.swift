@@ -50,8 +50,13 @@ struct FlowTimerTransportControls: View {
     var animatesPrimarySymbol = false
     let action: (FlowTimerPanelAction) -> Void
 
-    @ViewBuilder
     var body: some View {
+        GlassEffectContainer(spacing: 4) {
+            controls
+        }
+    }
+
+    @ViewBuilder private var controls: some View {
         switch style {
         case .mobile:
             VStack(spacing: 10) {
@@ -115,26 +120,19 @@ struct FlowTimerTransportControls: View {
                 }
             }
             .padding(3)
-            .background(Color.primary.opacity(0.06))
-            .clipShape(Capsule())
+            .glassEffect(.regular, in: .capsule)
         }
     }
 
     private func primaryButton(size: CGFloat, font: Font) -> some View {
-        Button {
+        TimerTransportButton(symbol: presentation.primarySymbol, font: font, replacesSymbol: animatesPrimarySymbol) {
             action(.primary)
-        } label: {
-            Image(systemName: presentation.primarySymbol)
-                .font(font)
-                .contentTransition(reduceMotion || !animatesPrimarySymbol ? .identity : .opacity)
-                .animation(reduceMotion || !animatesPrimarySymbol ? nil : .smooth(duration: 0.20),
-                           value: presentation.primarySymbol)
-                .foregroundStyle(.white)
-                .frame(width: size, height: size)
-                .background(presentation.primaryTint, in: Circle())
-                .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.glassProminent)
+        .buttonBorderShape(.circle)
+        .tint(presentation.primaryTint)
+        .controlSize(.large)
+        .frame(width: size, height: size)
         .disabled(!presentation.isPrimaryEnabled)
         .scaleEffect(presentation.visuallyPressedAction == .primary ? 0.88 : 1)
         .opacity(presentation.visuallyPressedAction == .primary ? 0.82 : 1)
@@ -147,15 +145,13 @@ struct FlowTimerTransportControls: View {
         action panelAction: FlowTimerPanelAction,
         role: ButtonRole? = nil
     ) -> some View {
-        Button(role: role) {
+        TimerTransportButton(symbol: systemName, font: .body.weight(.semibold), role: role) {
             action(panelAction)
-        } label: {
-            Image(systemName: systemName)
-                .font(.body.weight(.semibold))
-                .frame(width: 38, height: 38)
-                .background(Color.primary.opacity(0.055), in: Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .controlSize(.large)
+        .frame(minWidth: 44, minHeight: 44)
         .scaleEffect(presentation.visuallyPressedAction == panelAction ? 0.88 : 1)
         .opacity(presentation.visuallyPressedAction == panelAction ? 0.72 : 1)
         .transaction(configurePressTransaction)
@@ -167,14 +163,10 @@ struct FlowTimerTransportControls: View {
         role: ButtonRole? = nil,
         foreground: Color = .secondary
     ) -> some View {
-        Button(role: role) {
+        TimerTransportButton(symbol: systemName, font: .callout.weight(.semibold), role: role, hitSize: 34) {
             action(panelAction)
-        } label: {
-            Image(systemName: systemName)
-                .font(.callout.weight(.semibold))
-                .frame(width: 34, height: 34)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.borderless)
         .foregroundStyle(foreground)
         .scaleEffect(presentation.visuallyPressedAction == panelAction ? 0.86 : 1)
         .opacity(presentation.visuallyPressedAction == panelAction ? 0.68 : 1)
@@ -187,11 +179,37 @@ struct FlowTimerTransportControls: View {
     ) -> some View {
         content()
             .disabled(!isEnabled)
-            .opacity(isEnabled ? 1 : 0.34)
     }
 
     private func configurePressTransaction(_ transaction: inout Transaction) {
         guard animatesVisualPress, !reduceMotion else { return }
         transaction.animation = .easeOut(duration: 0.1)
+    }
+}
+
+/// Keep each symbol's feedback local so one press never animates its neighbours.
+struct TimerTransportButton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var activation = false
+    let symbol: String
+    let font: Font
+    var role: ButtonRole?
+    var hitSize: CGFloat?
+    var replacesSymbol = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(role: role) {
+            if !reduceMotion { activation.toggle() }
+            action()
+        } label: {
+            Image(systemName: symbol)
+                .font(font)
+                .contentTransition(reduceMotion || !replacesSymbol ? .identity : .symbolEffect(.replace))
+                .animation(reduceMotion || !replacesSymbol ? nil : .snappy(duration: 0.2), value: symbol)
+                .symbolEffect(.bounce, options: .speed(1.8), value: activation)
+                .frame(width: hitSize, height: hitSize)
+                .contentShape(Circle())
+        }
     }
 }

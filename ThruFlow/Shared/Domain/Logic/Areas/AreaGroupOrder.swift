@@ -3,6 +3,19 @@ import Foundation
 struct AreaGroupOrder {
     static let defaultValue: [AreaType] = [.neutral, .habit, .nice]
 
+    static func visibleOrder(from rawValue: String) -> [AreaType] {
+#if THRUFLOW_LOCAL_BETA
+        decode(rawValue).filter { $0 != .nice }
+#else
+        decode(rawValue)
+#endif
+    }
+
+    /// Older fixtures may still carry the original group. Keep all their rows.
+    static func group(for type: AreaType, in order: [AreaType]) -> AreaType {
+        type == .nice && !order.contains(.nice) ? .neutral : type
+    }
+
     static func decode(_ rawValue: String) -> [AreaType] {
         let storedTypes = rawValue
             .split(separator: ",")

@@ -18,7 +18,7 @@ struct IOSTaskTitleSuggestionPanel: View {
                             .foregroundStyle(.primary)
                             .padding(.horizontal, 12)
                             .frame(height: 34)
-                            .background(.regularMaterial, in: Capsule())
+                            .glassEffect(.regular, in: Capsule())
                             .overlay {
                                 Capsule()
                                     .strokeBorder(Color.primary.opacity(0.1), lineWidth: 1)

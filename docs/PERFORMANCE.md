@@ -1,5 +1,16 @@
 # Performance
 
+## 2.0 preview
+
+The main Mac and iOS stream uses retained Core Animation layers. Cached
+paths move by translation. Changes to palette, progress or focus mode can
+rebuild geometry. Viewport and window visibility govern motion independently
+of timer correctness. Activity elapsed time uses the system timer text
+style from the stored start date. Button feedback is event driven.
+
+No paired 1.5.5 versus 2.0 energy or CPU measurement is recorded yet.
+Earlier Metal and timeline measurements below apply to their named builds.
+
 ## iPhone Tasks day swipes — 2026-12-24
 
 Compared 1bc792e with 1.5.5 (22) on the iPhone 17 simulator running iOS 27.3.

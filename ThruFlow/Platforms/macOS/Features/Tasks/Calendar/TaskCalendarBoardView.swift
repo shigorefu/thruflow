@@ -452,7 +452,7 @@ private struct TaskBoardGroup: Identifiable {
     static func groups(for todos: [Todo]) -> [TaskBoardGroup] {
         let order: [AreaType] = [.habit, .neutral, .nice]
         return order.compactMap { type in
-            let matching = todos.filter { $0.taskType == type }
+            let matching = todos.filter { $0.taskGroupType == type }
             return matching.isEmpty ? nil : TaskBoardGroup(type: type, todos: matching)
         }
     }

@@ -74,7 +74,9 @@ struct IOSFlowTasksCard: View {
 enum IOSDashboardTaskFilter: String, CaseIterable, Identifiable {
     case task
     case habit
+    #if !THRUFLOW_LOCAL_BETA
     case nice
+    #endif
 
     var id: String { rawValue }
 
@@ -83,7 +85,9 @@ enum IOSDashboardTaskFilter: String, CaseIterable, Identifiable {
         switch self {
         case .task: groups.standard
         case .habit: groups.habits
+        #if !THRUFLOW_LOCAL_BETA
         case .nice: groups.nice
+        #endif
         }
     }
 
@@ -100,7 +104,9 @@ enum IOSDashboardTaskFilter: String, CaseIterable, Identifiable {
         switch self {
         case .task: String(localized: "タスク")
         case .habit: String(localized: "習慣一覧")
+        #if !THRUFLOW_LOCAL_BETA
         case .nice: String(localized: "ナイス")
+        #endif
         }
     }
 }

@@ -6,6 +6,12 @@ struct NotificationSettingsSection: View {
 
     var body: some View {
         Section(String(localized: "通知")) {
+#if THRUFLOW_LOCAL_BETA
+            TimerFeedbackToggle()
+            Toggle(String(localized: "ThruFlowの通知サーバーを使用"), isOn: .constant(false))
+                .disabled(true)
+                .accessibilityIdentifier("settings.server-notifications")
+#else
             Toggle(
                 String(localized: "ThruFlowの通知サーバーを使用"),
                 isOn: Binding(
@@ -38,6 +44,7 @@ struct NotificationSettingsSection: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
+#endif
         }
     }
 }

@@ -3,20 +3,38 @@ import Security
 import SwiftData
 
 enum AppModelContainerFactory {
+#if THRUFLOW_LOCAL_BETA
+    static let cloudKitContainerIdentifier = "iCloud.com.shigorefu.thruflow.beta200"
+    static let appGroupIdentifier = "group.com.shigorefu.thruflow.beta200"
+#else
     static let cloudKitContainerIdentifier = "iCloud.com.shigorefu.thruflow"
     static let appGroupIdentifier = "group.com.shigorefu.thruflow"
-    static let schema = Schema([
-        Area.self,
-        Project.self,
-        Todo.self,
-        FlowSession.self,
-        FlowSegment.self,
-        FlowBreak.self,
-    ])
+#endif
+    static let schema: Schema = {
+        var models: [any PersistentModel.Type] = [
+            Area.self, Project.self, Todo.self, FlowSession.self, FlowSegment.self, FlowBreak.self
+        ]
+#if THRUFLOW_LOCAL_BETA
+        models += [DayActivity.self, ActivityInterval.self]
+#endif
+        return Schema(models)
+    }()
+
+#if THRUFLOW_LOCAL_BETA
+    private static func makeServerProjection() -> ModelContainer {
+        let memory = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        do { return try ModelContainer(for: schema, configurations: [memory]) }
+        catch { fatalError("Cannot create the isolated server projection: \(error)") }
+    }
+#endif
 
     static func make() -> ModelContainer {
 #if THRUFLOW_LOCAL_BETA
         if !isRunningTests {
+            BetaStorage.isolatePreferences()
+            if BetaStorage.usesServer {
+                return makeServerProjection()
+            }
             do {
                 let support = try FileManager.default.url(
                     for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
@@ -65,6 +83,54 @@ enum AppModelContainerFactory {
 
 #if THRUFLOW_LOCAL_BETA || (DEBUG && os(macOS))
     static func makeLocalBetaContainer(in support: URL) throws -> ModelContainer {
+#if THRUFLOW_LOCAL_BETA
+        try makePersistentBetaContainer(in: support)
+#else
+        try makeTransientBetaContainer(in: support)
+#endif
+    }
+
+    static func makePersistentBetaContainer(in support: URL) throws -> ModelContainer {
+        let directory = try BetaProductionSnapshot.privateDirectory(in: support)
+        let source = support.appendingPathComponent("ProductionPreview-import.store")
+        do {
+            if let existing = try BetaProductionSnapshot.existingCopy(in: directory) {
+                return try localContainer(at: existing)
+            }
+            if FileManager.default.fileExists(atPath: source.path) {
+                let copy = try BetaProductionSnapshot.stageImport(source: source, in: directory)
+                do {
+                    let container = try localContainer(at: copy)
+                    try normalizeImportedTasks(in: container)
+                    try BetaProductionSnapshot.commit(copy: copy, in: directory)
+                    return container
+                } catch {
+                    // Only the unpublished generation created above belongs to this attempt.
+                    try? FileManager.default.removeItem(at: copy.deletingLastPathComponent())
+                    throw error
+                }
+            }
+        } catch {
+            PersistenceIssueCenter.shared.report(error, operation: .dataLoad)
+        }
+        // A failed import never replaces a previous copy or the independent beta store.
+        return try localContainer(at: directory.appendingPathComponent("Independent.store"))
+    }
+
+    private static func normalizeImportedTasks(in container: ModelContainer) throws {
+        let context = ModelContext(container)
+        let areas = FetchDescriptor<Area>(predicate: #Predicate {
+            $0.typeRawValue == "nice" || $0.typeRawValue == "bonus"
+        })
+        for area in try context.fetch(areas) { area.type = .neutral }
+        let tasks = FetchDescriptor<Todo>(predicate: #Predicate { $0.isRoomIfPossible })
+        for task in try context.fetch(tasks) { task.isRoomIfPossible = false }
+        if context.hasChanges { try context.save() }
+    }
+
+#if DEBUG && os(macOS)
+    // Keep the 1.x diagnostic snapshot behavior separate from the persistent 2.0 preview.
+    static func makeTransientBetaContainer(in support: URL) throws -> ModelContainer {
         let files = FileManager.default
         let source = support.appendingPathComponent("ProductionPreview-import.store")
         let generations = support.appendingPathComponent("ProductionPreview-copies", isDirectory: true)
@@ -92,6 +158,7 @@ enum AppModelContainerFactory {
         }
         return try localContainer(at: support.appendingPathComponent(storeFilename(for: currentStoreEnvironment)))
     }
+#endif
 
     private static func localContainer(at url: URL) throws -> ModelContainer {
         let configuration = ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)

@@ -15,7 +15,6 @@ struct IOSRootView: View {
     @State private var statisticsCache = StatisticsPresentationCache()
     @State private var statisticsSelection = StatisticsPeriodFilter()
     @State private var tasksPresentation = IOSTasksPresentationState()
-    @State private var compactColumn = NavigationSplitViewColumn.detail
     let connectors: ConnectorStore
 
     init(connectors: ConnectorStore) {
@@ -47,7 +46,6 @@ struct IOSRootView: View {
     var body: some View {
         IOSAppNavigationLayout(
             selection: selectionBinding,
-            compactColumn: $compactColumn,
             openConnectors: { showsConnectors = true },
             openSettings: { showsSettings = true },
             destination: { destination(for: $0) }
@@ -66,7 +64,7 @@ struct IOSRootView: View {
             }
         }
         .onOpenURL { url in
-            guard url.scheme == "thruflow" else { return }
+            guard url.scheme == "thruflow-beta200" else { return }
             switch url.host {
             case "flow":
                 selectionBinding.wrappedValue = .flow

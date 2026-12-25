@@ -9,27 +9,33 @@ struct PriorityChip: View {
 
     var body: some View {
         Menu {
-            ForEach(TodoPriority.allCases) { option in
-                Button {
+            Picker(String(localized: "優先度"), selection: Binding(
+                get: { isExplicit ? priority : nil },
+                set: { option in
+                    guard let option else { return }
                     priority = option
                     isExplicit = true
-                    if option != .low {
-                        isRoomIfPossible = false
-                    }
-                } label: {
-                    menuRow(text: option.displayName, isSelected: priority == option)
+                    if option != .low { isRoomIfPossible = false }
+                }
+            )) {
+                if !isExplicit {
+                    Text(String(localized: "優先度")).tag(TodoPriority?.none).disabled(true)
+                }
+                ForEach(TodoPriority.allCases) { option in
+                    Text(option.displayName).tag(Optional(option))
                 }
             }
+            .pickerStyle(.inline)
 
             if priority == .low {
                 Divider()
-
-                Button {
-                    isRoomIfPossible.toggle()
-                    isExplicit = true
-                } label: {
-                    menuRow(text: String(localized: "余裕があれば"), isSelected: isRoomIfPossible)
-                }
+                Toggle(String(localized: "余裕があれば"), isOn: Binding(
+                    get: { isRoomIfPossible },
+                    set: {
+                        isRoomIfPossible = $0
+                        isExplicit = true
+                    }
+                ))
             }
         } label: {
             Text(labelText)
@@ -53,47 +59,14 @@ struct PriorityChip: View {
             .green
         }
     }
-
-    @ViewBuilder
-    private func menuRow(text: String, isSelected: Bool) -> some View {
-        if isSelected {
-            Label(text, systemImage: "checkmark").labelStyle(.titleAndIcon)
-        } else {
-            Text(text)
-        }
-    }
 }
 
 struct RoomIfPossibleChip: View {
     @Binding var isSelected: Bool
 
     var body: some View {
-        Button {
-            isSelected.toggle()
-        } label: {
-            HStack(spacing: 5) {
-                RoundedRectangle(cornerRadius: 3)
-                    .strokeBorder(Color.green, lineWidth: 1.4)
-                    .background(
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(isSelected ? Color.green : Color.clear)
-                    )
-                    .overlay {
-                        if isSelected {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 8, weight: .bold))
-                                .foregroundStyle(.white)
-                        }
-                    }
-                    .frame(width: 13, height: 13)
-
-                Text(String(localized: "余裕があれば"))
-            }
-            .chipStyle(tint: .green)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(String(localized: "余裕があれば"))
-        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
+        Toggle(String(localized: "余裕があれば"), isOn: $isSelected)
+            .toggleStyle(.checkbox)
     }
 }
 

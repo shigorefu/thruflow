@@ -138,6 +138,9 @@ struct ThruFlowiOSApp: App {
                         ReviewRequestGate()
                     }
                 }
+#if THRUFLOW_LOCAL_BETA
+                .betaWorkspace(modelContainer)
+#endif
         }
         .modelContainer(modelContainer)
     }

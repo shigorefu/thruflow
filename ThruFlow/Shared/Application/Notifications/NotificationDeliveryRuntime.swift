@@ -279,7 +279,7 @@ final class NotificationDeliveryRuntime: ObservableObject {
             accountObserver = NotificationCenter.default.publisher(for: .CKAccountChanged).sink { [weak self] _ in
                 Task { @MainActor in self?.cloudAccountChanged() }
             }
-            UserDefaults(suiteName: "group.com.shigorefu.thruflow")?.set(remoteEnabled, forKey: Self.preferenceKey)
+            UserDefaults(suiteName: "group.com.shigorefu.thruflow.beta200")?.set(remoteEnabled, forKey: Self.preferenceKey)
             let delegate = RemoteNotificationPresentationDelegate(runtime: self)
             presentationDelegate = delegate
             UNUserNotificationCenter.current().delegate = delegate
@@ -309,7 +309,7 @@ final class NotificationDeliveryRuntime: ObservableObject {
         environment = nil
         clearLiveActivityBoundaryForPreferenceChange()
         if systemHooks {
-            UserDefaults(suiteName: "group.com.shigorefu.thruflow")?.set(value, forKey: Self.preferenceKey)
+            UserDefaults(suiteName: "group.com.shigorefu.thruflow.beta200")?.set(value, forKey: Self.preferenceKey)
         }
         let previous = transport ?? retiredTransport
         previous?.cancelPendingRequests()
@@ -733,7 +733,7 @@ final class NotificationDeliveryRuntime: ObservableObject {
     }
     private func hasReceipt(_ version: String) -> Bool {
         guard systemHooks, remoteEnabled else { return false }
-        return UserDefaults(suiteName: "group.com.shigorefu.thruflow")?
+        return UserDefaults(suiteName: "group.com.shigorefu.thruflow.beta200")?
             .object(forKey: "notification.receipt.\(version)") != nil
     }
     private func changed() {

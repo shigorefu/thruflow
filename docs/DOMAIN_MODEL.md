@@ -1,5 +1,25 @@
 # Domain Model
 
+## 2.0.0 preview rules
+
+An eligible manual Task becomes the first daily occurrence when repetition
+is enabled. A missing date defaults to the current logical day. Generate
+independent occurrences for requested days starting at the later of today
+and the first date. Keep the first Task as the owner even when completed.
+Stop generation for archived or deleted owners, archived Areas and completed
+Projects. Turning repetition off preserves past and worked occurrences and
+soft-deletes untouched future occurrences.
+
+An Activity runs until stopped, replaced, or closed by starting Flow. A switch
+uses one timestamp for both intervals. A running Flow must be finished before
+an Activity starts. Activities record wall time separately and earn no Blocks.
+Intervals retain their labels and Area IDs for history.
+
+Choosing a timer type only changes the idle player. Play starts recording.
+An open interval overrides any idle selection in other windows. Stop targets
+the exact displayed interval and returns to the chosen activity at zero.
+Duplicate and stale actions must not replace an interval from another window.
+
 ## Area
 
 `Area` is a persistent area of activity.

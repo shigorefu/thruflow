@@ -56,14 +56,71 @@ struct BetaProductionSnapshotTests {
         #expect(retainedMarker == marker)
     }
 
-    @MainActor @Test func factoryMountsTheImportAndPreservesIndependentBetaData() throws {
+    @MainActor @Test func persistentCopyPreservesEditsAndNormalizesOptionalWorkOnce() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+        let source = root.appendingPathComponent("ProductionPreview-import.store")
+        // The shipped 1.5.x store predates both sandbox-only activity models.
+        let schema = Schema([Area.self, Project.self, Todo.self, FlowSession.self, FlowSegment.self, FlowBreak.self])
+        let configuration = ModelConfiguration(schema: schema, url: source, cloudKitDatabase: .none)
+        let original = try ModelContainer(for: schema, configurations: [configuration])
+        let area = Area(name: "Imported", type: .nice)
+        let legacy = Area(name: "Legacy", type: .nice)
+        legacy.typeRawValue = "bonus"
+        let habit = Area(name: "Habit", type: .habit)
+        let todo = Todo(title: "Task", area: area, priority: .low, isRoomIfPossible: true)
+        let session = FlowSession(
+            area: area, todo: todo, mode: .twentyFiveFive, startedAt: .now, plannedEndAt: .now,
+            plannedFocusDurationSeconds: 1500, plannedBreakDurationSeconds: 300
+        )
+        original.mainContext.insert(session)
+        original.mainContext.insert(legacy)
+        original.mainContext.insert(habit)
+        try original.mainContext.save()
+        let bytes = try Data(contentsOf: source)
+        let wal = URL(fileURLWithPath: source.path + "-wal")
+        let walBytes = try? Data(contentsOf: wal)
+        do {
+            let preview = try AppModelContainerFactory.makePersistentBetaContainer(in: root)
+            let areas = try preview.mainContext.fetch(FetchDescriptor<Area>())
+            #expect(areas.first { $0.id == area.id }?.type == .neutral)
+            #expect(areas.first { $0.id == legacy.id }?.typeRawValue == "neutral")
+            #expect(areas.first { $0.id == habit.id }?.type == .habit)
+            let imported = try #require(preview.mainContext.fetch(FetchDescriptor<Todo>()).first)
+            #expect(imported.id == todo.id)
+            #expect(imported.priority == .low)
+            #expect(!imported.isRoomIfPossible)
+            #expect(imported.updatedAt == todo.updatedAt)
+            let active = try #require(preview.mainContext.fetch(FetchDescriptor<FlowSession>()).first)
+            #expect(active.id == session.id)
+            #expect(active.todo?.id == imported.id)
+            #expect(active.status == session.status)
+            imported.title = "Edited"
+            try preview.mainContext.save()
+        }
+        let reopened = try AppModelContainerFactory.makePersistentBetaContainer(in: root)
+        let items = try reopened.mainContext.fetch(FetchDescriptor<Todo>())
+        #expect(items.map(\.title) == ["Edited"])
+#if THRUFLOW_LOCAL_BETA
+        #expect(try reopened.mainContext.fetchCount(FetchDescriptor<DayActivity>()) == 0)
+#endif
+        #expect(try Data(contentsOf: source) == bytes)
+        #expect((try? Data(contentsOf: wal)) == walBytes)
+        #expect(todo.title == "Task")
+        #expect(todo.isRoomIfPossible)
+        #expect(area.type == .nice)
+    }
+
+    @MainActor @Test func transientFactoryMountsTheImportAndPreservesIndependentBetaData() throws {
         let files = FileManager.default
         let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try files.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: root) }
         let source = root.appendingPathComponent("ProductionPreview-import.store")
         do {
-            let fallback = try AppModelContainerFactory.makeLocalBetaContainer(in: root)
+            let fallback = try AppModelContainerFactory.makeTransientBetaContainer(in: root)
             fallback.mainContext.insert(Area(name: "Beta", type: .neutral))
             try fallback.mainContext.save()
         }
@@ -75,14 +132,14 @@ struct BetaProductionSnapshotTests {
             try baseline.mainContext.save()
         }
         do {
-            let preview = try AppModelContainerFactory.makeLocalBetaContainer(in: root)
+            let preview = try AppModelContainerFactory.makeTransientBetaContainer(in: root)
             let imported = try preview.mainContext.fetch(FetchDescriptor<Area>())
             #expect(imported.map(\.name) == ["Imported"])
             preview.mainContext.insert(Area(name: "Transient", type: .neutral))
             try preview.mainContext.save()
         }
         do {
-            let fresh = try AppModelContainerFactory.makeLocalBetaContainer(in: root)
+            let fresh = try AppModelContainerFactory.makeTransientBetaContainer(in: root)
             let imported = try fresh.mainContext.fetch(FetchDescriptor<Area>())
             #expect(imported.map(\.name) == ["Imported"])
             let generations = root.appendingPathComponent("ProductionPreview-copies")
@@ -90,7 +147,7 @@ struct BetaProductionSnapshotTests {
             #expect(contents.count == 1)
         }
         try files.removeItem(at: source)
-        let fallback = try AppModelContainerFactory.makeLocalBetaContainer(in: root)
+        let fallback = try AppModelContainerFactory.makeTransientBetaContainer(in: root)
         let local = try fallback.mainContext.fetch(FetchDescriptor<Area>())
         #expect(local.map(\.name) == ["Beta"])
     }

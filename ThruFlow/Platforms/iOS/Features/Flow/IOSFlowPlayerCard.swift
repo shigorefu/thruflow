@@ -54,7 +54,7 @@ struct IOSFlowPlayerCard: View {
     let onAppDayChange: (Date) -> Void
 
     var body: some View {
-        FlowTimerPanelShell(style: .mobile) {
+        FlowTimerPanelShell(style: .mobile, offersActivities: true) {
             FlowPlayerTimeline(displaySchedule) { tick in
                 let now = tick.date
                 FlowTimerPresentation(

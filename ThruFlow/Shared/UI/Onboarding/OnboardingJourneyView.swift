@@ -10,6 +10,7 @@ extension View {
 
 private struct OnboardingJourneyModifier: ViewModifier {
     @ObservedObject var store: OnboardingStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
@@ -21,17 +22,18 @@ private struct OnboardingJourneyModifier: ViewModifier {
                         .transition(.opacity)
                 }
             }
-            .animation(.easeInOut(duration: 0.24), value: store.isPresented)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: store.isPresented)
     }
 }
 
 private struct OnboardingJourneyOverlay: View {
     @ObservedObject var store: OnboardingStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
             // Only the scrim extends beneath system bars and hardware regions.
-            Color.black.opacity(0.64)
+            Color.black.opacity(0.5)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
 
@@ -44,7 +46,7 @@ private struct OnboardingJourneyOverlay: View {
                 .padding(16)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .animation(.snappy(duration: 0.28, extraBounce: 0), value: store.step)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.38), value: store.step)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("onboarding.journey")
     }
@@ -52,6 +54,7 @@ private struct OnboardingJourneyOverlay: View {
 
 private struct OnboardingJourneyCard: View {
     @ObservedObject var store: OnboardingStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 #if os(macOS)
     @State private var stepContentHeight: CGFloat?
 #else
@@ -69,12 +72,8 @@ private struct OnboardingJourneyCard: View {
             navigationControls
         }
         .padding(20)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.16))
-        }
-        .shadow(color: .black.opacity(0.3), radius: 26, y: 10)
+        .background(.regularMaterial, in: .rect(cornerRadius: 32))
+        .shadow(color: .black.opacity(0.20), radius: 22, y: 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("onboarding.card.step.\(store.step.rawValue)")
     }
@@ -130,15 +129,25 @@ private struct OnboardingJourneyCard: View {
 
     private var introduction: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if store.step != .demo {
+                OnboardingIllustration(step: store.step)
+                    .id(store.step)
+                    .transition(reduceMotion ? .identity : .opacity)
+            }
+
             Text(store.step.title)
                 .font(.title2.weight(.bold))
+                .fontDesign(.rounded)
                 .fixedSize(horizontal: false, vertical: true)
+                .contentTransition(.opacity)
+                .accessibilityAddTraits(.isHeader)
 
             Text(store.step.body)
                 .font(.callout)
                 .foregroundStyle(Color.primary.opacity(0.72))
                 .lineSpacing(3)
                 .fixedSize(horizontal: false, vertical: true)
+                .contentTransition(.opacity)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -157,10 +166,9 @@ private struct OnboardingJourneyCard: View {
                         Image(systemName: "xmark")
                             .font(.caption.weight(.bold))
                             .frame(width: 28, height: 28)
-                            .background(Color.primary.opacity(0.07), in: Circle())
                     }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.primary.opacity(0.72))
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
                     .contentShape(Circle())
                     .accessibilityLabel(String(localized: "スキップ"))
                     .accessibilityIdentifier("onboarding.skip")
@@ -201,11 +209,19 @@ private struct OnboardingJourneyCard: View {
                     body: String(localized: "設定した曜日や回数に合わせて、タスクが自動で追加されます。"),
                     systemImage: "repeat"
                 )
+#if THRUFLOW_LOCAL_BETA
+                OnboardingHintRow(
+                    title: String(localized: "活動"),
+                    body: String(localized: "タイマーの上で睡眠や食事などの活動を選び、経過時間を記録できます。"),
+                    systemImage: "timer"
+                )
+#else
                 OnboardingHintRow(
                     title: String(localized: "できたら"),
                     body: String(localized: "時間に余裕があるときに取り組みたいこと向けです。"),
                     systemImage: "sparkles"
                 )
+#endif
             }
 
             if store.canOfferAreaCreation {
@@ -332,7 +348,7 @@ private struct OnboardingJourneyCard: View {
             VStack(spacing: 8) {
                 OnboardingCallout(
                     title: String(localized: "プライベートなデータ"),
-                    body: String(localized: "データは端末内に保存されます。iCloudが有効な場合は、Apple Accountに紐づく非公開のCloudKitデータベースを通じて同期されます。タスクや履歴がThruFlow独自のサーバーへ送信されることはありません。"),
+                    body: privacySummary,
                     systemImage: "lock.shield"
                 )
                 OnboardingCallout(
@@ -344,6 +360,16 @@ private struct OnboardingJourneyCard: View {
         }
     }
 
+    private var privacySummary: String {
+#if THRUFLOW_LOCAL_BETA
+        BetaStorage.usesServer
+            ? String(localized: "テストサーバには専用の空のデータベースを使用します。コピーは送信されません。")
+            : String(localized: "このテスト版ではコピーをデバイス内だけに保存します。")
+#else
+        String(localized: "データは端末内に保存されます。iCloudが有効な場合は、Apple Accountに紐づく非公開のCloudKitデータベースを通じて同期されます。タスクや履歴がThruFlow独自のサーバーへ送信されることはありません。")
+#endif
+    }
+
     private var navigationControls: some View {
         HStack(spacing: 10) {
             if store.step != .welcome {
@@ -353,7 +379,8 @@ private struct OnboardingJourneyCard: View {
                     Image(systemName: "chevron.backward")
                         .frame(width: 24, height: 24)
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
                 .accessibilityLabel(String(localized: "戻る"))
                 .accessibilityIdentifier("onboarding.back.step.\(store.step.rawValue)")
             }
@@ -387,7 +414,7 @@ private struct OnboardingJourneyCard: View {
                 }
                 .frame(minWidth: 112)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.glassProminent)
             .controlSize(.large)
             .disabled(store.demoState.isRunning || !primaryActionIsEnabled)
             .accessibilityIdentifier(primaryButtonIdentifier)

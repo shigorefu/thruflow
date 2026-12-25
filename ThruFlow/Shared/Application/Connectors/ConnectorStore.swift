@@ -83,7 +83,11 @@ final class ConnectorStore: ObservableObject {
             process.environment["XCTestConfigurationFilePath"] != nil ||
             process.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
         self.defaults = defaults ?? (isolated ? UserDefaults(suiteName: "connectors.preview.\(UUID())")! : .standard)
+#if THRUFLOW_LOCAL_BETA
+        self.credentials = credentials ?? InMemoryConnectorCredentials()
+#else
         self.credentials = credentials ?? (isolated ? InMemoryConnectorCredentials() : ConnectorKeychain())
+#endif
         self.authorization = authorization ?? TodoistAuthorization()
         self.browser = browser ?? ConnectorWebAuthenticationFactory.make()
         self.clientFactory = clientFactory
@@ -440,6 +444,12 @@ final class ConnectorStore: ObservableObject {
     }
 
     private func begin(_ provider: ConnectorProviderID) -> Bool {
+#if THRUFLOW_LOCAL_BETA
+        if clientFactory == nil && ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            errorMessage = String(localized: "テスト版では外部サービスとの同期を停止しています。")
+            return false
+        }
+#endif
         guard busyProvider == nil else { return false }
         errorMessage = nil
         busyProvider = provider

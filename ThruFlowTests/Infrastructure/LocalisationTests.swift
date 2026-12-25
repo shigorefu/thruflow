@@ -255,7 +255,7 @@ struct LocalisationTests {
         #expect(bundle.localizedString(forKey: "設定", value: nil, table: nil) ==
             (language == "zh-Hans" ? "设置" : "設定"))
         #expect(bundle.localizedString(forKey: "CFBundleDisplayName", value: nil, table: "InfoPlist") ==
-            "ThruFlow")
+            "ThruFlow (2.0 β)")
         let permission = bundle.localizedString(
             forKey: "NSRemindersFullAccessUsageDescription", value: nil, table: "InfoPlist"
         )

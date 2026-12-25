@@ -51,7 +51,7 @@ struct TasksTodoGroup: Identifiable {
     }
 
     static func type(for todo: Todo) -> AreaType {
-        todo.taskType
+        todo.taskGroupType
     }
 
     nonisolated private static func todoSort(_ lhs: Todo, _ rhs: Todo) -> Bool {

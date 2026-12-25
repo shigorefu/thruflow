@@ -24,7 +24,7 @@ nonisolated struct HabitTodoReconciler {
     }
 
     private func isCandidate(_ todo: Todo) -> Bool {
-        HabitDefinition(todo: todo) != nil && todo.externalTaskLinkRawValue == nil &&
+        (HabitDefinition(todo: todo) != nil || todo.taskHabitOwnerID != nil) && todo.externalTaskLinkRawValue == nil &&
             !todo.isArchived && !todo.isDeleted && todo.scheduledDate != nil
     }
 
@@ -63,7 +63,7 @@ nonisolated struct HabitTodoReconciler {
     }
 
     private func occurrenceKey(_ todo: Todo) -> String {
-        let ownerKey = HabitDefinition(todo: todo)?.ownerKey ?? ""
+        let ownerKey = todo.taskHabitOwnerID.map { "task:\($0)" } ?? HabitDefinition(todo: todo)?.ownerKey ?? ""
         let day = calendar.startOfDay(for: todo.scheduledDate ?? .distantPast)
         return "\(ownerKey)|\(day.timeIntervalSinceReferenceDate)"
     }
@@ -74,6 +74,9 @@ nonisolated struct HabitTodoReconciler {
         sessions: [FlowSession],
         segments: [FlowSegment]
     ) -> Bool {
+        // A task template carries the recurrence identity. Keep it as the
+        // canonical row even when an imported duplicate has more history.
+        if lhs.isTaskHabitTemplate != rhs.isTaskHabitTemplate { return lhs.isTaskHabitTemplate }
         let lhsHistoryCount = historyCount(for: lhs, sessions: sessions, segments: segments)
         let rhsHistoryCount = historyCount(for: rhs, sessions: sessions, segments: segments)
         if lhsHistoryCount != rhsHistoryCount {

@@ -4,6 +4,14 @@ struct CloudSyncSettingsSection: View {
     @ObservedObject private var issueCenter = PersistenceIssueCenter.shared
 
     var body: some View {
+#if THRUFLOW_LOCAL_BETA
+        Section(String(localized: "データの保存先")) {
+            BetaStoragePicker()
+            if !BetaStorage.usesServer {
+                Label(String(localized: "このテスト版ではコピーをデバイス内だけに保存します。"), systemImage: "lock.shield")
+            }
+        }
+#else
         Section(String(localized: "iCloud同期")) {
             Label(statusText, systemImage: symbolName)
                 .foregroundStyle(statusColor)
@@ -14,6 +22,7 @@ struct CloudSyncSettingsSection: View {
                     .foregroundStyle(.secondary)
             }
         }
+#endif
     }
 
     private var statusText: String {

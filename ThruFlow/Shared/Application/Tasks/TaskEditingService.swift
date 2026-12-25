@@ -36,6 +36,7 @@ struct TaskEditingService {
         draft: TodoDraft,
         editing todo: Todo? = nil,
         modelContext: ModelContext,
+        dayBoundary: AppDayBoundary = .midnight,
         now: Date = .now
     ) throws -> Todo {
         let draft = effectiveDraft(draft, editing: todo)
@@ -85,6 +86,18 @@ struct TaskEditingService {
                 modelContext.insert(created)
                 savedTodo = created
             }
+#if THRUFLOW_LOCAL_BETA
+            if savedTodo.canEditTaskHabit && savedTodo.isTaskHabitTemplate != draft.repeatsDaily {
+                let today = dayBoundary.day(containing: now, calendar: .current)
+                if draft.repeatsDaily {
+                    savedTodo.habitOccurrence = true
+                    savedTodo.habitOwnerKeyRawValue = "task:\(savedTodo.id)"
+                    if savedTodo.scheduledDate == nil { savedTodo.scheduledDate = today }
+                } else {
+                    try stopDailyHabit(savedTodo, today: today, now: now, context: modelContext, journal: journal)
+                }
+            }
+#endif
             try saveChanges(modelContext)
             if savedTodo.measurement == .checkbox,
                savedTodo.externalTaskLink?.completionChanges?.contains(where: { !previousCompletionIDs.contains($0.id) }) == true {
@@ -96,6 +109,30 @@ struct TaskEditingService {
             throw error
         }
     }
+
+#if THRUFLOW_LOCAL_BETA
+    private func stopDailyHabit(
+        _ template: Todo, today: Date, now: Date, context: ModelContext, journal: EditorMutationJournal
+    ) throws {
+        let owner = "task:\(template.id)"
+        let daily = "daily:\(template.id)"
+        let matches = FetchDescriptor<Todo>(predicate: #Predicate {
+            $0.habitOwnerKeyRawValue == owner || $0.habitOwnerKeyRawValue == daily
+        })
+        for occurrence in try context.fetch(matches) {
+            guard occurrence.id != template.id, occurrence.taskHabitOwnerID == template.id,
+                  let date = occurrence.scheduledDate, date > today, !Calendar.current.isDate(date, inSameDayAs: today),
+                  !occurrence.isDeleted, !occurrence.isArchived, !occurrence.isCompleted,
+                  occurrence.actualProgress == 0, occurrence.recordedFocusSeconds == 0,
+                  (occurrence.flowSessions?.isEmpty ?? true), (occurrence.flowSegments?.isEmpty ?? true)
+            else { continue }
+            journal.capture(occurrence)
+            occurrence.softDelete(now: now)
+        }
+        template.habitOccurrence = false
+        template.habitOwnerKeyRawValue = nil
+    }
+#endif
 
     private func effectiveDraft(_ draft: TodoDraft, editing todo: Todo?) -> TodoDraft {
         guard let todo, todo.isHabitOccurrence else { return draft }

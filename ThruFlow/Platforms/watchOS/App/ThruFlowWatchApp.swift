@@ -69,6 +69,9 @@ struct ThruFlowWatchApp: App {
                         activeFlowStore.endSynchronization()
                     }
                 }
+#if THRUFLOW_LOCAL_BETA
+                .betaWorkspace(modelContainer)
+#endif
         }
         .modelContainer(modelContainer)
     }

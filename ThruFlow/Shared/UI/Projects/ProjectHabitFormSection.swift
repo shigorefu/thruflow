@@ -85,46 +85,61 @@ struct ProjectHabitFormSection: View {
                 Text(settings.goalSchedule == .weekdays
                      ? String(localized: "取り組む曜日") : String(localized: "任意: 曜日も選べます"))
                     .font(.footnote).foregroundStyle(.secondary)
-                HStack(spacing: 7) {
-                    ForEach(GoalWeekday.allCases) { weekday in
-                        weekdayButton(weekday)
-                    }
-                }
+                WeekdayButtons(mask: Binding(
+                    get: { settings.weekdayMask ?? 0 },
+                    set: { settings.weekdayMask = $0 }
+                ))
             }
         }
-    }
-
-    @ViewBuilder
-    private func weekdayButton(_ weekday: GoalWeekday) -> some View {
-        let selection = weekdaySelection(weekday)
-#if os(macOS)
-        Toggle(weekday.displayName, isOn: selection)
-            .toggleStyle(.button)
-            .frame(maxWidth: .infinity)
-#else
-        Button { selection.wrappedValue.toggle() } label: {
-            Text(weekday.displayName)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(selection.wrappedValue ? Color.white : Color.primary)
-                .frame(maxWidth: .infinity, minHeight: 34)
-                .background(selection.wrappedValue ? Color.accentColor : Color.primary.opacity(0.06), in: Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selection.wrappedValue ? .isSelected : [])
-#endif
-    }
-
-    private func weekdaySelection(_ weekday: GoalWeekday) -> Binding<Bool> {
-        Binding(get: { (settings.weekdayMask ?? 0) & weekday.rawValue != 0 }, set: { selected in
-            let mask = settings.weekdayMask ?? 0
-            settings.weekdayMask = selected ? mask | weekday.rawValue : mask & ~weekday.rawValue
-        })
     }
 
     private var minimumRestDaysBinding: Binding<Int> {
         Binding(
             get: { settings.minimumRestDays ?? 0 },
             set: { settings.minimumRestDays = $0 }
+        )
+    }
+}
+
+/// Each day is an independent system toggle. Wrap before shrinking its label.
+struct WeekdayButtons: View {
+    @Binding var mask: Int
+
+    var body: some View {
+        let days = GoalWeekday.allCases
+        ViewThatFits(in: .horizontal) {
+            row(days[...]).fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 6) {
+                row(days.prefix(4))
+                row(days.dropFirst(4))
+            }
+        }
+        .toggleStyle(.button)
+        .buttonStyle(.bordered)
+    }
+
+    private func row(_ days: ArraySlice<GoalWeekday>) -> some View {
+        HStack(spacing: 4) {
+            ForEach(days) { day in
+                Toggle(isOn: selection(for: day)) {
+                    Text(day.displayName)
+                        .lineLimit(1)
+#if os(macOS)
+                        .frame(minWidth: 20, minHeight: 22)
+#else
+                        .font(.caption)
+                        .frame(minWidth: 24, minHeight: 34)
+#endif
+                }
+                .accessibilityLabel(day.displayName)
+            }
+        }
+    }
+
+    private func selection(for day: GoalWeekday) -> Binding<Bool> {
+        Binding(
+            get: { mask & day.rawValue != 0 },
+            set: { mask = $0 ? mask | day.rawValue : mask & ~day.rawValue }
         )
     }
 }

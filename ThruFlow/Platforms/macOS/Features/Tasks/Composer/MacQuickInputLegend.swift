@@ -39,7 +39,7 @@ struct MacQuickInputLegend: View {
         }
         .foregroundStyle(.secondary)
         .padding(10)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 9))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 9))
         .overlay {
             RoundedRectangle(cornerRadius: 9)
                 .strokeBorder(Color.primary.opacity(0.1))

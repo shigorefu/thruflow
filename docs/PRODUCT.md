@@ -7,6 +7,24 @@ a flexible Pomodoro timer, History and Statistics. No ThruFlow account is requir
 Area -> optional Project -> Task -> Flow -> focused time -> progress -> statistics
 ```
 
+## 2.0.0 preview
+
+The preview continues the 1.5.5 app and its existing navigation, editors,
+timer, History, Statistics and settings. All clients require OS 26. The
+following changes take precedence over the 1.x description below.
+
+- Optional Areas in a copied database become ordinary Areas. Tasks retain
+  their UUIDs, progress and history. Daily repetition can be enabled on a
+  manual Task. Existing Area and Project schedules continue to operate.
+- Select Flow or an elapsed-time Activity at the top of the timer. Sleep,
+  meals and entertainment are provided. Users can add activities with an
+  optional Area and see their history. The Activities panel remains available
+  under Areas and on the Watch dashboard.
+- The preview defaults to an independent device copy. The regular mode
+  requires a provisioned test server and takes effect on restart. The
+  preview keeps copies off iCloud and excludes external connector writes
+  and the production notification service. See [Data model](DATA_MODEL.md).
+
 ## Organizing work
 
 Areas represent ongoing responsibilities, such as Work or Study. Their types

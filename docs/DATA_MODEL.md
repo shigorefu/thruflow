@@ -1,5 +1,28 @@
 # ThruFlow Data Model
 
+## 2.0.0 preview isolation
+
+The preview uses separate app and extension identifiers, preferences, URLs
+and a beta App Group. Both stores use `cloudKitDatabase: .none`. The six
+1.x entities retain their names. The preview also has `DayActivity` and
+`ActivityInterval`, linked by activity UUID. Open intervals have no end date.
+Task Habit owner keys use `task:<UUID>` for the original and `daily:<UUID>`
+for generated Tasks. Existing Project and Area keys remain valid.
+
+Local mode accepts a one-time exported `ProductionPreview-import.store` in
+the beta app's Application Support directory. The importer stages a copy,
+opens a new private generation, converts legacy Optional Areas and clears
+the old optional flag on imported Tasks. It publishes a marker only after
+success. Relaunch opens that generation. The export stays untouched.
+Without a valid import the beta can use its independent store.
+
+Regular mode starts with a fresh in-memory store and hydrates it from the
+[loopback server](../server/workspace/README.md) before presenting editors.
+Both export and restore reject disk containers. Changing the mode requires
+relaunch and never copies data from one mode to the other.
+
+## 1.x production store
+
 This document is the canonical inventory of persisted application data. ThruFlow uses one SwiftData schema on macOS and iOS. Signed application runs synchronize its local store through the private CloudKit database; tests and the documented local-only escape hatch do not use CloudKit.
 
 ## Persistence Rules

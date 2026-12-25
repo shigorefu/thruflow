@@ -10,6 +10,86 @@ nonisolated enum BetaProductionSnapshot {
         case sqlite(Int32)
     }
 
+    static func privateDirectory(in support: URL) throws -> URL {
+        guard support.isFileURL else { throw SnapshotError.invalidLocation }
+        var directory = support.appendingPathComponent("ThruFlow-beta200", isDirectory: true)
+        let files = FileManager.default
+        try files.createDirectory(at: directory, withIntermediateDirectories: true,
+                                  attributes: [.posixPermissions: 0o700])
+        let values = try directory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard values.isDirectory == true, values.isSymbolicLink != true else {
+            throw SnapshotError.invalidLocation
+        }
+        var resources = URLResourceValues()
+        resources.isExcludedFromBackup = true
+        try directory.setResourceValues(resources)
+        return directory
+    }
+
+    static func existingCopy(in directory: URL) throws -> URL? {
+        let marker = directory.appendingPathComponent("current")
+        guard FileManager.default.fileExists(atPath: marker.path) else { return nil }
+        guard let id = UUID(uuidString: try String(contentsOf: marker, encoding: .utf8)) else {
+            throw SnapshotError.invalidLocation
+        }
+        let generation = directory.appendingPathComponent(id.uuidString, isDirectory: true)
+        let copy = generation.appendingPathComponent("default.store")
+        guard try generation.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true,
+              try copy.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+            throw SnapshotError.invalidLocation
+        }
+        return copy
+    }
+
+    /// Publish only after SwiftData has opened the copy and saved any conversions.
+    /// Moving a small marker keeps the URL of the open SQLite database stable.
+    static func commit(copy: URL, in directory: URL) throws {
+        let generation = copy.deletingLastPathComponent()
+        let marker = generation.appendingPathComponent("current")
+        try Data(generation.lastPathComponent.utf8).write(to: marker, options: .withoutOverwriting)
+        try FileManager.default.moveItem(at: marker, to: directory.appendingPathComponent("current"))
+    }
+
+    /// Even a read-only SQLite open can update a WAL shared-memory file. Copy
+    /// the exported files first and let SQLite rebuild the index only in staging.
+    static func stageImport(source: URL, in directory: URL) throws -> URL {
+        let files = FileManager.default
+        let staging = directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try files.createDirectory(at: staging, withIntermediateDirectories: false)
+        defer { try? files.removeItem(at: staging) }
+        let staged = staging.appendingPathComponent("staged.store")
+        let wal = URL(fileURLWithPath: source.path + "-wal")
+        let journal = URL(fileURLWithPath: source.path + "-journal")
+        func stamps() throws -> [URLResourceValues?] {
+            try [source, wal, journal].map { url in
+                guard files.fileExists(atPath: url.path) else { return nil }
+                let values = try URL(fileURLWithPath: url.path).resourceValues(
+                    forKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey]
+                )
+                guard values.isRegularFile == true else { throw SnapshotError.invalidLocation }
+                return values
+            }
+        }
+        let before = try stamps()
+        guard before[0] != nil, before[2] == nil else { throw SnapshotError.invalidLocation }
+        try files.copyItem(at: source, to: staged)
+        if before[1] != nil {
+            try files.copyItem(at: wal, to: URL(fileURLWithPath: staged.path + "-wal"))
+        }
+        let after = try stamps()
+        guard zip(before, after).allSatisfy({
+            $0?.fileSize == $1?.fileSize && $0?.contentModificationDate == $1?.contentModificationDate
+        }) else { throw SnapshotError.invalidLocation }
+
+        try withDatabase(at: staged, flags: SQLITE_OPEN_READONLY) { database in
+            let sql = "SELECT ZID FROM ZDIRECTION LIMIT 0; SELECT ZID FROM ZTODO LIMIT 0"
+            guard sqlite3_exec(database, sql, nil, nil, nil) == SQLITE_OK else {
+                throw SnapshotError.sqlite(sqlite3_errcode(database))
+            }
+        }
+        return try prepare(source: staged, in: directory)
+    }
+
     static func prepare(source: URL, in directory: URL) throws -> URL {
         let files = FileManager.default
         guard source.isFileURL, directory.isFileURL else {

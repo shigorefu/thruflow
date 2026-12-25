@@ -24,6 +24,7 @@ struct TodoFormView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.appDayBoundary) private var dayBoundary
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @Query(sort: \Area.name, order: .forward) private var areas: [Area]
@@ -265,6 +266,11 @@ struct TodoFormView: View {
 
     private var classificationSection: some View {
         Section(String(localized: "基本")) {
+#if THRUFLOW_LOCAL_BETA
+            if editedTodo?.canEditTaskHabit ?? true {
+                Toggle(String(localized: "毎日の習慣にする"), isOn: $draft.repeatsDaily)
+            }
+#endif
             if isHabitTodoEdit {
                 LabeledContent(String(localized: "種類"), value: draft.measurement.displayName)
             } else {
@@ -510,7 +516,8 @@ struct TodoFormView: View {
             let todo = try editingService.save(
                 draft: draft,
                 editing: editedTodo,
-                modelContext: modelContext
+                modelContext: modelContext,
+                dayBoundary: dayBoundary
             )
             onSave?(todo)
             dismiss()

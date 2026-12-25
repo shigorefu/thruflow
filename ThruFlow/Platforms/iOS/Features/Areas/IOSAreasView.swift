@@ -29,7 +29,7 @@ struct IOSAreasView: View {
     }
 
     private var groupOrder: [AreaType] {
-        AreaGroupOrder.decode(groupOrderRaw)
+        AreaGroupOrder.visibleOrder(from: groupOrderRaw)
     }
 
     private var board: IOSAreaBoardSnapshot? {
@@ -90,6 +90,9 @@ struct IOSAreasView: View {
             Text(saveErrorMessage ?? "")
         }
         .toolbar {
+#if THRUFLOW_LOCAL_BETA
+            ToolbarItem(placement: .topBarTrailing) { DayActivityButton() }
+#endif
             ToolbarItem(placement: .topBarLeading) {
                 Menu {
                     Toggle(String(localized: "アーカイブ済み"), isOn: $showingArchived)

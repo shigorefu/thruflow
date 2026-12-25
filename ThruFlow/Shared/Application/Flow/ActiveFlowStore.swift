@@ -239,6 +239,7 @@ final class ActiveFlowStore: ObservableObject {
         let pendingBreak: FlowBreak?
         do {
             pendingBreak = try eligiblePendingBreak(modelContext: modelContext, at: now)
+            try DayActivityService.closeOpen(in: modelContext, at: now)
         } catch {
             PersistenceIssueCenter.shared.report(error, operation: .dataLoad)
             return
@@ -285,6 +286,7 @@ final class ActiveFlowStore: ObservableObject {
             didApplyProgress = false
             return
         }
+        TimerFeedback.play(.start, defaults: defaults)
         notifications.requestAuthorizationIfNeeded()
         replaceNotifications(for: state, now: now)
         lastAppliedRuntimeVersion = session.runtimeVersion
@@ -990,6 +992,7 @@ final class ActiveFlowStore: ObservableObject {
             lastAppliedRuntimeVersion = session.runtimeVersion
             replaceNotifications(for: state, now: pending.changedAt)
             synchronizeLiveActivity(now: pending.changedAt, publishesCommittedMode: true)
+            TimerFeedback.play(.change, defaults: defaults)
         }
         persistConfiguration()
         return true
@@ -1005,13 +1008,20 @@ final class ActiveFlowStore: ObservableObject {
         guard flushPendingModeChange() else { return }
         guard let timerState else { return }
         if timerState.phase == .breakTime {
-            _ = completeBreak(modelContext: modelContext, now: now)
+            if completeBreak(modelContext: modelContext, now: now) {
+                TimerFeedback.play(.stop, defaults: defaults)
+            }
             return
         }
 
-        guard !discardShortFlowIfNeeded(timerState, modelContext: modelContext, now: now) else { return }
+        guard !discardShortFlowIfNeeded(timerState, modelContext: modelContext, now: now) else {
+            if self.timerState == nil { TimerFeedback.play(.stop, defaults: defaults) }
+            return
+        }
         stateBeforeResultPrompt = timerState
-        _ = apply(engine.finish(timerState, now: now), modelContext: modelContext, now: now)
+        if apply(engine.finish(timerState, now: now), modelContext: modelContext, now: now) {
+            TimerFeedback.play(.stop, defaults: defaults)
+        }
     }
 
     func destroy(modelContext: ModelContext, now: Date = .now) {

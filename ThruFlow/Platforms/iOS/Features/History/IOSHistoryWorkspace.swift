@@ -391,15 +391,9 @@ struct IOSHistoryWorkspace: View {
 
     private var modeMenu: some View {
         Menu {
-            ForEach(DayHistoryMode.allCases) { mode in
-                Button {
-                    selectedMode = mode
-                } label: {
-                    if selectedMode == mode {
-                        Label(mode.displayName, systemImage: "checkmark").labelStyle(.titleAndIcon)
-                    } else {
-                        Text(mode.displayName)
-                    }
+            Picker(String(localized: "履歴表示"), selection: $selectedMode) {
+                ForEach(DayHistoryMode.allCases) { mode in
+                    Text(mode.displayName).tag(mode)
                 }
             }
         } label: {

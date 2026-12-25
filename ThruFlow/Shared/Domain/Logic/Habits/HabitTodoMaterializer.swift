@@ -33,6 +33,19 @@ struct HabitTodoMaterializer {
         // Supplied windows remain conservative; lightweight updates still repair
         // imported collisions even when no full reconciliation was requested.
         let hasCompleteTodos = knownTodos == nil || knownTodosAreComplete
+        let today = dayBoundary.day(containing: now, calendar: calendar)
+        let normalizedDates = uniqueDays(dates).sorted()
+#if THRUFLOW_LOCAL_BETA
+        if !hasCompleteTodos {
+            // Flow queries a bounded window. A completed template may be older
+            // than that window, and a sibling may already exist on disk.
+            let extra = try supplementalTaskHabits(days: normalizedDates, today: today, in: modelContext)
+            if !extra.isEmpty {
+                let present = Set(todos.map(\.id))
+                todos.append(contentsOf: extra.filter { !present.contains($0.id) })
+            }
+        }
+#endif
         let needsConservativeReconciliation = reconcilesDuplicates && !hasCompleteTodos
         if needsConservativeReconciliation || HabitTodoReconciler(calendar: calendar).hasDuplicateOccurrences(in: todos) {
             let sessions = try modelContext.fetch(FetchDescriptor<FlowSession>())
@@ -88,8 +101,12 @@ struct HabitTodoMaterializer {
 
         var knownTodos = todos.filter { !$0.isDeleted && (!$0.isArchived || $0.isCompleted) }
         var nextSortIndex = (knownTodos.map(\.sortIndex).min() ?? 0) - 1
-        let today = dayBoundary.day(containing: now, calendar: calendar)
-        let normalizedDates = uniqueDays(dates).sorted()
+#if THRUFLOW_LOCAL_BETA
+        if generateTaskHabits(
+            from: knownTodos, days: normalizedDates, today: today, now: now,
+            nextSortIndex: &nextSortIndex, in: modelContext
+        ) { changed = true }
+#endif
         let planner = RequiredTodoPlanner(calendar: calendar, dayBoundary: dayBoundary)
         let projects = try modelContext.fetch(FetchDescriptor<Project>())
         let activeHabits = (areas.map { HabitDefinition(area: $0) } +
@@ -135,6 +152,60 @@ struct HabitTodoMaterializer {
         }
         return changed
     }
+
+#if THRUFLOW_LOCAL_BETA
+    /// Fetch roots even when old or completed. Child rows have a distinct
+    /// prefix so a one-day dashboard never needs the entire recurrence history.
+    func supplementalTaskHabits(days: [Date], today: Date, in context: ModelContext) throws -> [Todo] {
+        guard let start = days.first(where: { $0 >= today }), let last = days.last,
+              let end = calendar.date(byAdding: .day, value: 1, to: last) else { return [] }
+        let missing = Date.distantPast
+        let descriptor = FetchDescriptor<Todo>(predicate: #Predicate { todo in
+            todo.deletedAt == nil && todo.archivedAt == nil && (
+                todo.habitOwnerKeyRawValue?.contains("task:") == true ||
+                (todo.habitOwnerKeyRawValue?.contains("daily:") == true &&
+                    (todo.scheduledDate ?? missing) >= start && (todo.scheduledDate ?? missing) < end)
+            )
+        })
+        return try context.fetch(descriptor)
+    }
+
+    private func generateTaskHabits(
+        from todos: [Todo], days: [Date], today: Date, now: Date,
+        nextSortIndex: inout Int, in context: ModelContext
+    ) -> Bool {
+        guard days.contains(where: { $0 >= today }) else { return false }
+        var occupied: [UUID: Set<Date>] = [:]
+        var templates: [Todo] = []
+        for todo in todos {
+            guard let owner = todo.taskHabitOwnerID, let day = todo.scheduledDate else { continue }
+            occupied[owner, default: []].insert(calendar.startOfDay(for: day))
+            if todo.isTaskHabitTemplate && !todo.isDeleted && !todo.isArchived { templates.append(todo) }
+        }
+        var changed = false
+        for template in templates {
+            guard let area = template.area, !area.isArchived, template.project?.isCompleted != true,
+                  let first = template.scheduledDate else { continue }
+            let earliest = max(today, calendar.startOfDay(for: first))
+            for day in days where day >= earliest {
+                guard occupied[template.id, default: []].insert(day).inserted else { continue }
+                let next = Todo(
+                    title: template.title, notes: template.notes, hashtags: template.hashtags,
+                    area: area, project: template.project, habitOccurrence: true,
+                    measurement: template.measurement, priority: template.priority,
+                    plannedAmount: template.plannedAmount, scheduledDate: day,
+                    scheduledTimeMinutes: template.scheduledTimeMinutes, reminderEnabled: template.reminderEnabled,
+                    sortIndex: nextSortIndex, createdAt: now, updatedAt: now
+                )
+                next.habitOwnerKeyRawValue = "daily:\(template.id)"
+                context.insert(next)
+                nextSortIndex -= 1
+                changed = true
+            }
+        }
+        return changed
+    }
+#endif
 
     private func uniqueDays(_ dates: [Date]) -> [Date] {
         var seen = Set<Date>()

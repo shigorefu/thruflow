@@ -88,6 +88,11 @@ struct ProductWidgetSnapshotStore {
         self.defaults = defaults
     }
 
+    func clearWorkspace() {
+        defaults?.removeObject(forKey: Self.tasksKey)
+        defaults?.removeObject(forKey: Self.dotsKey)
+    }
+
     func saveTasks(_ snapshot: TasksWidgetSnapshot) {
         save(snapshot, key: Self.tasksKey)
     }

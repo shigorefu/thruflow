@@ -11,6 +11,27 @@ import Testing
 
 @MainActor
 struct FlowDashboardTests {
+#if THRUFLOW_LOCAL_BETA
+    @Test func dashboardFoldsLegacyOptionalTasksIntoStandardWithoutChangingHistory() {
+        let legacy = Area(name: "Legacy", type: .nice)
+        let ordinary = Area(name: "Ordinary", type: .neutral)
+        let today = Date.now
+        let first = Todo(title: "A", area: legacy, scheduledDate: today, sortIndex: 0)
+        let second = Todo(title: "B", area: ordinary, scheduledDate: today, sortIndex: 1)
+        let inbox = DefaultAreas.makeTaskInbox()
+        let habit = Todo(title: "C", area: inbox, habitOccurrence: true, scheduledDate: today)
+        habit.habitOwnerKeyRawValue = "task:\(habit.id)"
+        #expect(habit.taskGroupType == .habit)
+        let groups = FlowDashboardTodoGroupBuilder(calendar: .current, dayBoundary: .midnight)
+            .build(from: [second, habit, first])
+        #expect(groups.standard.map(\.id) == [first.id, second.id])
+        #expect(groups.habits.map(\.id) == [habit.id])
+        #expect(groups.nice.isEmpty)
+        #expect(legacy.type == .nice)
+        #expect(first.taskType == .nice && first.taskGroupType == .neutral)
+    }
+#endif
+
     private var calendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!

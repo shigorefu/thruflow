@@ -137,6 +137,9 @@ struct ThruFlowApp: App {
                         ReviewRequestGate()
                     }
                 }
+#if THRUFLOW_LOCAL_BETA
+                .betaWorkspace(sharedModelContainer)
+#endif
         }
         .modelContainer(sharedModelContainer)
         .defaultSize(width: 1_280, height: 800)
@@ -150,6 +153,9 @@ struct ThruFlowApp: App {
                 .appSettingsEnvironment(settings)
                 .defaultAppStorage(appDefaults)
                 .persistenceIssuePresenter()
+#if THRUFLOW_LOCAL_BETA
+                .betaWorkspace(sharedModelContainer)
+#endif
         }
         .modelContainer(sharedModelContainer)
         .defaultSize(width: 620, height: 700)
@@ -170,6 +176,9 @@ struct ThruFlowApp: App {
                         calendar: settings.effectiveCalendar
                     )
                 }
+#if THRUFLOW_LOCAL_BETA
+                .betaWorkspace(sharedModelContainer)
+#endif
         } label: {
             MacOSFlowMenuBarLabel()
                 .environmentObject(activeFlowStore)
@@ -183,6 +192,9 @@ struct ThruFlowApp: App {
                 .environmentObject(onboarding)
                 .appSettingsEnvironment(settings)
                 .defaultAppStorage(appDefaults)
+#if THRUFLOW_LOCAL_BETA
+                .betaWorkspace(sharedModelContainer)
+#endif
         }
         .modelContainer(sharedModelContainer)
     }

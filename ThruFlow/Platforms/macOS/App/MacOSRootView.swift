@@ -311,7 +311,7 @@ struct MacOSRootView: View {
     }
 
     private func openWidgetURL(_ url: URL) {
-        guard url.scheme == "thruflow" else { return }
+        guard url.scheme == "thruflow-beta200" else { return }
         selection = switch url.host {
         case "flow": .flow
         case "tasks": .tasks

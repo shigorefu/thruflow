@@ -10,7 +10,7 @@ struct AreaGroup: Identifiable {
     var id: String { type.rawValue }
 
     static func order(from rawValue: String) -> [AreaType] {
-        AreaGroupOrder.decode(rawValue)
+        AreaGroupOrder.visibleOrder(from: rawValue)
     }
 
     var title: String {

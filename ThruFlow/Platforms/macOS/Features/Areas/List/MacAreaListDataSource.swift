@@ -22,15 +22,16 @@ struct MacAreaBoardSnapshot {
     let groups: [AreaGroup]
 
     init(areas: [Area], order: [AreaType]) {
+        func group(_ area: Area) -> AreaType { AreaGroupOrder.group(for: area.type, in: order) }
         self.areas = areas.sorted { lhs, rhs in
             if lhs.sortIndex != rhs.sortIndex { return lhs.sortIndex < rhs.sortIndex }
-            if lhs.type != rhs.type {
-                return (order.firstIndex(of: lhs.type) ?? order.count)
-                    < (order.firstIndex(of: rhs.type) ?? order.count)
+            if group(lhs) != group(rhs) {
+                return (order.firstIndex(of: group(lhs)) ?? order.count)
+                    < (order.firstIndex(of: group(rhs)) ?? order.count)
             }
             return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
         }
-        let byType = Dictionary(grouping: self.areas, by: \.type)
+        let byType = Dictionary(grouping: self.areas, by: group)
         groups = order.map { AreaGroup(type: $0, areas: byType[$0] ?? []) }
     }
 }

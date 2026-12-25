@@ -54,7 +54,13 @@ struct MacSettingsDataSection: View {
                 resetAppData()
             }
         } message: {
+#if THRUFLOW_LOCAL_BETA
+            Text(BetaStorage.usesServer
+                 ? String(localized: "テストサーバ上のすべてのデータを削除します。元のデータと設定は変更されません。")
+                 : String(localized: "この端末のテスト用データをすべて削除します。元のデータと設定は変更されません。"))
+#else
             Text(String(localized: "タスク、分野、集中履歴、メモが、iCloudで同期しているすべての端末から削除されます。この端末の設定は残ります。この操作は取り消せません。"))
+#endif
         }
     }
 

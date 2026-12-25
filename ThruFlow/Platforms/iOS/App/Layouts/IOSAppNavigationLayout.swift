@@ -6,24 +6,13 @@ import SwiftUI
 /// when the system switches between compact and expanded presentation.
 struct IOSAppNavigationLayout<Destination: View>: View {
     @Binding var selection: IOSAppRoute
-    @Binding var compactColumn: NavigationSplitViewColumn
     let openConnectors: () -> Void
     let openSettings: () -> Void
     @ViewBuilder let destination: (IOSAppRoute) -> Destination
 
     var body: some View {
-        if #available(iOS 18.0, *) {
-            IOSAppAdaptiveTabsLayout(selection: $selection, destination: destination) {
-                sidebarActions(minimumHeight: 44)
-            }
-        } else {
-            IOSAppLegacyNavigationLayout(
-                selection: $selection,
-                compactColumn: $compactColumn,
-                destination: destination
-            ) {
-                sidebarActions()
-            }
+        IOSAppAdaptiveTabsLayout(selection: $selection, destination: destination) {
+            sidebarActions(minimumHeight: 44)
         }
     }
 
@@ -68,15 +57,7 @@ struct IOSAppTabContentLayout<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        if #available(iOS 26.0, *) {
-            content()
-                .toolbarBackgroundVisibility(.hidden, for: .tabBar)
-                .scrollEdgeEffectHidden(true, for: .bottom)
-        } else if #available(iOS 18.0, *) {
-            content().toolbarBackgroundVisibility(.hidden, for: .tabBar)
-        } else {
-            content().toolbarBackground(.hidden, for: .tabBar)
-        }
+        content()
     }
 }
 #endif

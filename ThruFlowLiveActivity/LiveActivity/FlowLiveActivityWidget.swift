@@ -62,6 +62,6 @@ struct FlowLiveActivityWidget: Widget {
 }
 
 private enum FlowLiveActivityView {
-    static let openURL = URL(string: "thruflow://flow")!
+    static let openURL = URL(string: "thruflow-beta200://flow")!
 }
 #endif

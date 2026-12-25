@@ -183,6 +183,15 @@ final class Todo {
         isHabitOccurrence ? .habit : (area?.type == .nice ? .nice : .neutral)
     }
 
+    /// A task has exactly one visible group, including daily Habits in Inbox.
+    var taskGroupType: AreaType {
+#if THRUFLOW_LOCAL_BETA
+        taskType == .habit ? .habit : .neutral
+#else
+        taskType
+#endif
+    }
+
     var measurement: TodoMeasurement {
         get { TodoMeasurement(rawValue: measurementRawValue) ?? .checkbox }
         set { measurementRawValue = newValue.rawValue }

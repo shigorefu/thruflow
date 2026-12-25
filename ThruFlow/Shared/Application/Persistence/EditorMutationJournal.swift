@@ -25,6 +25,8 @@ final class EditorMutationJournal {
         remember(todo, \.measurementRawValue)
         remember(todo, \.priorityRawValue)
         remember(todo, \.isRoomIfPossible)
+        remember(todo, \.habitOccurrence)
+        remember(todo, \.habitOwnerKeyRawValue)
         remember(todo, \.plannedAmount)
         remember(todo, \.actualProgress)
         remember(todo, \.statusRawValue)

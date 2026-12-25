@@ -278,6 +278,7 @@ struct FlowMiniPlayerView: View {
         let timerRingColor = self.timerRingColor
         return FlowTimerPanelShell(
             style: .dashboard,
+            offersActivities: true,
             timerAccessibilityLabel: String(localized: "Flowタイマー")
         ) {
             FlowPlayerTimeline(displaySchedule) { tick in

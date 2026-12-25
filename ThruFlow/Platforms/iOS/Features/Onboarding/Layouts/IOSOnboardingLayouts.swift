@@ -41,6 +41,7 @@ struct IOSOnboardingTaskLayout<Composer: View>: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(false)
     }
 }

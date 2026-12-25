@@ -37,6 +37,6 @@
 	<key>WKApplication</key>
 	<true/>
 	<key>WKCompanionAppBundleIdentifier</key>
-	<string>com.shigorefu.thruflow</string>
+	<string>com.shigorefu.thruflow.beta200</string>
 </dict>
 </plist>

@@ -41,7 +41,7 @@ struct AreaFormView: View {
     @State private var isShowingHabitPauseDateSheet = false
     @State private var habitPauseEndDate = Date.now
 
-    private let typeOptions: [AreaType] = [.neutral, .habit, .nice]
+    private let typeOptions: [AreaType] = [.neutral, .habit]
 
     init(
         mode: Mode,

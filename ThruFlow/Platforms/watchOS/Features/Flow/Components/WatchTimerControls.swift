@@ -27,14 +27,17 @@ struct WatchTimerControls: View {
                 .disabled(!canSeek)
                 .accessibilityLabel(String(localized: "残り時間を5分短縮"))
 
-                Button(action: primaryAction) {
-                    Image(systemName: primarySymbol)
-                        .font(.body.weight(.bold))
-                        .foregroundStyle(.white)
-                        .frame(width: primarySize, height: primarySize)
-                        .background(primaryTint, in: Circle())
-                }
-                .buttonStyle(.plain)
+                TimerTransportButton(
+                    symbol: primarySymbol,
+                    font: .body.weight(.bold),
+                    replacesSymbol: true,
+                    action: primaryAction
+                )
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.circle)
+                .tint(primaryTint)
+                .controlSize(isCompact ? .small : .regular)
+                .frame(width: primarySize, height: primarySize)
                 .disabled(selectedArea == nil)
                 .accessibilityLabel(primaryActionTitle)
 
@@ -48,9 +51,9 @@ struct WatchTimerControls: View {
             HStack(spacing: spacing) {
                 timerButton(
                     "trash.fill",
+                    size: secondarySize,
                     role: .destructive,
-                    tint: .red,
-                    size: secondarySize
+                    tint: .red
                 ) {
                     activeFlowStore.destroy(modelContext: modelContext)
                 }
@@ -68,11 +71,7 @@ struct WatchTimerControls: View {
                 .disabled(activeFlowStore.timerState == nil)
                 .accessibilityLabel(String(localized: "Flowを停止して保存"))
 
-                timerButton(
-                    "cup.and.saucer.fill",
-                    size: secondarySize,
-                    symbolEffectValue: restButtonReactionSequence
-                ) {
+                timerButton("cup.and.saucer.fill", size: secondarySize) {
                     restButtonReactionSequence &+= 1
                     activeFlowStore.requestBreakMemo(modelContext: modelContext)
                     showsMemo = activeFlowStore.isAwaitingBreakMemo
@@ -139,21 +138,17 @@ struct WatchTimerControls: View {
 
     private func timerButton(
         _ systemName: String,
+        size: CGFloat,
         role: ButtonRole? = nil,
         tint: Color = .secondary,
-        size: CGFloat = 28,
-        symbolEffectValue: Int = 0,
         action: @escaping () -> Void
     ) -> some View {
-        Button(role: role, action: action) {
-            Image(systemName: systemName)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(tint)
-                .symbolEffect(.bounce, value: symbolEffectValue)
-                .frame(width: size, height: size)
-                .background(Color.primary.opacity(0.055), in: Circle())
-        }
-        .buttonStyle(.plain)
+        TimerTransportButton(symbol: systemName, font: .caption.weight(.semibold), role: role, action: action)
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .controlSize(.mini)
+            .foregroundStyle(tint)
+            .frame(width: size, height: size)
     }
 }
 #endif

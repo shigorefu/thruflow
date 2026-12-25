@@ -2303,3 +2303,14 @@ superseded requests. Skip past-only navigation when the last successful
 request matches every input except dates. Initial reconciliation and revisions
 from saves, imports or a new logical day still run. Only the Tasks day strip
 opts into adjacent-day animation on iOS 18 and later.
+
+## 2.0.0 isolated preview — 2026-12-25
+
+Accepted for the preview. Evolve the 1.5.5 clients in place, targeting OS 26
+on iPhone/iPad, Mac and Watch. Use native controls for selection and
+retain platform navigation. Keep the app-owned timer independent of the
+visible ribbon. Add independent Activities, daily Task Habits and optional
+timer feedback. Convert legacy Optional work only on a private copy.
+Preserve the 1.x store and schema. Production imports stay on the device.
+The separate test service starts empty. See [Product](PRODUCT.md),
+[Data model](DATA_MODEL.md) and [CloudKit](CLOUDKIT.md).

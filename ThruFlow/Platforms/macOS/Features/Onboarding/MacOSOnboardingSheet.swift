@@ -42,8 +42,7 @@ struct MacOSOnboardingSheet: View {
                         Button(String(localized: "ガイドをスキップ")) {
                             onboarding.skip()
                         }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
+                        .buttonStyle(.glass)
                     }
 
                     QuickTodoCreationPopover(

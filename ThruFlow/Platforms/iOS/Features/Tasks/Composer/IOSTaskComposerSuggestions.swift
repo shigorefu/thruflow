@@ -41,7 +41,7 @@ struct IOSTaskComposerQuickInputLegend: View {
         }
         .foregroundStyle(.secondary)
         .padding(11)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14))
     }
 
     private func legendItem(_ shortcut: String, _ label: String) -> some View {
@@ -91,7 +91,7 @@ struct IOSTaskComposerAutocompletePanel: View {
                 }
             }
         }
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14))
     }
 }
 

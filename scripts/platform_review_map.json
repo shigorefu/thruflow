@@ -17,7 +17,11 @@
       "triggers": [
         "ThruFlow/Platforms/macOS/Features/Flow",
         "ThruFlow/Platforms/iOS/Features/Flow",
-        "ThruFlow/Platforms/watchOS/Features/Flow"
+        "ThruFlow/Platforms/watchOS/Features/Flow",
+        "ThruFlow/Shared/UI/Flow/DayActivityPanel.swift",
+        "ThruFlow/Shared/UI/Flow/Timer",
+        "ThruFlow/Shared/Application/Flow/DayActivityService.swift",
+        "ThruFlow/Shared/Application/Flow/TimerFeedback.swift"
       ],
       "review": [
         "ThruFlow/Platforms/macOS/Features/Flow",
@@ -26,6 +30,8 @@
         "ThruFlow/Shared/Domain/Logic/Flow/FlowDashboardBuilder.swift",
         "ThruFlow/Platforms/watchOS/Features/Flow",
         "ThruFlow/Shared/UI/Flow/Stream",
+        "ThruFlow/Shared/UI/Flow/Timer/TimerKindHost.swift",
+        "ThruFlow/Shared/Application/Flow/DayActivityService.swift",
         "ThruFlow/Platforms/iOS/Features/Flow/Dashboard/IOSFlowDashboardCards.swift",
         "ThruFlow/Platforms/iOS/Features/Flow/Dashboard/IOSFlowContextQuery.swift",
         "ThruFlow/Platforms/iOS/Features/Flow/Dashboard/IOSFlowViewport.swift",
@@ -35,6 +41,7 @@
       ],
       "tests": [
         "ThruFlowTests/Flow/FlowTests.swift",
+        "ThruFlowTests/Flow/DayActivityTests.swift",
         "ThruFlowTests/Flow/FlowDashboardTests.swift",
         "ThruFlowTests/Flow/FlowRetainedRibbonTests.swift",
         "ThruFlowTests/Flow/FlowProgressReconcilerTests.swift",
@@ -280,6 +287,29 @@
       "tests": [
         "ThruFlowTests/Demo/ScreenshotDataSeederTests.swift",
         "ThruFlowTests/Infrastructure/LocalisationTests.swift"
+      ]
+    },
+    {
+      "id": "beta-workspace",
+      "name": "2.0 isolated workspace",
+      "triggers": [
+        "server/workspace",
+        "ThruFlow/Shared/Application/Persistence",
+        "ThruFlow/Shared/Domain/Models/DayActivity.swift",
+        "ThruFlow/Shared/UI/Settings/BetaStorageSettings.swift"
+      ],
+      "review": [
+        "ThruFlow/Platforms/macOS/App",
+        "ThruFlow/Platforms/iOS/App",
+        "ThruFlow/Platforms/watchOS/App",
+        "ThruFlow/Shared/Application/Persistence",
+        "ThruFlow/Shared/UI/Settings/BetaStorageSettings.swift"
+      ],
+      "tests": [
+        "ThruFlowTests/Persistence/BetaProductionSnapshotTests.swift",
+        "ThruFlowTests/Persistence/BetaWorkspaceDocumentTests.swift",
+        "ThruFlowTests/Tasks/DailyTaskHabitTests.swift",
+        "server/workspace/test_beta_server.py"
       ]
     },
     {

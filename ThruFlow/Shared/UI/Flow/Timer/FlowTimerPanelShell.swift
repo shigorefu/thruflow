@@ -3,6 +3,7 @@ import SwiftUI
 struct FlowTimerPanelShell<Dial: View, Context: View, Mode: View, Controls: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let style: FlowTimerPanelStyle
+    private let offersActivities: Bool
     let minHeight: CGFloat?
     private let dial: Dial
     let timerAccessibilityLabel: String?
@@ -12,6 +13,7 @@ struct FlowTimerPanelShell<Dial: View, Context: View, Mode: View, Controls: View
 
     init(
         style: FlowTimerPanelStyle,
+        offersActivities: Bool = false,
         minHeight: CGFloat? = nil,
         timerAccessibilityLabel: String? = nil,
         @ViewBuilder dial: () -> Dial,
@@ -20,6 +22,7 @@ struct FlowTimerPanelShell<Dial: View, Context: View, Mode: View, Controls: View
         @ViewBuilder controls: () -> Controls
     ) {
         self.style = style
+        self.offersActivities = offersActivities
         self.minHeight = minHeight
         self.dial = dial()
         self.timerAccessibilityLabel = timerAccessibilityLabel
@@ -32,34 +35,44 @@ struct FlowTimerPanelShell<Dial: View, Context: View, Mode: View, Controls: View
     var body: some View {
         switch style {
         case .mobile:
-            VStack(spacing: 12) {
-                context
-                mode
+            player
+                .padding(14)
+                .frame(minHeight: minHeight, alignment: .top)
+                .glassEffect(.regular, in: .rect(cornerRadius: 24))
 
+        case .dashboard:
+            player
+                .padding(18)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .glassEffect(.regular, in: .rect(cornerRadius: 22))
+        }
+    }
+
+    @ViewBuilder private var player: some View {
+#if THRUFLOW_LOCAL_BETA && !os(watchOS)
+        if offersActivities {
+            TimerKindHost(style: style) { focusPlayer }
+        } else {
+            focusPlayer
+        }
+#else
+        focusPlayer
+#endif
+    }
+
+    private var focusPlayer: some View {
+        VStack(spacing: style == .mobile ? 12 : offersActivities ? 10 : 18) {
+            context
+            mode
+            if style == .mobile {
                 FlowTimerMobileLayout(allowsHorizontal: !dynamicTypeSize.isAccessibilitySize) {
                     timerDial
                     controls
                 }
                 .frame(maxWidth: .infinity)
-            }
-            .padding(14)
-            .frame(minHeight: minHeight, alignment: .top)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-
-        case .dashboard:
-            VStack(spacing: 18) {
-                context
-                mode
+            } else {
                 timerDial
                 controls
-            }
-            .padding(18)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(.ultraThinMaterial)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay {
-                RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(Color.primary.opacity(0.08))
             }
         }
     }

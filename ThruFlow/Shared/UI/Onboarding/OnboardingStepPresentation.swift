@@ -24,6 +24,73 @@ struct OnboardingIconView: View {
     }
 }
 
+/// A single, short entrance per chapter. The paths are static drawings and
+/// do not require another running Flow renderer behind the guide.
+struct OnboardingIllustration: View {
+    let step: OnboardingStep
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var arrived = false
+
+    private var accent: Color {
+        switch step {
+        case .welcome, .flow: .cyan
+        case .areas, .statistics: .indigo
+        case .tasks, .workflow: .mint
+        case .timer, .demo: .orange
+        case .history: .pink
+        case .privacy: .teal
+        }
+    }
+
+    var body: some View {
+        let entering = !arrived && !reduceMotion
+        ZStack {
+            LinearGradient(
+                colors: [.indigo.opacity(0.86), accent.opacity(0.56), .blue.opacity(0.32)],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+            .background(Color(red: 0.035, green: 0.075, blue: 0.18))
+
+            Canvas { context, size in
+                let w = size.width, h = size.height
+                let ink = GraphicsContext.Shading.linearGradient(
+                    Gradient(colors: [.white, accent, .white]),
+                    startPoint: .zero, endPoint: CGPoint(x: w, y: h)
+                )
+                for index in 0...24 {
+                    let t = CGFloat(index) / 24
+                    var strand = Path()
+                    strand.move(to: CGPoint(x: 0, y: h * (0.17 + t * 0.58)))
+                    strand.addCurve(
+                        to: CGPoint(x: w, y: h * (0.82 - t * 0.74)),
+                        control1: CGPoint(x: w * 0.39, y: h * (1.58 - t * 1.48)),
+                        control2: CGPoint(x: w * 0.68, y: h * (t * 1.65 - 0.36))
+                    )
+                    context.opacity = 0.16 + Double(t) * 0.4
+                    context.stroke(strand, with: ink, lineWidth: 0.8)
+                }
+            }
+            .scaleEffect(1.18)
+            .offset(x: entering ? -14 : 14)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 1.7), value: arrived)
+
+            OnboardingIconView(icon: step.icon, width: 32)
+                .font(.title.weight(.medium))
+                .foregroundStyle(.white)
+                .padding(14)
+                .glassEffect(.regular, in: .circle)
+                .environment(\.colorScheme, .dark)
+                .scaleEffect(entering ? 0.7 : 1)
+                .opacity(entering ? 0 : 1)
+                .animation(reduceMotion ? nil : .spring(duration: 0.55, bounce: 0.24), value: arrived)
+        }
+        .frame(height: step == .welcome ? 128 : 92)
+        .clipShape(.rect(cornerRadius: 20))
+        .accessibilityHidden(true)
+        .onAppear { arrived = true }
+    }
+}
+
 extension OnboardingStep {
     var eyebrow: String {
         switch self {

@@ -18,67 +18,19 @@ struct FlowModeSelector: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            modePicker
+            segmentedPicker
 
             helpButton
         }
     }
 
-    @ViewBuilder
-    private var modePicker: some View {
-#if os(macOS)
-        if #available(macOS 26.0, *) {
-            macOSModePicker
-                .glassEffect(
-                    .regular.interactive(isSelectionEnabled),
-                    in: Capsule()
-                )
-        } else {
-            macOSModePicker
-                .background(.regularMaterial, in: Capsule())
-                .overlay {
-                    Capsule()
-                        .stroke(Color.primary.opacity(0.1), lineWidth: 1)
-                }
-        }
-#else
-        segmentedPicker
-#endif
-    }
-
-#if os(macOS)
-    private var macOSModePicker: some View {
-        HStack(spacing: 0) {
-            ForEach(modes) { mode in
-                Button {
-                    selectionBinding.wrappedValue = mode
-                } label: {
-                    Text(mode.displayName)
-                        .font(.body.weight(selection == mode ? .semibold : .regular))
-                        .foregroundStyle(selection == mode ? .primary : .secondary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 28)
-                        .background {
-                            if selection == mode {
-                                Capsule()
-                                    .fill(Color.primary.opacity(0.13))
-                            }
-                        }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .disabled(!isSelectionEnabled)
-                .accessibilityAddTraits(selection == mode ? .isSelected : [])
-            }
-        }
-        .padding(3)
-    }
-#endif
-
     private var segmentedPicker: some View {
         Picker(String(localized: "Flowタイプ"), selection: selectionBinding) {
             ForEach(modes) { mode in
                 Text(mode.displayName).tag(mode)
+            }
+            if selection == .adaptive {
+                Text(FlowMode.adaptive.displayName).tag(FlowMode.adaptive).disabled(true)
             }
         }
         .pickerStyle(.segmented)
@@ -93,10 +45,9 @@ struct FlowModeSelector: View {
         } label: {
             Image(systemName: "questionmark.circle")
                 .font(.body.weight(.semibold))
-                .frame(width: 30, height: 30)
-                .contentShape(Rectangle())
+                .imageScale(.large)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.borderless)
         .foregroundStyle(.secondary)
         .accessibilityLabel(String(localized: "Flowタイプのヘルプ"))
 
@@ -168,7 +119,7 @@ private struct FlowModeHelpView: View {
                         .font(.title3)
                         .symbolRenderingMode(.hierarchical)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderless)
                 .foregroundStyle(.secondary)
                 .accessibilityLabel(String(localized: "閉じる"))
             }
@@ -206,16 +157,10 @@ private struct FlowModeHelpView: View {
                                 .foregroundStyle(mode.iconColor)
                         }
                     }
-                    .padding(10)
-                    .background(
-                        selectedMode == mode
-                            ? mode.iconColor.opacity(0.13)
-                            : Color.primary.opacity(0.045),
-                        in: RoundedRectangle(cornerRadius: 13)
-                    )
-                    .contentShape(Rectangle())
+                    .padding(.vertical, 4)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.roundedRectangle)
                 .disabled(!isSelectionEnabled)
             }
         }

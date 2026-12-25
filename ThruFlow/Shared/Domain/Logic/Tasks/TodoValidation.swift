@@ -6,6 +6,27 @@
 
 import Foundation
 
+/// The first occurrence is also the template. Later occurrences must never
+/// become templates, even when their ordinary task titles happen to match.
+extension Todo {
+    nonisolated var taskHabitOwnerID: UUID? {
+        guard habitOccurrence == true, externalTaskLinkRawValue == nil,
+              let key = habitOwnerKeyRawValue else { return nil }
+        if key.hasPrefix("task:") { return UUID(uuidString: String(key.dropFirst(5))) }
+        if key.hasPrefix("daily:") { return UUID(uuidString: String(key.dropFirst(6))) }
+        return nil
+    }
+
+    nonisolated var isTaskHabitTemplate: Bool {
+        habitOwnerKeyRawValue?.hasPrefix("task:") == true && taskHabitOwnerID == id
+    }
+
+    nonisolated var canEditTaskHabit: Bool {
+        externalTaskLinkRawValue == nil && !isArchived && !isDeleted &&
+            (!isHabitOccurrence || isTaskHabitTemplate)
+    }
+}
+
 struct TodoDraft {
     var title: String
     var notes: String
@@ -15,6 +36,7 @@ struct TodoDraft {
     var measurement: TodoMeasurement
     var priority: TodoPriority
     var isRoomIfPossible: Bool
+    var repeatsDaily: Bool
     var plannedAmount: Int?
     var actualProgress: Int
     var scheduledDate: Date?
@@ -31,6 +53,7 @@ struct TodoDraft {
         measurement: TodoMeasurement = .checkbox,
         priority: TodoPriority = .medium,
         isRoomIfPossible: Bool = false,
+        repeatsDaily: Bool = false,
         plannedAmount: Int? = nil,
         actualProgress: Int = 0,
         scheduledDate: Date? = .now,
@@ -46,6 +69,7 @@ struct TodoDraft {
         self.measurement = measurement
         self.priority = priority
         self.isRoomIfPossible = isRoomIfPossible
+        self.repeatsDaily = repeatsDaily
         self.plannedAmount = plannedAmount
         self.actualProgress = actualProgress
         self.scheduledDate = scheduledDate
@@ -63,6 +87,7 @@ struct TodoDraft {
         self.measurement = todo.measurement
         self.priority = todo.priority
         self.isRoomIfPossible = todo.isRoomIfPossible
+        self.repeatsDaily = todo.isTaskHabitTemplate
         self.plannedAmount = todo.plannedAmount
         self.actualProgress = todo.actualProgress
         self.scheduledDate = todo.scheduledDate

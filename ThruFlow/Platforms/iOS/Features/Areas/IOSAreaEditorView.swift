@@ -29,7 +29,7 @@ struct IOSAreaEditorView: View {
         "#007AFF", "#34C759", "#00C7BE", "#32ADE6", "#5856D6", "#AF52DE",
         "#FF2D55", "#FF3B30", "#FF9500", "#FFCC00", "#8E8E93"
     ]
-    private let typeOptions: [AreaType] = [.neutral, .habit, .nice]
+    private let typeOptions: [AreaType] = [.neutral, .habit]
 
     init(
         mode: IOSAreaEditorMode,
@@ -149,11 +149,7 @@ struct IOSAreaEditorView: View {
                             )
                             .font(.subheadline.weight(.semibold))
 
-                            HStack(spacing: 7) {
-                                ForEach(GoalWeekday.allCases) { weekday in
-                                    weekdayButton(weekday)
-                                }
-                            }
+                            WeekdayButtons(mask: $weekdayMask)
                         }
                         .padding(.vertical, 4)
                     }
@@ -233,25 +229,6 @@ struct IOSAreaEditorView: View {
     private var isEditing: Bool {
         if case .edit = mode { return true }
         return false
-    }
-
-    private func weekdayButton(_ weekday: GoalWeekday) -> some View {
-        let isSelected = weekdayMask & weekday.rawValue != 0
-        return Button {
-            if isSelected {
-                weekdayMask &= ~weekday.rawValue
-            } else {
-                weekdayMask |= weekday.rawValue
-            }
-        } label: {
-            Text(weekday.displayName)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(isSelected ? Color.white : Color.primary)
-                .frame(maxWidth: .infinity, minHeight: 34)
-                .background(isSelected ? Color.accentColor : Color.primary.opacity(0.06), in: Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var draft: AreaDraft {

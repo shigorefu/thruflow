@@ -12,7 +12,7 @@ struct FlowDotsWidget: Widget {
                 .containerBackground(for: .widget) {
                     Color.primary.opacity(0.04)
                 }
-                .widgetURL(URL(string: "thruflow://statistics"))
+                .widgetURL(URL(string: "thruflow-beta200://statistics"))
         }
         .configurationDisplayName(String(localized: "Flow Dots"))
         .description(String(localized: "Flowの積み重ねを30日、60日、90日で確認できます。"))

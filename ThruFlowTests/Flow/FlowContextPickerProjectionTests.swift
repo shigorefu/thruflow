@@ -70,9 +70,14 @@ struct FlowContextPickerProjectionTests {
             todos: [completedTask, habitTask, deletedTask, niceTask, firstTask]
         )
 
+#if THRUFLOW_LOCAL_BETA
+        #expect(projection.taskGroups.map(\.type) == [.neutral])
+        #expect(projection.taskGroups.first?.todos.map(\.id) == [firstTask.id, niceTask.id, completedTask.id])
+#else
         #expect(projection.taskGroups.map(\.type) == [.neutral, .nice])
         #expect(projection.taskGroups[0].todos.map(\.id) == [firstTask.id, completedTask.id])
         #expect(projection.taskGroups[1].todos.map(\.id) == [niceTask.id])
+#endif
         #expect(projection.habitTodos.map(\.id) == [habitTask.id])
         #expect(projection.otherArea?.id == other.id)
         #expect(projection.userAreas.map(\.id) == [habit.id, normal.id, nice.id])

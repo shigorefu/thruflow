@@ -592,7 +592,11 @@ struct ConnectorTaskImporterTests {
 
     @Test func externalLinkAddsNoEntityAndExistingTasksRemainUnlinked() throws {
         let schema = AppModelContainerFactory.schema
-        #expect(Set(schema.entities.map(\.name)) == ["Direction", "Project", "Todo", "FlowSession", "FlowSegment", "FlowBreak"])
+        var expected: Set<String> = ["Direction", "Project", "Todo", "FlowSession", "FlowSegment", "FlowBreak"]
+        #if THRUFLOW_LOCAL_BETA
+        expected.formUnion(["DayActivity", "ActivityInterval"])
+        #endif
+        #expect(Set(schema.entities.map(\.name)) == expected)
         let entity = try #require(schema.entities.first { $0.name == "Todo" })
         let property = try #require(entity.properties.first { $0.name == "externalTaskLinkRawValue" })
         #expect(property.isOptional)

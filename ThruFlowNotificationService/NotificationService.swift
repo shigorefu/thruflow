@@ -9,7 +9,7 @@ final class NotificationService: UNNotificationServiceExtension {
     ) {
         // Disabling server delivery must never let a late remote receipt cancel
         // a restored local notification. It cannot recall a push already in flight.
-        let preferences = UserDefaults(suiteName: "group.com.shigorefu.thruflow")
+        let preferences = UserDefaults(suiteName: "group.com.shigorefu.thruflow.beta200")
         guard preferences?.object(forKey: "notification.remote.enabled") as? Bool != false else {
             contentHandler(request.content)
             return
@@ -24,7 +24,7 @@ final class NotificationService: UNNotificationServiceExtension {
         }
         // A receipt can arrive before the schedule HTTP response. The app checks
         // this marker before extending/re-adding its local safety request.
-        let defaults = UserDefaults(suiteName: "group.com.shigorefu.thruflow")
+        let defaults = UserDefaults(suiteName: "group.com.shigorefu.thruflow.beta200")
         let prefix = "notification.receipt."
         defaults?.set(Date().timeIntervalSince1970, forKey: prefix + version)
         if let defaults {

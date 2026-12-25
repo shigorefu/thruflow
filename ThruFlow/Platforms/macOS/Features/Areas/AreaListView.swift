@@ -80,6 +80,9 @@ struct AreaListView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: reportReveal)
         .productContentFade(on: showingArchived)
         .toolbar {
+#if THRUFLOW_LOCAL_BETA
+            if isVisible { ToolbarItem(placement: .primaryAction) { DayActivityButton() } }
+#endif
             if isVisible {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
@@ -173,12 +176,14 @@ struct AreaListView: View {
     }
 
     private func moveArea(_ sourceID: UUID, _ targetID: UUID) {
+        let order = areaGroupOrder
+        func group(_ area: Area) -> AreaType { AreaGroupOrder.group(for: area.type, in: order) }
         guard sourceID != targetID,
               let sourceArea = visibleAreas.first(where: { $0.id == sourceID }),
               let targetArea = visibleAreas.first(where: { $0.id == targetID }),
-              sourceArea.type == targetArea.type else { return }
+              group(sourceArea) == group(targetArea) else { return }
 
-        var reordered = visibleAreas.filter { $0.type == sourceArea.type }
+        var reordered = visibleAreas.filter { group($0) == group(sourceArea) }
         guard let sourceIndex = reordered.firstIndex(where: { $0.id == sourceID }),
               let originalTargetIndex = reordered.firstIndex(where: { $0.id == targetID }) else { return }
 
@@ -187,11 +192,9 @@ struct AreaListView: View {
         let insertionIndex = sourceIndex < originalTargetIndex ? targetIndex + 1 : targetIndex
         reordered.insert(movedArea, at: insertionIndex)
 
-        let groupedAreas = Dictionary(grouping: visibleAreas) { area in
-            area.type
-        }
-        let orderedAreas = areaGroupOrder.flatMap { groupType -> [Area] in
-            groupType == sourceArea.type ? reordered : groupedAreas[groupType] ?? []
+        let groupedAreas = Dictionary(grouping: visibleAreas, by: group)
+        let orderedAreas = order.flatMap { groupType -> [Area] in
+            groupType == group(sourceArea) ? reordered : groupedAreas[groupType] ?? []
         }
 
         for (index, area) in orderedAreas.enumerated() {
@@ -207,9 +210,12 @@ struct AreaListView: View {
 
         guard hasDuplicateIndexes else { return }
 
+        let order = areaGroupOrder
         let orderedAreas = activeAreas.sorted { lhs, rhs in
-            if lhs.type != rhs.type {
-                return typeOrder(lhs.type) < typeOrder(rhs.type)
+            let left = AreaGroupOrder.group(for: lhs.type, in: order)
+            let right = AreaGroupOrder.group(for: rhs.type, in: order)
+            if left != right {
+                return (order.firstIndex(of: left) ?? order.count) < (order.firstIndex(of: right) ?? order.count)
             }
             return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
         }
@@ -219,10 +225,6 @@ struct AreaListView: View {
         }
 
         _ = modelContext.saveReporting(.areaUpdate)
-    }
-
-    private func typeOrder(_ type: AreaType) -> Int {
-        areaGroupOrder.firstIndex(of: type) ?? areaGroupOrder.count
     }
 
     private func moveAreaGroup(_ sourceType: AreaType, _ targetType: AreaType) {

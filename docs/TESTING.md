@@ -7,6 +7,27 @@ Commands for unit tests and Release builds remain in
 [Development and QA](TECHNICAL_PLAN.md). Performance scenarios and measurement
 rules live in [Performance](PERFORMANCE.md).
 
+## 2.0.0 preview verification — 2026-12-25
+
+The Mac and iOS/iPadOS reviews agreed on the shared player, idle selection,
+explicit start and stop, stale-window protection, exclusive Task and Habit
+groups, and private copy versus in-memory test workspace. Watch uses its
+existing mode navigation. All five locales were reviewed for changed copy.
+
+- The Mac suite passed 769 tests in 81 suites, excluding screenshot release
+  fixtures. The repository, notification service and workspace suites passed
+  44, 70 and 1 Python tests respectively. Architecture and review routing passed.
+- Release built for local Apple silicon Mac and for generic iOS with Watch
+  and extensions. The local Mac signature omits App Groups and iCloud.
+- Mac checks covered choosing Sleep at zero, Play, Stop, returning to Flow,
+  activity switching and history. Reopening the imported generation kept the
+  same marker. The original export matched byte for byte, SQLite quick_check
+  succeeded and the separate server still had zero workspace rows. A separate
+  temporary server exercised two Swift clients and revision conflicts.
+- Inspected the player on iPhone 17, iPad Pro 11-inch and Watch SE 40 mm
+  simulators. Physical devices, delivery, widget sharing, VoiceOver playback,
+  power use and cross-device synchronization remain unverified.
+
 ## Choose evidence for the change
 
 | Change | Required evidence |

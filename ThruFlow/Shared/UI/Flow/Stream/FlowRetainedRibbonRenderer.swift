@@ -18,6 +18,7 @@ final class FlowRetainedRibbonRenderer {
     private var bounds = CGRect.zero
     private var contentsScale: CGFloat = 2
     private var frozen = false
+    private var suspended = false
     private var impulseAt: Date?
     // Two viewport widths repeat; another viewport and both overscan margins
     // keep the moving strip's ends outside the card throughout its full loop.
@@ -55,20 +56,27 @@ final class FlowRetainedRibbonRenderer {
     }
 
     func resume() {
+        guard suspended else { return }
+        suspended = false
         guard let current = input else { return }
-        input = nil
-        update(current)
+        frozen = current.paused
+        setSpeed(frozen ? 0 : 1, on: motion, at: CACurrentMediaTime())
+        syncTransient(now: .now)
     }
 
     func update(_ next: FlowRetainedRibbonInput) {
         let previous = input
         guard previous != next else { return }
         input = next
-        let reshapes = previous?.state != next.state || previous?.breakStyle != next.breakStyle
+        // Starting or pausing changes transport speed, not the ribbon paths.
+        // Rebuild the cached planes only when growth or the focus mode changes.
+        let reshapes = previous?.state.progress != next.state.progress ||
+            previous?.state.waveFrequency != next.state.waveFrequency ||
+            previous?.state.turbulence != next.state.turbulence
         if previous?.rate != next.rate { installMotionIfNeeded(refreshRate: true) }
         else { installMotionIfNeeded(refreshRate: false) }
         // The dashboard observes native presentation and viewport eligibility.
-        let pause = next.paused
+        let pause = next.paused || suspended
         let now = CACurrentMediaTime()
         setSpeed(pause ? 0 : 1, on: motion, at: now)
         frozen = pause
@@ -91,6 +99,7 @@ final class FlowRetainedRibbonRenderer {
     }
 
     func stop() {
+        suspended = true
         setSpeed(0, on: motion, at: CACurrentMediaTime())
         frozen = true
         motion.removeAnimation(forKey: "reaction")
@@ -125,7 +134,9 @@ final class FlowRetainedRibbonRenderer {
             root.add(transition, forKey: "backgroundColor")
         }
         motion.frame = bounds
-        let scale = contentsScale
+        // Limit the offscreen strip width on large Retina windows. The active
+        // viewport is only a fraction of each overscanned repeating texture.
+        let scale = min(contentsScale, 8_192 / (size.width * Self.stripLength))
         for index in 0..<7 {
             let ribbon = ribbons[index]
             let colors = Self.transportPositions.map { position in
@@ -184,9 +195,11 @@ final class FlowRetainedRibbonRenderer {
             ribbon.mask?.frame = ribbon.bounds
             ribbon.mask?.rasterizationScale = scale
             var offset = CGAffineTransform(translationX: -box.minX, y: -box.minY)
-            let path = canvasPath.copy(using: &offset) ?? canvasPath
+            let halo = canvasPath.copy(using: &offset) ?? canvasPath
+            let silk = filamentPath(along: halo, width: width, canvasWidth: size.width, lane: index)
             ribbon.opacity = index == 6 ? Float(reveal) : 1
             for (level, stroke) in strokes.enumerated() {
+                let path = level < Self.haloLayers ? halo : silk
                 var previousPath = stroke.presentation()?.path ?? stroke.path
                 if let oldPath = previousPath {
                     // Keep the former path in canvas coordinates when the fitted
@@ -199,7 +212,11 @@ final class FlowRetainedRibbonRenderer {
                 stroke.frame = ribbon.bounds
                 stroke.contentsScale = scale
                 stroke.path = path
-                stroke.lineWidth = width * (1 - Double(level) / Double(strokes.count - 1) * 0.92)
+                if level < Self.haloLayers {
+                    stroke.lineWidth = width * (1 - 0.8 * Double(level) / Double(Self.haloLayers - 1))
+                } else {
+                    stroke.lineWidth = level == Self.haloLayers ? min(2.8, width * 0.08) : min(1.0, width * 0.035)
+                }
                 if animated, let previousPath {
                     let transition = CABasicAnimation(keyPath: "path")
                     transition.fromValue = previousPath; transition.toValue = path
@@ -242,6 +259,36 @@ final class FlowRetainedRibbonRenderer {
         return path
     }
 
+    /// Fold a fan of fine threads through the centerline. Offsets repeat at
+    /// exactly the same material distance as the gradient and broad glow.
+    /// Both thread strokes share one path, computed only on a geometry change.
+    private func filamentPath(along halo: CGPath, width: CGFloat, canvasWidth: CGFloat, lane: Int) -> CGPath {
+        let threads = CGMutablePath()
+        let radians = 2 * CGFloat.pi / (canvasWidth * FlowRibbonTrajectory.period)
+        let shift = CGFloat(lane) * 0.85
+        for index in -3...3 {
+            let depth = CGFloat(index) / 3
+            func offset(_ point: CGPoint) -> CGPoint {
+                let phase = point.x * radians + shift
+                let fold = sin(phase) * 0.22 + sin(2 * phase + depth * 0.65) * 0.07
+                return CGPoint(x: point.x, y: point.y + depth * width * fold)
+            }
+            halo.applyWithBlock { pointer in
+                let element = pointer.pointee
+                let p = element.points
+                switch element.type {
+                case .moveToPoint:
+                    threads.move(to: offset(p[0]))
+                case .addCurveToPoint:
+                    threads.addCurve(to: offset(p[2]), control1: offset(p[0]), control2: offset(p[1]))
+                default:
+                    break
+                }
+            }
+        }
+        return threads
+    }
+
     private func paletteSweep(from old: [CGColor], to new: [CGColor], ribbon: CAGradientLayer,
                               at now: CFTimeInterval, duration sweepDuration: CFTimeInterval) -> CAKeyframeAnimation {
         let current = ribbon.animation(forKey: "current")
@@ -257,15 +304,19 @@ final class FlowRetainedRibbonRenderer {
         return animation
     }
 
-    /// These strokes form a soft core and halo, rasterized together before motion.
+    private static let haloLayers = 10
+
+    /// The bloom and two filament weights are rasterized together before motion.
     private static func softMaskStrokes() -> [CAShapeLayer] {
-        let levels = 28
         var accumulated = 0.0
-        return (0..<levels).map { level in
-            let distance = 1 - Double(level) / Double(levels - 1)
-            let edge = min(max((distance - 0.23) / 0.30, 0), 1)
-            let core = 1 - edge * edge * (3 - 2 * edge)
-            let target = core * 0.72 + exp(-distance * distance * 3.5) * 0.17
+        return (0..<(haloLayers + 2)).map { level in
+            let target: Double
+            if level < haloLayers {
+                let distance = 1 - 0.8 * Double(level) / Double(haloLayers - 1)
+                target = exp(-distance * distance * 3.8) * 0.58
+            } else {
+                target = level == haloLayers ? 0.69 : 0.93
+            }
             let alpha = (target - accumulated) / (1 - accumulated)
             accumulated = target
             let stroke = CAShapeLayer()
@@ -321,13 +372,14 @@ final class FlowRetainedRibbonRenderer {
         var start = impulseAt
         var duration = 1.8
         var strength = 0.045
+        var reverse = false
         if let interaction, isApplicable(interaction, style: input.breakStyle) {
             let candidate = FlowStreamReactionTiming.duration(for: interaction.kind)
             if now.timeIntervalSince(interaction.occurredAt) <= candidate {
                 start = interaction.occurredAt
                 duration = candidate
                 switch interaction.kind {
-                case .requested: strength = 0.07
+                case .requested: reverse = true
                 case .started(isLong: false): strength = 0.11
                 case .started(isLong: true): strength = 0.18
                 }
@@ -335,8 +387,12 @@ final class FlowRetainedRibbonRenderer {
         }
         motion.removeAnimation(forKey: "reaction")
         guard !frozen, let start, now.timeIntervalSince(start) >= 0, now.timeIntervalSince(start) < duration else { return }
-        let pulse = CAKeyframeAnimation(keyPath: "transform.scale.y")
-        pulse.values = [1, 1 + strength, 1]
+        let pulse = CAKeyframeAnimation(keyPath: reverse ? "transform.translation.x" : "transform.scale.y")
+        if reverse {
+            pulse.values = [0, -0.07 * bounds.width, 0]
+        } else {
+            pulse.values = [1, 1 + strength, 1]
+        }
         pulse.keyTimes = [0, 0.5, 1]
         pulse.duration = duration
         pulse.timeOffset = now.timeIntervalSince(start)
@@ -358,7 +414,7 @@ nonisolated enum FlowRibbonTrajectory {
         let legacyLane = Double(min(index, 5)) / 5
         let grownLane = Double(index) / 6
         let lane = (legacyLane - 0.5) * 0.49 * (1 - reveal) + (grownLane - 0.5) * 0.72 * reveal
-        let spine = sin(phase - 0.35) * 0.070 + sin(phase * 2 + 0.7) * 0.028
+        let spine = sin(phase - 0.35) * 0.085 + sin(phase * 2 + 0.7) * 0.035
         let stagger = bend(at: x, lane: index, state: state) * (0.035 + 0.040 * state.turbulence - 0.010 * reveal)
             + sin(phase * 4 - lanePhase * 0.63) * 0.020 * state.turbulence * state.detail
         let depth = (Double(index % 3) - 1) * sin(phase * 2 + lanePhase * 0.15) * (0.012 + 0.012 * state.depth)

@@ -271,11 +271,12 @@ struct FlowDashboardTodoGroupBuilder {
         let filter = TodayTodoFilter(calendar: calendar, dayBoundary: dayBoundary)
         let sorted = FlowDashboardTodoSorter().sorted(todos.filter { filter.includes($0) })
 
+        let groups = Dictionary(grouping: sorted, by: \.taskGroupType)
         return FlowDashboardTodoGroups(
             all: sorted,
-            standard: sorted.filter { $0.taskType == .neutral },
-            habits: sorted.filter { $0.taskType == .habit },
-            nice: sorted.filter { $0.taskType == .nice }
+            standard: groups[.neutral] ?? [],
+            habits: groups[.habit] ?? [],
+            nice: groups[.nice] ?? []
         )
     }
 }

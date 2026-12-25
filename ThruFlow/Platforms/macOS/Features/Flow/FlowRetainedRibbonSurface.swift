@@ -36,6 +36,8 @@ final class FlowRetainedRibbonView: NSView {
     }
     required init?(coder: NSCoder) { nil }
 
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
     func updateAccessibility(label: String, value: String) {
         if accessibilityLabel() != label { setAccessibilityLabel(label) }
         guard accessibilityValueDescription() != value else { return }
@@ -57,8 +59,32 @@ final class FlowRetainedRibbonView: NSView {
     }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { renderer.stop() }
-        else { renderer.resume() }
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        if let window {
+            center.addObserver(self, selector: #selector(occlusionChanged(_:)),
+                               name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        }
+        visibilityChanged()
+    }
+    @objc private func occlusionChanged(_ notification: Notification) {
+        visibilityChanged()
+    }
+    override func viewDidHide() {
+        super.viewDidHide()
+        renderer.stop()
+    }
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        visibilityChanged()
+    }
+    private func visibilityChanged() {
+        if let window, window.isVisible, !window.isMiniaturized,
+           window.occlusionState.contains(.visible), !NSApp.isHidden, !isHiddenOrHasHiddenAncestor {
+            renderer.resume()
+        } else {
+            renderer.stop()
+        }
     }
     private func updateLayout() {
         renderer.layout(bounds: bounds, scale: window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2)
@@ -67,6 +93,9 @@ final class FlowRetainedRibbonView: NSView {
         updateLayout()
         renderer.update(input)
     }
-    func stop() { renderer.stop() }
+    func stop() {
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+        renderer.stop()
+    }
 }
 #endif

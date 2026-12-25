@@ -35,6 +35,17 @@ struct AppDataResetService {
             let projects = try modelContext.fetch(FetchDescriptor<Project>())
             let areas = try modelContext.fetch(FetchDescriptor<Area>())
 
+            if modelContext.container.schema.entitiesByName["ActivityInterval"] != nil {
+                let intervals = try modelContext.fetch(FetchDescriptor<ActivityInterval>())
+                guard !intervals.contains(where: { $0.endedAt == nil }) else {
+                    throw AppDataResetError.activeFlowExists
+                }
+                for interval in intervals { modelContext.delete(interval) }
+                for activity in try modelContext.fetch(FetchDescriptor<DayActivity>()) {
+                    modelContext.delete(activity)
+                }
+            }
+
             for segment in segments {
                 modelContext.delete(segment)
             }
@@ -54,7 +65,7 @@ struct AppDataResetService {
                 modelContext.delete(area)
             }
 
-            let hasChanges = !segments.isEmpty ||
+            let hasChanges = modelContext.hasChanges || !segments.isEmpty ||
                 !breaks.isEmpty ||
                 !sessions.isEmpty ||
                 !todos.isEmpty ||

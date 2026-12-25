@@ -11,6 +11,14 @@ struct WatchTimerView: View {
     @Query(sort: \Area.sortIndex) private var areas: [Area]
     @Query private var todos: [Todo]
 
+    #if THRUFLOW_LOCAL_BETA
+    @Environment(\.modelContext) private var modelContext
+    @Query(sort: \DayActivity.createdAt) private var activities: [DayActivity]
+    @Query(filter: #Predicate<ActivityInterval> { $0.endedAt == nil }) private var running: [ActivityInterval]
+    @State private var activitySelection = TimerActivitySelection()
+    @State private var seedFailed = false
+    #endif
+
     let isVisible: Bool
     @State private var wallClockRevision = Date.now
     @State private var showsMemo = false
@@ -19,34 +27,39 @@ struct WatchTimerView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let isCompact = proxy.size.width < 180
-            let ringSize = isCompact
-                ? min(66, proxy.size.width * 0.41)
-                : min(proxy.size.width * 0.44, max(76, proxy.size.height - 112))
+            let isCompact = proxy.size.width < 196
 
             VStack(spacing: 4) {
-                contextPicker
                 modePicker(isCompact: isCompact)
-
-                HStack(spacing: isCompact ? 3 : 6) {
-                    FlowPlayerTimeline(.display(for: activeFlowStore.timerState, active: isVisible)) { timeline in
-                        WatchTimerRing(now: isVisible ? timeline.date : wallClockRevision,
-                                       size: ringSize, tint: primaryTint)
-                    }
-                    WatchTimerControls(
-                        isCompact: isCompact,
-                        selectedArea: selectedArea,
-                        selectedTodo: selectedTodo,
-                        primaryTint: primaryTint,
-                        showsMemo: $showsMemo
-                    )
-                    .fixedSize(horizontal: true, vertical: false)
+                #if THRUFLOW_LOCAL_BETA
+                if let selectedActivity {
+                    ActivityTimerFace(activity: selectedActivity, interval: running.first)
+                } else {
+                    focusControls(isCompact: isCompact)
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                #else
+                focusControls(isCompact: isCompact)
+                #endif
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 4)
         }
+        #if THRUFLOW_LOCAL_BETA
+        .task(id: isVisible) {
+            guard isVisible, !Task.isCancelled, activities.isEmpty else { return }
+            do { try DayActivityService.seed(in: modelContext) }
+            catch { seedFailed = true }
+        }
+        .onChange(of: running.first?.activityID, initial: true) { _, id in
+            if let id { activitySelection.id = id }
+        }
+        .onChange(of: activeFlowStore.timerState != nil) { _, started in
+            if started { activitySelection.id = nil }
+        }
+        .alert(String(localized: "活動を保存できませんでした。"), isPresented: $seedFailed) {
+            Button("OK") { seedFailed = false }
+        }
+        #endif
         .onChange(of: isVisible) { _, visible in
             if visible { wallClockRevision = .now }
         }
@@ -59,6 +72,31 @@ struct WatchTimerView: View {
         .onChange(of: activeFlowStore.pendingTaskSwitch?.id) { _, _ in
             presentTaskSwitchMemoIfNeeded()
         }
+    }
+
+    @ViewBuilder
+    private func focusControls(isCompact: Bool) -> some View {
+        contextPicker
+        HStack(spacing: isCompact ? 3 : 6) {
+            // Keep the controls at their intended size and fit the ring in the remaining space.
+            GeometryReader { space in
+                let diameter = min(space.size.width, space.size.height, isCompact ? 66 : 92)
+                FlowPlayerTimeline(.display(for: activeFlowStore.timerState, active: isVisible)) { timeline in
+                    WatchTimerRing(now: isVisible ? timeline.date : wallClockRevision,
+                                   size: diameter, tint: primaryTint)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            WatchTimerControls(
+                isCompact: isCompact,
+                selectedArea: selectedArea,
+                selectedTodo: selectedTodo,
+                primaryTint: primaryTint,
+                showsMemo: $showsMemo
+            )
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var contextPicker: some View {
@@ -86,15 +124,10 @@ struct WatchTimerView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 7)
-            .frame(height: 32)
-            .background(tint.opacity(0.09), in: RoundedRectangle(cornerRadius: 9))
-            .overlay {
-                RoundedRectangle(cornerRadius: 9)
-                    .strokeBorder(tint.opacity(0.2))
-            }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.glass)
+        .controlSize(.small)
+        .tint(tint)
     }
 
     private func presentTaskSwitchMemoIfNeeded() {
@@ -108,27 +141,52 @@ struct WatchTimerView: View {
         showsMemo = true
     }
 
+    private var selectedActivity: DayActivity? {
+        #if THRUFLOW_LOCAL_BETA
+        let id = activitySelection.resolvedID(
+            activities: activities, running: running.first, flowRunning: activeFlowStore.timerState != nil
+        )
+        return activities.first { $0.id == id }
+        #else
+        return nil
+        #endif
+    }
+
     private func modePicker(isCompact: Bool) -> some View {
         NavigationLink {
+            #if THRUFLOW_LOCAL_BETA
+            WatchFlowModePicker(activitySelection: $activitySelection)
+            #else
             WatchFlowModePicker()
+            #endif
         } label: {
             HStack {
-                Text(activeFlowStore.selectedMode.displayName)
-                Spacer()
-                if !isCompact {
-                    Text(activeFlowStore.selectedMode.compactDurationText)
-                        .foregroundStyle(.secondary)
+                if let selectedActivity {
+                    Label(selectedActivity.name, systemImage: selectedActivity.symbol)
+                } else {
+                    Text(activeFlowStore.selectedMode.displayName)
+                    if !isCompact {
+                        Spacer(minLength: 0)
+                        Text(activeFlowStore.selectedMode.compactDurationText)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Image(systemName: "chevron.right")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
+            .lineLimit(1)
             .font(.caption.weight(.semibold))
-            .padding(.horizontal, 7)
-            .frame(height: 26)
-            .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 8))
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.glass)
+        .controlSize(.small)
+        #if THRUFLOW_LOCAL_BETA
+        .disabled(!running.isEmpty)
+        .accessibilityLabel(String(localized: "タイマーの種類"))
+        .accessibilityValue(selectedActivity?.name ?? activeFlowStore.selectedMode.displayName)
+        .accessibilityIdentifier("timer.kind")
+        #endif
     }
 
     private var activeAreas: [Area] {

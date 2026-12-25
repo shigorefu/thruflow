@@ -33,6 +33,7 @@ jobs:
           python3 scripts/check_architecture.py
           python3 -m unittest discover -s scripts/tests -p 'test_*.py'
           python3 -m unittest discover -s server/notifications -p 'test_*.py'
+          python3 -m unittest discover -s server/workspace -p 'test_*.py'
 
       - name: Detect Markdown-only changes
         id: classify

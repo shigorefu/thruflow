@@ -4,6 +4,7 @@ import SwiftUI
 struct IOSTaskEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.appDayBoundary) private var dayBoundary
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Query(sort: \Todo.updatedAt, order: .reverse) private var suggestionTodos: [Todo]
 
@@ -57,6 +58,11 @@ struct IOSTaskEditorView: View {
                     .lineLimit(2...5)
                 TextField("#tag", text: $hashtagsText)
                     .textInputAutocapitalization(.never)
+#if THRUFLOW_LOCAL_BETA
+                if editedTodo?.canEditTaskHabit ?? true {
+                    Toggle(String(localized: "毎日の習慣にする"), isOn: $draft.repeatsDaily)
+                }
+#endif
             }
 
             if case .edit(let todo) = mode, todo.externalTaskLinkRawValue != nil {
@@ -274,7 +280,8 @@ struct IOSTaskEditorView: View {
             let todo = try TaskEditingService().save(
                 draft: submittedDraft,
                 editing: editedTodo,
-                modelContext: modelContext
+                modelContext: modelContext,
+                dayBoundary: dayBoundary
             )
             onSave?(todo)
             dismiss()

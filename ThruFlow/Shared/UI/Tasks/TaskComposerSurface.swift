@@ -8,20 +8,10 @@ struct TaskComposerSurface: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        if #available(iOS 26, macOS 26, *) {
-            if insidePopover {
-                content
-            } else {
-                content.glassEffect(.regular, in: shape)
-            }
+        if insidePopover {
+            content
         } else {
-            #if os(macOS)
-            content
-                .background(Color.primary.opacity(0.08), in: shape)
-                .overlay { shape.strokeBorder(Color.primary.opacity(0.12)) }
-            #else
-            content
-            #endif
+            content.glassEffect(.regular, in: shape)
         }
     }
 }
