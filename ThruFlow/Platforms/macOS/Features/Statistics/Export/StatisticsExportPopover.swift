@@ -26,6 +26,7 @@ struct StatisticsExportPopover: View {
                 }
             }
             .pickerStyle(.segmented)
+            .buttonBorderShape(.capsule)
 
             DatePicker(
                 String(localized: "開始日"),

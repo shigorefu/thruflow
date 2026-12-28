@@ -33,6 +33,7 @@ struct FlowMiniPlayerView: View {
     @State private var selectedArea: Area?
     @State private var contextPersistenceRevision = 0
     @State private var showsTaskPicker = false
+    @State private var activitySelection = TimerActivitySelection()
     @State private var taskPickerPanelWidth: CGFloat = 520
     @State private var showsTaskComposer = false
     @State private var presentsTaskComposerAfterPicker = false
@@ -82,6 +83,7 @@ struct FlowMiniPlayerView: View {
 
     var body: some View {
         content
+        .flowTimerTaskColors(isVisible: presentationActive)
         .background {
             FlowPlayerTimeline(appDaySchedule) { tick in
                 Color.clear
@@ -118,6 +120,9 @@ struct FlowMiniPlayerView: View {
             refreshVisiblePresentation()
         }
         .onDisappear(perform: dismissTaskPopovers)
+        .onChange(of: activitySelection.id) { _, id in
+            if id != nil { showsTaskPicker = false }
+        }
         .onAppear {
             guard presentationActive else { return }
             refreshVisiblePresentation()
@@ -250,7 +255,7 @@ struct FlowMiniPlayerView: View {
             FlowPlayerTimeline(displaySchedule) { tick in
                 timerCluster(now: tick.date)
             }
-            FlowPlayerTimeline(overtimeSchedule) { tick in
+            FlowTransportTimeline(overtimeSchedule) { tick in
                 FlowMiniPlayerTransport(
                     style: style,
                     now: tick.date,
@@ -278,7 +283,7 @@ struct FlowMiniPlayerView: View {
         let timerRingColor = self.timerRingColor
         return FlowTimerPanelShell(
             style: .dashboard,
-            offersActivities: true,
+            activitySelection: $activitySelection,
             timerAccessibilityLabel: String(localized: "Flowタイマー")
         ) {
             FlowPlayerTimeline(displaySchedule) { tick in
@@ -297,7 +302,7 @@ struct FlowMiniPlayerView: View {
         } mode: {
             modePickerButton
         } controls: {
-            FlowPlayerTimeline(overtimeSchedule) { tick in
+            FlowTransportTimeline(overtimeSchedule) { tick in
                 FlowMiniPlayerTransport(
                     style: style,
                     now: tick.date,
@@ -376,6 +381,7 @@ struct FlowMiniPlayerView: View {
                 }
             }
         }
+        .accessibilityIdentifier("timer.context")
         .popover(isPresented: $showsTaskPicker, arrowEdge: .bottom) {
             FlowPlayerTimeline(appDaySchedule) { tick in
                 FlowTaskPickerView(
@@ -383,6 +389,7 @@ struct FlowMiniPlayerView: View {
                     todos: todayTodos(at: tick.date),
                     selectedAreaID: activeFlowStore.selectedAreaID,
                     selectedTodoID: activeFlowStore.selectedTodoID,
+                    activitySelection: style == .dashboard ? $activitySelection : nil,
                     onCreateTask: presentTaskComposer
                 ) { area, todo in
                     activeFlowStore.selectPickerContext(
@@ -393,7 +400,7 @@ struct FlowMiniPlayerView: View {
                         dayBoundary: dayBoundary
                     )
                 }
-                .frame(width: taskPickerPanelWidth, height: 460)
+                .frame(width: max(taskPickerPanelWidth, 376), height: 460)
             }
         }
         .popover(isPresented: $showsTaskComposer, arrowEdge: .trailing) {

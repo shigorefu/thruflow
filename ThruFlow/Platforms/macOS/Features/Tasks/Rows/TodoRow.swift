@@ -40,6 +40,7 @@ struct TodoRow: View {
 
                         if let minutes = todo.scheduledTimeMinutes {
                             TaskTimeLabel(minutes: minutes, reminderEnabled: todo.reminderEnabled)
+                                .fixedSize()
                             Text("·")
                         }
 
@@ -56,6 +57,7 @@ struct TodoRow: View {
                         }
                     }
                     .font(.caption)
+                    .lineLimit(1)
                     .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -6,7 +6,7 @@ struct TasksCalendarWorkspace<Content: View>: View {
     let title: String
     let snapshot: TaskCalendarSnapshot?
     let taskFilter: TaskCalendarFilter
-    @Binding var calendarRange: TaskCalendarRange
+    let calendarRange: TaskCalendarRange
     @Binding var selectedDate: Date
     let onPrevious: () -> Void
     let onToday: () -> Void
@@ -15,52 +15,34 @@ struct TasksCalendarWorkspace<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        VStack(spacing: 0) {
-            if showsCalendar {
-                MacWorkspaceCalendarHeader(title: title, onPrevious: onPrevious, onToday: onToday, onNext: onNext) {
-                    taskRangePicker
-                }
-                Divider()
-            }
-            GeometryReader { geometry in
-                HStack(spacing: 0) {
-                    content()
+        GeometryReader { geometry in
+            HStack(spacing: 0) {
+                content()
 
-                    if showsCalendar {
-                        Divider()
-
-                        VStack(spacing: 0) {
-                            ScrollView {
+                if showsCalendar {
+                    Divider()
+                    VStack(spacing: 0) {
+                        MacCalendarNavigation(title: title, onPrevious: onPrevious, onToday: onToday, onNext: onNext)
+                            .padding([.top, .horizontal], 16)
+                        ScrollView {
+                            MacCalendarPage(period: calendarRange) {
                                 taskPeriodPicker
-                                    .padding(16)
                             }
-
-                            Spacer(minLength: 0)
+                            .padding(16)
                         }
-                        .frame(
-                            width: MacCalendarSidebarLayout.width(
-                                for: title,
-                                in: geometry.size.width,
-                                preferredFraction: 0.29,
-                                minimum: 300
-                            )
-                        )
-                        .background(Color.secondary.opacity(0.035))
                     }
+                    .frame(
+                        width: MacCalendarSidebarLayout.width(
+                            for: title,
+                            in: geometry.size.width,
+                            preferredFraction: 0.29,
+                            minimum: 300
+                        )
+                    )
+                    .background(Color.secondary.opacity(0.035))
                 }
             }
         }
-    }
-
-    private var taskRangePicker: some View {
-        Picker(String(localized: "表示範囲"), selection: $calendarRange) {
-            ForEach(TaskCalendarRange.allCases) { option in
-                Text(option.displayName).tag(option)
-            }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .accessibilityLabel(String(localized: "表示範囲"))
     }
 
     @ViewBuilder

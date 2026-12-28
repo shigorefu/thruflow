@@ -43,7 +43,7 @@ struct WatchFlowModePicker: View {
                 }
                 #if THRUFLOW_LOCAL_BETA
                 ForEach(activities) { activity in
-                    Label(activity.name, systemImage: activity.symbol)
+                    ActivityLabel(name: activity.name, symbol: activity.symbol)
                         .tag(Choice.activity(activity.id))
                         .disabled(activeFlowStore.timerState != nil)
                 }

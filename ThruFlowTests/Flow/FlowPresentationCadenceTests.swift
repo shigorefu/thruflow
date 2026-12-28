@@ -7,6 +7,25 @@ import Testing
 struct FlowPresentationCadenceTests {
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
+    @Test func transportObservesOnlyTheCurrentOvertimeBoundary() {
+        let engine = FlowTimerEngine()
+        let running = engine.start(mode: .twentyFiveFive, now: start)
+        let now = start.addingTimeInterval(5)
+        let extended = engine.seekForward(running, now: now)
+        let paused = engine.pause(extended, now: now)
+
+        func dates(_ state: FlowTimerState?, from date: Date) -> [Date] {
+            let schedule = FlowPlayerSchedule.overtime(for: state, revision: start)
+            return Array(schedule.entries(from: date, mode: .normal).prefix(3))
+        }
+
+        #expect(dates(nil, from: now) == [now])
+        #expect(dates(running, from: now) == [now, running.plannedEndAt])
+        #expect(dates(extended, from: now) == [now, running.plannedEndAt.addingTimeInterval(300)])
+        #expect(dates(paused, from: now) == [now])
+        #expect(dates(extended, from: extended.plannedEndAt) == [extended.plannedEndAt])
+    }
+
     @Test func clockIdentityRestartsAfterHiddenOrPausedScheduleExhaustion() {
         let engine = FlowTimerEngine()
         let running = engine.start(mode: .twentyFiveFive, now: start)

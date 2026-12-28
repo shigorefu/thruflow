@@ -1,9 +1,15 @@
 import SwiftUI
 
+extension View {
+    func flowDashboardCardGlass() -> some View {
+        glassEffect(.regular, in: .rect(cornerRadius: 22))
+    }
+}
+
 struct FlowTimerPanelShell<Dial: View, Context: View, Mode: View, Controls: View>: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let style: FlowTimerPanelStyle
-    private let offersActivities: Bool
+    private let activitySelection: Binding<TimerActivitySelection>?
     let minHeight: CGFloat?
     private let dial: Dial
     let timerAccessibilityLabel: String?
@@ -13,7 +19,7 @@ struct FlowTimerPanelShell<Dial: View, Context: View, Mode: View, Controls: View
 
     init(
         style: FlowTimerPanelStyle,
-        offersActivities: Bool = false,
+        activitySelection: Binding<TimerActivitySelection>? = nil,
         minHeight: CGFloat? = nil,
         timerAccessibilityLabel: String? = nil,
         @ViewBuilder dial: () -> Dial,
@@ -22,7 +28,7 @@ struct FlowTimerPanelShell<Dial: View, Context: View, Mode: View, Controls: View
         @ViewBuilder controls: () -> Controls
     ) {
         self.style = style
-        self.offersActivities = offersActivities
+        self.activitySelection = activitySelection
         self.minHeight = minHeight
         self.dial = dial()
         self.timerAccessibilityLabel = timerAccessibilityLabel
@@ -44,14 +50,14 @@ struct FlowTimerPanelShell<Dial: View, Context: View, Mode: View, Controls: View
             player
                 .padding(18)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .glassEffect(.regular, in: .rect(cornerRadius: 22))
+                .flowDashboardCardGlass()
         }
     }
 
     @ViewBuilder private var player: some View {
 #if THRUFLOW_LOCAL_BETA && !os(watchOS)
-        if offersActivities {
-            TimerKindHost(style: style) { focusPlayer }
+        if let activitySelection {
+            TimerKindHost(selection: activitySelection, style: style) { focusPlayer }
         } else {
             focusPlayer
         }
@@ -61,7 +67,7 @@ struct FlowTimerPanelShell<Dial: View, Context: View, Mode: View, Controls: View
     }
 
     private var focusPlayer: some View {
-        VStack(spacing: style == .mobile ? 12 : offersActivities ? 10 : 18) {
+        VStack(spacing: style == .mobile ? 12 : activitySelection != nil ? 10 : 18) {
             context
             mode
             if style == .mobile {

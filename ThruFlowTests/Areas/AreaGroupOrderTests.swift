@@ -38,6 +38,26 @@ struct AreaGroupOrderTests {
     }
 
 #if os(macOS)
+#if THRUFLOW_LOCAL_BETA
+    @MainActor @Test func macTaskColumnIncludesHabitsWithoutRewritingThem() throws {
+        let habit = Area(name: "Walk", type: .habit, sortIndex: 1)
+        let task = Area(name: "Work", type: .neutral, sortIndex: 2)
+        let legacy = Area(name: "Read", type: .nice, sortIndex: 3)
+        let archived = Area(name: "Archive", type: .habit, archivedAt: .now)
+        let order = AreaGroup.order(from: "nice,habit,neutral")
+        let data = MacAreaListData(
+            areas: [legacy, archived, task, habit, DefaultAreas.makeTaskInbox()], projects: [], order: order
+        )
+        #expect(order == [.neutral])
+        #expect(data.activeBoard.groups.map(\.type) == [.neutral])
+        let column = try #require(data.activeBoard.groups.first)
+        #expect(column.areas.map(\.id) == [habit.id, task.id, legacy.id])
+        #expect(data.archivedBoard.groups.first?.areas.map(\.id) == [archived.id])
+        #expect(habit.type == .habit)
+        #expect(legacy.type == .nice)
+    }
+#endif
+
     @MainActor @Test func boardPreservesColumnOrderIncludingEmptyAndArchivedGroups() {
         let alpha = Area(name: "Alpha", type: .neutral, sortIndex: 1)
         let beta = Area(name: "Beta", type: .neutral, sortIndex: 1)

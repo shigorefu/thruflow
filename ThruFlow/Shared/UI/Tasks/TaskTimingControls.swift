@@ -38,6 +38,9 @@ struct TaskTimingControls: View {
                 .disabled(scheduledDate == nil)
             } else {
                 Toggle(String(localized: "時刻を指定"), isOn: hasTime)
+#if os(macOS)
+                    .toggleStyle(.switch)
+#endif
                     .disabled(scheduledDate == nil)
             }
             if scheduledDate == nil {
@@ -55,6 +58,9 @@ struct TaskTimingControls: View {
                     .transition(.opacity)
 #endif
                 Toggle(String(localized: "この時刻に通知"), isOn: $reminderEnabled)
+#if os(macOS)
+                    .toggleStyle(.switch)
+#endif
                     .transition(.opacity)
                 if needsDevicePermission {
                     Button(String(localized: "この端末で通知を許可")) {

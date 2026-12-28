@@ -70,6 +70,7 @@ struct StatisticsModePicker: View {
             Text(StatisticsMode.achievement.displayName).tag(StatisticsMode.achievement)
         }
         .pickerStyle(.segmented)
+        .buttonBorderShape(.capsule)
         .labelsHidden()
         .controlSize(.small)
         .frame(width: width)

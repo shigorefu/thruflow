@@ -24,6 +24,7 @@ struct StatisticsPeriodControl: NSViewRepresentable {
             action: #selector(Coordinator.activate(_:))
         )
         control.segmentDistribution = .fit
+        control.borderShape = .capsule
         control.setAccessibilityLabel(String(localized: "統計期間"))
         return control
     }

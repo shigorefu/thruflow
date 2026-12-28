@@ -61,9 +61,17 @@ struct FlowTimerDial: View {
 
     var slices: [FlowTimerRingSlice] = []
     var ringAnimationMode: FlowMode? = nil
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
+            Circle()
+                .stroke(tint.opacity(0.22), lineWidth: style.lineWidth)
+                .blur(radius: 7)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.75), value: tint)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+
             Circle()
                 .stroke(style.trackColor, lineWidth: style.lineWidth)
 
@@ -74,6 +82,11 @@ struct FlowTimerDial: View {
                 lineWidth: style.lineWidth,
                 animationMode: ringAnimationMode
             )
+            .shadow(color: tint.opacity(0.30), radius: 4)
+
+#if os(macOS) || os(iOS)
+            FlowTimerColorWave(lineWidth: style.lineWidth, latestSlice: slices.last)
+#endif
 
             VStack(spacing: style.contentSpacing) {
                 Text(eyebrow)

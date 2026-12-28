@@ -16,7 +16,6 @@ struct HistoryDayWorkspaceView: View {
     var recordDrafts: [MacHistoryRecordDraft] = []
     @Binding var selectedItemID: String?
     @Binding var manualFlowDraft: HistoryFlowCreationDraft?
-    @Binding var visibleKinds: Set<HistoryCalendarItemKind>
     var historySessions: [FlowSession] = []
     var showsInspector = true
     let onEdit: (HistoryCalendarItem) -> Void

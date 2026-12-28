@@ -85,3 +85,31 @@ struct FlowPlayerTimeline<Content: View>: View {
         .id(schedule.restartID)
     }
 }
+
+/// Only the deadline observer should restart after Play, Pause or ±5.
+/// Replacing the buttons as well would cancel their in-flight animations.
+struct FlowTransportTimeline<Content: View>: View {
+    let schedule: FlowPlayerSchedule
+    let content: (FlowPlayerTick) -> Content
+    @State private var boundary: (id: FlowPlayerSchedule.RestartID, date: Date)?
+
+    init(_ schedule: FlowPlayerSchedule, @ViewBuilder content: @escaping (FlowPlayerTick) -> Content) {
+        self.schedule = schedule
+        self.content = content
+    }
+
+    var body: some View {
+        let id = schedule.restartID
+        let date = boundary.flatMap { $0.id == id ? $0.date : nil } ?? .now
+        content(FlowPlayerTick(date: date))
+            .background {
+                if case .boundary(let deadline?, _) = schedule {
+                    FlowPlayerTimeline(schedule) { tick in
+                        Color.clear.onChange(of: tick.date, initial: true) { _, now in
+                            if now >= deadline { boundary = (id, now) }
+                        }
+                    }
+                }
+            }
+    }
+}

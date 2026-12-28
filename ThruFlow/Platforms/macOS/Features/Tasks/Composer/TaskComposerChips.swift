@@ -66,7 +66,8 @@ struct RoomIfPossibleChip: View {
 
     var body: some View {
         Toggle(String(localized: "余裕があれば"), isOn: $isSelected)
-            .toggleStyle(.checkbox)
+            .toggleStyle(.switch)
+            .controlSize(.small)
     }
 }
 
@@ -192,9 +193,9 @@ struct VolumeChip: View {
         .padding(.leading, 9)
         .padding(.trailing, 5)
         .frame(height: 30)
-        .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 7))
+        .background(Color.secondary.opacity(0.1), in: Capsule())
         .overlay {
-            RoundedRectangle(cornerRadius: 7)
+            Capsule()
                 .strokeBorder(Color.secondary.opacity(0.12), lineWidth: 1)
         }
         .animation(.snappy(duration: 0.22), value: volume.measurement)

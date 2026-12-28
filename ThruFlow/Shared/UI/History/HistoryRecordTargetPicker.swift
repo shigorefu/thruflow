@@ -120,6 +120,9 @@ struct HistoryRecordTargetPicker: View {
                     }
                 }
                 .pickerStyle(.segmented)
+#if os(macOS)
+                .buttonBorderShape(.capsule)
+#endif
                 .labelsHidden()
             }
 

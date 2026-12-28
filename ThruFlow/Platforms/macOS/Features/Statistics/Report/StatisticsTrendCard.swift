@@ -48,6 +48,7 @@ struct StatisticsTrendCard: View {
                 }
             }
             .pickerStyle(.segmented)
+            .buttonBorderShape(.capsule)
             .labelsHidden()
             .controlSize(.small)
             .fixedSize(horizontal: true, vertical: false)

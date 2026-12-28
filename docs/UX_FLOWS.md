@@ -10,24 +10,42 @@ Mac and iPhone/iPad and an inline picker on Watch. A legacy adaptive value
 remains readable while selected. Weekdays are independent button-style
 toggles. A stepped slider with a visible count selects one to seven times
 per week. The iOS History menu and Mac quick-capture priority use pickers.
-The optional low-priority flag uses a native checkbox on Mac.
+On Mac, segmented controls use the system capsule shape and standalone
+Boolean settings use switches. Menu choices keep their native checkmarks.
 
 The Areas board groups legacy Optional entries with ordinary Areas.
+On Mac, the Tasks column also includes Habit Areas. A repeat marker identifies
+them, and the Habit switch in the Area editor reveals the existing schedule.
+The Activities column on the right offers Start, Stop, History and Add.
+Creating an Activity from this column or the timer uses the same emoji picker,
+name and optional Area. Archive management shows just the archived Areas.
 Today's dashboard and Task lists show ordinary Tasks and Habits. An Inbox
 Task with daily repetition appears only in Habits. Grouping leaves stored
 type values and completion history intact.
-Open a manual Task editor for daily repetition. The top timer menu on Mac
-and iPhone/iPad offers Flow, the built-in and custom activities, creation
-and history. The Mac menu-bar player uses the same control. Watch combines
+Open a manual Task editor for daily repetition. On Mac and iPhone/iPad,
+the focus picker has three segments for Tasks, Habits and Areas. A separate
+Activities (活動) button to their right shows built-in and custom activities
+in the same list area, with Add and History above the rows. Select any focus
+segment to return to its list. The Mac menu-bar player uses the same control.
+Choosing an activity closes the picker and shows the idle stopwatch. Start
+begins recording. Before starting or after stopping, Back returns to the
+countdown and preserves the focus selection. The picker in the Mac history
+editor keeps its three focus tabs. Watch combines
 focus modes and activities in its existing navigation picker. During a
 running or paused session the type is locked. Allowed changes between
 focus lengths still work. Activities replace the countdown with elapsed
 time and a Start or Stop button. The separate Activities panel supports
 direct switching. The onboarding demo remains independent of real timers.
 
+On Mac, Today's Flow, the timer, Tasks, Habits and Statistics each use
+the same regular Liquid Glass surface with 22-point corners in both layouts.
 Use Liquid Glass for timer controls, with a shared capsule on Mac. Each
-button animates its own symbol on activation. Reduce Motion disables the
-extra animation. Timer sounds are in Notifications. Watch uses system feedback.
+button animates its own symbol on activation. The dial has a soft glow in
+the current tint. Adjacent progress colors blend at their boundaries. A
+change of Task or Area within one focus session sweeps a highlight around
+the dial once, including when the new Task shares the previous color.
+Reduce Motion disables the sweep and symbol animations. Timer sounds are
+in Notifications. Watch uses system feedback.
 The preview shows the production notification switch as disabled and off.
 
 ## Areas and Projects (1.x)
@@ -99,8 +117,8 @@ On Mac, Task and Habit headings include the completed count over the total, or z
 
 On wide Mac windows, the Flow dashboard aligns Tasks, Habits, and Statistics
 in one row. On narrow windows, the timer and stream stack with a fixed gap and
-the dashboard scrolls vertically. In Mac Areas, three columns share the height
-of the tallest column; horizontal scrolling preserves all three at narrow widths.
+the dashboard scrolls vertically. Mac Areas uses equal-height columns and
+allows horizontal scrolling at narrow widths.
 
 The dashboard combines the stream, today's timeline, Tasks, the player and a
 compact Statistics carousel. Mac Task context menus show Start Focus first,
@@ -108,8 +126,8 @@ then Edit and Move when available, with Delete in its own final group. Task and
 Habit headings navigate to their corresponding Tasks groups. On mobile, the
 player places its dial beside the controls, including expanded Duo.
 
-The Mac Flow player's Task/Area picker popover is 320 points wide, matching the
-wide dashboard's timer card, and retains its 460-point height.
+The Mac Flow picker follows the timer card width, with a minimum of 376
+points to fit the separate Activities button and a height of 460 points.
 
 The compact Statistics carousel ranks Task/Area time rows by recorded duration.
 The longest row fills the common left-to-right bar width; other rows use that
@@ -130,8 +148,7 @@ and result memo. Focusing Task name shows up to three titles from local Task
 history, including when the field is empty. Typing filters the list. Selecting a
 title fills the draft and closes the popup until the user edits or refocuses the
 field. Submitting the form applies the draft. Watch shows matches after system
-text entry. The Mac Task picker matches the timer panel width on the dashboard
-and in the menu bar.
+text entry. The same picker sizing applies in the Mac menu bar.
 Switching Tasks opens the same form only after at least 60
 focused seconds in the current segment. Switching waits for submission; the current
 Task keeps receiving elapsed time while the form is open. The new Task begins
@@ -197,15 +214,23 @@ detail; editing completed history recalculates progress through shared commands.
 Habit occurrences keep their individual dates and identities. A series can be
 shown as a connected rail without merging its stored records.
 
-On Mac, the same full-width header spans both columns in History, Tasks, and Statistics. It
-centers the period selector and places the selected date beside Previous/Today/Next on the right.
+On Mac, History, Tasks and Statistics center the period selector in the window
+toolbar. The calendar and main content start below the toolbar so its background
+stays continuous across both columns, including during scrolling.
+In Tasks and History, Day, Week and Month respond immediately. The board
+and calendar crossfade over 340 ms. The task composer and record editors
+keep their identity. History starts revealing records when the selected
+period is ready. Reduce Motion switches pages immediately.
+Each calendar contains its date title and Previous, Today and Next
+controls. These wrap to two rows when the localized title needs more space.
+Compact History keeps navigation immediately above its inline calendar.
 The Mac task composer sits below the task list or board. It spans the search results when the calendar is hidden.
-History groups Filter and Add together. Tasks groups its backlog actions together and places the All/Tasks/Habits filter in an icon menu on the right. Search expands separately using the same control as Statistics.
-Wide windows use one row; narrower windows reflow the same controls into two
-rows. Right panes retain the mini-calendar or year picker and summaries, without
-duplicating navigation. Day content starts directly with its timeline. Calendar,
-Task and Area modes use this same header; global search retains its existing
-results presentation.
+History offers a view menu on the right, then separate Add and Search actions.
+Calendar shows focus and rest records together. Task and Area reports keep
+their aggregate filters. Tasks groups its backlog actions together and places
+the All/Tasks/Habits filter in an icon menu on the right. In compact windows
+or during search, the backlog buttons keep their counts and use icons with
+tooltips. In compact Tasks, the period selector yields space to expanded search.
 
 On iOS, Tasks, History and Statistics use the system search field in the navigation
 bar. The close button beside the field clears the query, hides the keyboard and
@@ -270,7 +295,9 @@ retryable. Mac weekly movement uses the same eligibility rule.
 
 ## Statistics
 
-On Mac the workspace header centers a single selector for Week, Month, Year and Choose Period and date navigation on the right. The toolbar groups the Area filter and CSV export, with Search in a separate control.
+On Mac the toolbar centers a single selector for Week, Month, Year and Choose
+Period. Choosing the custom segment again reopens the editor. The toolbar
+groups the Area filter and CSV export, with Search in a separate control.
 
 Week, month and year presets show their calendar grids; custom ranges show only
 chronological cells for the selected range, without weekday labels or padding.

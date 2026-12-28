@@ -23,7 +23,7 @@ struct HistoryYearMonthPicker: View {
                             .frame(maxWidth: .infinity, minHeight: 34)
                             .foregroundStyle(month == selectedMonth ? Color.white : Color.primary)
                             .background(month == selectedMonth ? Color.accentColor : Color.secondary.opacity(0.08))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .disabled(!canSelect(month: month))

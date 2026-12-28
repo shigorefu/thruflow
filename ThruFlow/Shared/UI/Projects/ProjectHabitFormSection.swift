@@ -22,6 +22,7 @@ struct ProjectHabitFormSection: View {
                     Spacer(minLength: 0)
                 }
                 schedulePicker.pickerStyle(.segmented)
+                .buttonBorderShape(.capsule)
                 scheduleDetails
             }
             .transition(.opacity)
@@ -116,6 +117,9 @@ struct WeekdayButtons: View {
         }
         .toggleStyle(.button)
         .buttonStyle(.bordered)
+#if os(macOS)
+        .buttonBorderShape(.capsule)
+#endif
     }
 
     private func row(_ days: ArraySlice<GoalWeekday>) -> some View {

@@ -26,12 +26,10 @@ struct DayHistoryView: View {
     @State private var dataCache: [MacHistoryCacheEntry] = []
     @State private var projectionCache: [MacHistoryProjectionResult] = []
     @State private var failedRequest: MacHistoryRequest?
-    @State private var reportReveal = 0
 
     @State private var selectedDate: Date
     @State private var selectedMode: DayHistoryMode = .calendar
     @State private var selectedRange: HistoryCalendarRange = .week
-    @State private var visibleCalendarKinds = Set(HistoryCalendarItemKind.allCases)
     @State private var visibleTaskTypes = Set(AreaType.allCases)
     @State private var visibleAreaTypes = Set(AreaType.allCases)
     @State private var searchText = ""
@@ -116,17 +114,15 @@ struct DayHistoryView: View {
     private var nextCalendarRefresh: Date? {
         guard presentationActive, selectedMode == .calendar, !isSearching, selectedRange != .month else { return nil }
         return HistoryCalendarRefreshPolicy.nextRefresh(
-            items: currentProjection?.calendarItems ?? [], visibleKinds: visibleCalendarKinds, after: calendarReferenceDate
+            items: currentProjection?.calendarItems ?? [],
+            visibleKinds: Set(HistoryCalendarItemKind.allCases),
+            after: calendarReferenceDate
         )
     }
 
     private var runsCalendarClock: Bool { nextCalendarRefresh != nil }
 
     private var hasLoadedPresentation: Bool { currentData != nil && currentProjection != nil }
-
-    private var globalCalendarSearchItems: [HistoryCalendarItem] {
-        (currentProjection?.calendarItems ?? []).filter { visibleCalendarKinds.contains($0.kind) }
-    }
 
     init(
         initialDate: Date = .now,
@@ -154,15 +150,12 @@ struct DayHistoryView: View {
     var body: some View {
         VStack(spacing: 0) {
             if isVisible {
-                if !isSearching {
-                    historyToolbar
-                    Divider()
-                }
                 modeContent
                     .productContentFade(on: selectedMode)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .clipped()
         .toolbar {
             if isVisible {
                 ToolbarItem(placement: .navigation) {
@@ -175,30 +168,35 @@ struct DayHistoryView: View {
                     }
                 }
 
-                ToolbarItem(placement: .principal) {
-                    modePicker
-                        .fixedSize(horizontal: true, vertical: false)
+                if !isSearching {
+                    ToolbarItem(placement: .principal) {
+                        rangePicker
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
                 }
 
                 ToolbarItem(placement: .primaryAction) {
-                    HStack(spacing: 8) {
-                        contextualFilterMenu
-                        Divider()
-                            .frame(height: 16)
-                            .accessibilityHidden(true)
-                        Button(action: toggleHistoryRecord) {
-                            Label(String(localized: "記録を追加"), systemImage: "plus")
-                                .labelStyle(.iconOnly)
-                        }
-                        .help(String(localized: "記録を追加"))
-                        .accessibilityIdentifier("history.addRecord")
-                    }
-                    .accessibilityElement(children: .contain)
+                    modePicker
                 }
 
-                if #available(macOS 26.0, *) {
-                    ToolbarSpacer(.fixed, placement: .primaryAction)
+                if selectedMode != .calendar {
+                    ToolbarItem(placement: .primaryAction) {
+                        contextualFilterMenu
+                    }
                 }
+
+                ToolbarSpacer(.fixed, placement: .primaryAction)
+
+                ToolbarItem(placement: .primaryAction) {
+                    Button(action: toggleHistoryRecord) {
+                        Label(String(localized: "記録を追加"), systemImage: "plus")
+                            .labelStyle(.iconOnly)
+                    }
+                    .help(String(localized: "記録を追加"))
+                    .accessibilityIdentifier("history.addRecord")
+                }
+
+                ToolbarSpacer(.fixed, placement: .primaryAction)
 
                 ToolbarItem(placement: .primaryAction) {
                     MacToolbarSearchControl(text: $searchText, isPresented: $isSearchPresented)
@@ -212,8 +210,6 @@ struct DayHistoryView: View {
                     guard requested == request else { return }
                     switch result {
                     case .success(let data):
-                        let wasUncached = currentData == nil
-                        if wasUncached { reportReveal &+= 1 }
                         dataCache.removeAll { $0.request == requested }
                         dataCache.insert(MacHistoryCacheEntry(request: requested, data: data), at: 0)
                         if dataCache.count > 4 { dataCache.removeLast() }
@@ -264,11 +260,6 @@ struct DayHistoryView: View {
         .onChange(of: selectedMode) { _, _ in
             if presentationActive { calendarReferenceDate = .now }
         }
-        .onChange(of: visibleCalendarKinds) { old, new in
-            if presentationActive, selectedMode == .calendar, !old.contains(.rest), new.contains(.rest) {
-                calendarReferenceDate = .now
-            }
-        }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)
             .merge(with: NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange))
             .receive(on: RunLoop.main)) { _ in
@@ -310,26 +301,38 @@ struct DayHistoryView: View {
         }
     }
 
-    private var historyToolbar: some View {
-        MacWorkspaceCalendarHeader(
+    private var calendarNavigation: MacCalendarNavigation {
+        MacCalendarNavigation(
             title: dateTitle,
             onPrevious: { moveHistoryPeriod(by: -1) },
             onToday: moveHistoryToToday,
             onNext: { moveHistoryPeriod(by: 1) }
-        ) {
-            rangePicker
-        }
+        )
     }
 
     private var modePicker: some View {
-        Picker(String(localized: "履歴表示"), selection: $selectedMode) {
-            ForEach(DayHistoryMode.allCases) { mode in
-                Text(mode.displayName).tag(mode)
+        Menu {
+            Picker(String(localized: "履歴表示"), selection: $selectedMode) {
+                ForEach(DayHistoryMode.allCases) { mode in
+                    Label(mode.displayName, systemImage: modeSymbol(mode)).tag(mode)
+                }
             }
+            .pickerStyle(.inline)
+        } label: {
+            Label(selectedMode.displayName, systemImage: modeSymbol(selectedMode))
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
+        .labelStyle(.iconOnly)
+        .help(selectedMode.displayName)
         .accessibilityLabel(String(localized: "履歴表示"))
+        .accessibilityValue(selectedMode.displayName)
+    }
+
+    private func modeSymbol(_ mode: DayHistoryMode) -> String {
+        switch mode {
+        case .calendar: "calendar"
+        case .tasks: "checklist"
+        case .areas: ProductSymbol.area
+        }
     }
 
     private var rangePicker: some View {
@@ -338,8 +341,7 @@ struct DayHistoryView: View {
                 Text(range.displayName).tag(range)
             }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
+        .macCalendarPeriodPicker(selection: selectedRange)
         .accessibilityLabel(String(localized: "履歴の期間"))
     }
 
@@ -347,17 +349,11 @@ struct DayHistoryView: View {
     private var contextualFilterMenu: some View {
         switch selectedMode {
         case .calendar:
-            HistoryVisibilityMenu(visibleKinds: $visibleCalendarKinds)
+            EmptyView()
         case .tasks:
-            HistoryAggregateFilterMenu(
-                visibleTypes: $visibleTaskTypes,
-                neutralLabel: String(localized: "タスク")
-            )
+            HistoryAggregateFilterMenu(visibleTypes: $visibleTaskTypes)
         case .areas:
-            HistoryAggregateFilterMenu(
-                visibleTypes: $visibleAreaTypes,
-                neutralLabel: String(localized: "通常")
-            )
+            HistoryAggregateFilterMenu(visibleTypes: $visibleAreaTypes)
         }
     }
 
@@ -380,15 +376,12 @@ struct DayHistoryView: View {
                     calendarItems: displayed?.calendarItems ?? [],
                     hasLoaded: displayed != nil,
                     loadFailed: failedRequest == request,
-                    reportReveal: reportReveal,
-                    visibleKinds: $visibleCalendarKinds,
-                    sidebarTitle: dateTitle,
+                    navigation: calendarNavigation,
                     sidebarSummary: selectedRange == .day && hasLoadedPresentation
                         ? AnyView(daySidebarSummary(periodReport))
                         : nil,
                     onAddRecord: presentHistoryRecord
                 )
-                .productContentFade(on: selectedRange)
             case .tasks:
                 let report = periodReport
                 aggregateWorkspace(report) { tasksContent(report) }
@@ -415,7 +408,7 @@ struct DayHistoryView: View {
     private var globalSearchContent: some View {
         switch selectedMode {
         case .calendar:
-            let results = globalCalendarSearchItems
+            let results = currentProjection?.calendarItems ?? []
             if results.isEmpty {
                 ContentUnavailableView.search(text: searchText)
             } else {
@@ -475,13 +468,15 @@ struct DayHistoryView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        aggregatePeriodPicker
-                        if hasLoadedPresentation {
-                            MacHistoryPeriodSummary(snapshot: report.snapshot)
-                            content()
-                                .productContentFade(on: reportReveal)
-                        } else {
-                            loadStatus.frame(minHeight: 220)
+                        calendarNavigation
+                        MacCalendarPage(period: selectedRange) {
+                            aggregatePeriodPicker
+                        }
+                        aggregatePage {
+                            VStack(alignment: .leading, spacing: 18) {
+                                MacHistoryPeriodSummary(snapshot: report.snapshot)
+                                content()
+                            }
                         }
                     }
                     .padding(16)
@@ -490,36 +485,45 @@ struct DayHistoryView: View {
         }
     }
 
-    private func aggregateList<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+    private func aggregateList<Content: View>(@ViewBuilder content: @escaping () -> Content) -> some View {
         ScrollView {
-            if hasLoadedPresentation {
+            aggregatePage {
                 content()
-                    .productContentFade(on: reportReveal)
                     .frame(maxWidth: 920, alignment: .leading)
                     .padding(16)
-            } else {
-                loadStatus.frame(minHeight: 220)
             }
         }
     }
 
+    private func aggregatePage<Content: View>(@ViewBuilder content: @escaping () -> Content) -> some View {
+        let ready = hasLoadedPresentation
+        return MacCalendarPage(
+            period: selectedRange, isReady: ready, loadFailed: failedRequest == request, content: content
+        )
+        .frame(minHeight: ready ? nil : 220)
+    }
+
     private func aggregateInspector(_ report: HistoryPeriodReport) -> some View {
         VStack(spacing: 0) {
-            aggregatePeriodPicker
-                .padding(16)
-
-            Divider()
-
-            VStack(alignment: .leading, spacing: 12) {
-                if hasLoadedPresentation {
-                    Text(periodSummaryTitle)
-                        .font(.headline)
-                    MacHistoryPeriodSummary(snapshot: report.snapshot)
+            calendarNavigation
+                .padding([.top, .horizontal], 16)
+            ScrollView {
+                MacCalendarPage(period: selectedRange) {
+                    VStack(spacing: 0) {
+                        aggregatePeriodPicker
+                            .padding(16)
+                        Divider()
+                        if hasLoadedPresentation {
+                            VStack(alignment: .leading, spacing: 12) {
+                                Text(periodSummaryTitle)
+                                    .font(.headline)
+                                MacHistoryPeriodSummary(snapshot: report.snapshot)
+                            }
+                            .padding(16)
+                        }
+                    }
                 }
             }
-            .padding(16)
-
-            Spacer(minLength: 0)
         }
         .background(Color.secondary.opacity(0.035))
     }

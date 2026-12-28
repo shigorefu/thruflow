@@ -19,8 +19,16 @@ struct AreaRow: View {
                 }
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(area.name)
-                    .font(.headline)
+                HStack(spacing: 8) {
+                    Text(area.name)
+                        .font(.headline)
+                    if area.type == .habit {
+                        Label(String(localized: "習慣"), systemImage: "repeat")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                    }
+                }
 
                 if let summary {
                     Text(summary)

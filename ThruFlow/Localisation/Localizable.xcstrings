@@ -2951,7 +2951,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Выбрать, на чём сосредоточиться"
+            "value" : "Выбор занятия"
           }
         },
         "zh-Hans" : {
@@ -7186,36 +7186,36 @@
         }
       }
     },
-    "タイマーの上で睡眠や食事などの活動を選び、経過時間を記録できます。" : {
+    "タイマーのタスク選択画面で「活動」を開き、一覧から睡眠や食事などを選んで計測を始めます。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose an activity above the timer to track time spent sleeping, eating, and more."
+            "value" : "Open Activities in the timer’s task picker. Choose Sleep or Meals from the list, then start the timer."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "タイマー上部のメニューで睡眠や食事などの活動を選び、かかった時間を記録できます。"
+            "value" : "タイマーのタスク選択画面で「活動」を開き、一覧から睡眠や食事などを選んで計測を始めます。"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "В меню над таймером выберите активность, чтобы узнать, сколько времени уходит на сон, еду и другие занятия."
+            "value" : "В окне «Выбор занятия» нажмите «Активности», выберите из списка «Сон» или «Еда» и запустите таймер."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在计时器上方选择睡眠、用餐等活动，即可记录所用时间。"
+            "value" : "在计时器的任务选择界面打开“活动”，从列表中选择“睡眠”或“用餐”，然后开始计时。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在計時器上方選擇睡眠、用餐等活動，即可記錄所花的時間。"
+            "value" : "在計時器的任務選擇畫面開啟「活動」，從列表中選擇「睡眠」或「用餐」，然後開始計時。"
           }
         }
       }

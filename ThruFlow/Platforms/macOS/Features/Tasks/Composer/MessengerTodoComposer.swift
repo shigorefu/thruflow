@@ -277,6 +277,7 @@ struct MessengerTodoComposer: View {
             }
         }
         .buttonStyle(.bordered)
+        .buttonBorderShape(.capsule)
         .controlSize(.small)
         .accessibilityIdentifier("task.composer.timing")
         .popover(isPresented: $showsTimingControls) {

@@ -33,7 +33,7 @@ struct StatisticsYearPicker: View {
                     .frame(maxWidth: .infinity, minHeight: 36)
                     .foregroundStyle(year == selectedYear ? Color.white : Color.primary)
                     .background(year == selectedYear ? Color.accentColor : Color.secondary.opacity(0.08))
-                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(year == selectedYear ? .isSelected : [])

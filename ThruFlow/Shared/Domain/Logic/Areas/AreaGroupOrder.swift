@@ -13,7 +13,7 @@ struct AreaGroupOrder {
 
     /// Older fixtures may still carry the original group. Keep all their rows.
     static func group(for type: AreaType, in order: [AreaType]) -> AreaType {
-        type == .nice && !order.contains(.nice) ? .neutral : type
+        order.contains(type) ? type : .neutral
     }
 
     static func decode(_ rawValue: String) -> [AreaType] {

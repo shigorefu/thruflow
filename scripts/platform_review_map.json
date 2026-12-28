@@ -19,6 +19,7 @@
         "ThruFlow/Platforms/iOS/Features/Flow",
         "ThruFlow/Platforms/watchOS/Features/Flow",
         "ThruFlow/Shared/UI/Flow/DayActivityPanel.swift",
+        "ThruFlow/Platforms/macOS/Features/Areas/List/MacActivityColumn.swift",
         "ThruFlow/Shared/UI/Flow/Timer",
         "ThruFlow/Shared/Application/Flow/DayActivityService.swift",
         "ThruFlow/Shared/Application/Flow/TimerFeedback.swift"
@@ -31,6 +32,9 @@
         "ThruFlow/Platforms/watchOS/Features/Flow",
         "ThruFlow/Shared/UI/Flow/Stream",
         "ThruFlow/Shared/UI/Flow/Timer/TimerKindHost.swift",
+        "ThruFlow/Shared/UI/Flow/Timer/FlowActivityList.swift",
+        "ThruFlow/Shared/UI/Flow/Timer/FlowPlayerSchedule.swift",
+        "ThruFlow/Shared/UI/Flow/Timer/FlowTimerTaskColors.swift",
         "ThruFlow/Shared/Application/Flow/DayActivityService.swift",
         "ThruFlow/Platforms/iOS/Features/Flow/Dashboard/IOSFlowDashboardCards.swift",
         "ThruFlow/Platforms/iOS/Features/Flow/Dashboard/IOSFlowContextQuery.swift",
@@ -42,6 +46,7 @@
       "tests": [
         "ThruFlowTests/Flow/FlowTests.swift",
         "ThruFlowTests/Flow/DayActivityTests.swift",
+        "ThruFlowTests/Flow/FlowTimerRingProjectionTests.swift",
         "ThruFlowTests/Flow/FlowDashboardTests.swift",
         "ThruFlowTests/Flow/FlowRetainedRibbonTests.swift",
         "ThruFlowTests/Flow/FlowProgressReconcilerTests.swift",
@@ -116,6 +121,7 @@
         "ThruFlow/Platforms/iOS/Features/Areas",
         "ThruFlow/Shared/UI/Projects",
         "ThruFlow/Shared/UI/Habits",
+        "ThruFlow/Shared/Domain/Logic/Areas/AreaGroupOrder.swift",
         "ThruFlow/Shared/Domain/Models/Project.swift",
         "ThruFlow/Shared/Application/Areas/ProjectEditingService.swift",
         "ThruFlow/Shared/Application/Areas/AreaLifecycleService.swift"
@@ -124,6 +130,9 @@
         "ThruFlow/Platforms/macOS/Features/Areas",
         "ThruFlow/Platforms/iOS/Features/Areas",
         "ThruFlow/Shared/Domain/Logic/Areas/AreaValidation.swift",
+        "ThruFlow/Shared/Domain/Logic/Areas/AreaGroupOrder.swift",
+        "ThruFlow/Shared/UI/Flow/DayActivityPanel.swift",
+        "ThruFlow/Shared/Application/Flow/DayActivityService.swift",
         "ThruFlow/Shared/Application/Areas/AreaEditingService.swift",
         "ThruFlow/Shared/UI/Projects",
         "ThruFlow/Shared/Application/Areas/ProjectEditingService.swift",

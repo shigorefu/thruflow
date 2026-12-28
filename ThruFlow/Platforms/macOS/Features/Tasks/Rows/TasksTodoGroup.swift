@@ -8,16 +8,7 @@ struct TasksTodoGroup: Identifiable {
 
     var id: String { type.rawValue }
 
-    var title: String {
-        switch type {
-        case .habit:
-            String(localized: "習慣一覧")
-        case .neutral:
-            String(localized: "通常")
-        case .nice:
-            String(localized: "ナイス")
-        }
-    }
+    var title: String { type.macGroupTitle }
 
     var tint: Color {
         switch type {

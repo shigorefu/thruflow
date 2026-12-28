@@ -55,6 +55,7 @@ struct AreaListView: View {
             if let data, let board {
                 AreaBoard(
                     areaGroups: board.groups,
+                    showsActivities: isVisible && !showingArchived,
                     visibleAreas: board.areas,
                     projectsByArea: data.projectsByArea,
                     draggedAreaID: $draggedAreaID,
@@ -80,9 +81,6 @@ struct AreaListView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: reportReveal)
         .productContentFade(on: showingArchived)
         .toolbar {
-#if THRUFLOW_LOCAL_BETA
-            if isVisible { ToolbarItem(placement: .primaryAction) { DayActivityButton() } }
-#endif
             if isVisible {
                 ToolbarItem(placement: .primaryAction) {
                     Button {

@@ -41,8 +41,6 @@ struct AreaFormView: View {
     @State private var isShowingHabitPauseDateSheet = false
     @State private var habitPauseEndDate = Date.now
 
-    private let typeOptions: [AreaType] = [.neutral, .habit]
-
     init(
         mode: Mode,
         initialName: String? = nil,
@@ -178,14 +176,12 @@ struct AreaFormView: View {
     }
 
     private var typeCard: some View {
-        EditorSectionCard(title: String(localized: "種類")) {
-            Picker(String(localized: "種類"), selection: $draft.type) {
-                ForEach(typeOptions) { type in
-                    Text(type.displayName).tag(type)
-                }
-            }
-            .pickerStyle(.segmented)
-            .accessibilityLabel(String(localized: "種類"))
+        EditorSectionCard(title: String(localized: "タスク")) {
+            Toggle(String(localized: "習慣"), isOn: Binding(
+                get: { draft.type == .habit },
+                set: { draft.type = $0 ? .habit : .neutral }
+            ))
+            .toggleStyle(.switch)
 
             Text(draft.type.description)
                 .font(.footnote)
@@ -219,6 +215,7 @@ struct AreaFormView: View {
                 }
             }
             .pickerStyle(.segmented)
+            .buttonBorderShape(.capsule)
             .accessibilityLabel(String(localized: "頻度"))
 
             goalScheduleDetails

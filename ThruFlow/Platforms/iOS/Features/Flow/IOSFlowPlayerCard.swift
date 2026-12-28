@@ -7,6 +7,7 @@ struct IOSFlowPlayerSection: View {
     @Environment(\.appDayBoundary) private var dayBoundary
     @EnvironmentObject private var activeFlowStore: ActiveFlowStore
     @State private var exposed = false
+    @Binding var activitySelection: TimerActivitySelection
     let cards: IOSFlowDashboardCards
     let isVisible: Bool
     let onOpenContextPicker: () -> Void
@@ -17,6 +18,7 @@ struct IOSFlowPlayerSection: View {
 
     var body: some View {
         IOSFlowPlayerCard(
+            activitySelection: $activitySelection,
             isVisible: isVisible && exposed,
             wallClockRevision: cards.wallClockRevision,
             selectedTodo: cards.selectedTodo,
@@ -41,6 +43,7 @@ struct IOSFlowPlayerCard: View {
     @Environment(\.calendar) private var calendar
     @EnvironmentObject private var activeFlowStore: ActiveFlowStore
 
+    @Binding var activitySelection: TimerActivitySelection
     let isVisible: Bool
     let wallClockRevision: Date
     let selectedTodo: Todo?
@@ -54,7 +57,7 @@ struct IOSFlowPlayerCard: View {
     let onAppDayChange: (Date) -> Void
 
     var body: some View {
-        FlowTimerPanelShell(style: .mobile, offersActivities: true) {
+        FlowTimerPanelShell(style: .mobile, activitySelection: $activitySelection) {
             FlowPlayerTimeline(displaySchedule) { tick in
                 let now = tick.date
                 FlowTimerPresentation(
@@ -72,7 +75,7 @@ struct IOSFlowPlayerCard: View {
         } mode: {
             modePicker
         } controls: {
-            FlowPlayerTimeline(FlowPlayerSchedule.overtime(
+            FlowTransportTimeline(FlowPlayerSchedule.overtime(
                 for: activeFlowStore.timerState,
                 revision: wallClockRevision,
                 active: isVisible
@@ -90,6 +93,7 @@ struct IOSFlowPlayerCard: View {
                 }
             }
         }
+        .flowTimerTaskColors(isVisible: isVisible)
     }
 
     private var contextButton: some View {

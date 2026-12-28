@@ -3,6 +3,70 @@ import SwiftUI
 #if os(macOS)
 import AppKit
 
+extension View {
+    func macCalendarPeriodPicker<Period: Equatable>(selection: Period) -> some View {
+        modifier(MacCalendarPeriodPicker(selection: selection))
+    }
+}
+
+private struct MacCalendarPeriodPicker<Period: Equatable>: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let selection: Period
+
+    func body(content: Content) -> some View {
+        content
+            .pickerStyle(.segmented)
+            .buttonBorderShape(.capsule)
+            .labelsHidden()
+            .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: selection)
+    }
+}
+
+/// Only the replaceable page participates. Keep the picker, editors and
+/// composer outside this boundary so a new selection remains interactive.
+struct MacCalendarPage<Period: Hashable, Content: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let period: Period
+    var isReady = true
+    var loadFailed = false
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if loadFailed && !isReady {
+            ContentUnavailableView(
+                String(localized: "データを読み込めませんでした。"),
+                systemImage: "exclamationmark.circle"
+            )
+        } else {
+            ZStack(alignment: .topLeading) {
+                if isReady {
+                    content()
+                        .id(period)
+                        .transition(MacCalendarPageTransition())
+                } else {
+                    // Short queries can finish during the outgoing fade.
+                    // Removing this branch also cancels the pending reveal.
+                    FeatureLoadingIndicator()
+                        .transition(reduceMotion ? .identity : .asymmetric(
+                            insertion: .opacity.animation(.easeIn(duration: 0.1).delay(0.24)),
+                            removal: .identity
+                        ))
+                }
+            }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.34), value: isReady ? period : nil)
+        }
+    }
+}
+
+private struct MacCalendarPageTransition: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content
+            .opacity(phase.isIdentity ? 1 : 0)
+            .allowsHitTesting(phase.isIdentity)
+            .accessibilityHidden(!phase.isIdentity)
+    }
+}
+
 enum MacCalendarSidebarLayout {
     static func width(
         for title: String,
@@ -28,68 +92,48 @@ enum MacCalendarSidebarLayout {
     }
 }
 
-struct MacWorkspaceCalendarHeader<PeriodPicker: View>: View {
+struct MacCalendarNavigation: View {
     let title: String
     let onPrevious: () -> Void
     let onToday: () -> Void
     let onNext: () -> Void
     var canMoveNext = true
-    var periodControlsWidth: CGFloat? = 180
-    @ViewBuilder let periodPicker: PeriodPicker
 
     var body: some View {
-        CenteredPeriodLayout {
-            periodPicker.frame(width: periodControlsWidth)
-            HStack(spacing: 12) {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                Text(title).font(.headline).fixedSize()
+                Spacer(minLength: 0)
+                controls
+            }
+            VStack(spacing: 8) {
                 Text(title)
                     .font(.headline)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.82)
-                HStack(spacing: 8) {
-                    Button(action: onPrevious) {
-                        Image(systemName: "chevron.left")
-                    }
-                    .accessibilityLabel(String(localized: "前へ"))
-                    Button(String(localized: "今日"), action: onToday)
-                        .buttonStyle(.borderedProminent)
-                    Button(action: onNext) {
-                        Image(systemName: "chevron.right")
-                    }
-                    .disabled(!canMoveNext)
-                    .accessibilityLabel(String(localized: "次へ"))
-                }
-                .buttonStyle(.borderless)
-                .fixedSize()
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                controls
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 10)
-        .background(.bar)
-    }
-}
-
-private struct CenteredPeriodLayout: Layout {
-    private func fitsInOneRow(_ width: CGFloat, picker: CGSize, navigation: CGSize) -> Bool {
-        width >= picker.width + 2 * (navigation.width + 16)
+        .frame(maxWidth: .infinity)
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let picker = subviews[0].sizeThatFits(.unspecified)
-        let navigation = subviews[1].sizeThatFits(.unspecified)
-        let width = proposal.width ?? picker.width + 2 * (navigation.width + 16)
-        let height = fitsInOneRow(width, picker: picker, navigation: navigation)
-            ? max(picker.height, navigation.height) : picker.height + 10 + navigation.height
-        return CGSize(width: width, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let picker = subviews[0].sizeThatFits(.unspecified)
-        let navigation = subviews[1].sizeThatFits(.unspecified)
-        let singleRow = fitsInOneRow(bounds.width, picker: picker, navigation: navigation)
-        subviews[0].place(at: CGPoint(x: bounds.midX, y: singleRow ? bounds.midY : bounds.minY + picker.height / 2),
-                          anchor: .center, proposal: .unspecified)
-        subviews[1].place(at: CGPoint(x: bounds.maxX, y: singleRow ? bounds.midY : bounds.maxY - navigation.height / 2),
-                          anchor: .trailing, proposal: ProposedViewSize(width: min(navigation.width, bounds.width), height: nil))
+    private var controls: some View {
+        HStack(spacing: 8) {
+            Button(action: onPrevious) {
+                Image(systemName: "chevron.left")
+            }
+            .accessibilityLabel(String(localized: "前へ"))
+            Button(String(localized: "今日"), action: onToday)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
+            Button(action: onNext) {
+                Image(systemName: "chevron.right")
+            }
+            .disabled(!canMoveNext)
+            .accessibilityLabel(String(localized: "次へ"))
+        }
+        .buttonStyle(.borderless)
+        .fixedSize()
     }
 }
 

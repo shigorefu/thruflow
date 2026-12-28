@@ -4,11 +4,10 @@ import SwiftUI
 
 struct HistoryAggregateFilterMenu: View {
     @Binding var visibleTypes: Set<AreaType>
-    let neutralLabel: String
 
     var body: some View {
         Menu {
-            filterToggle(neutralLabel, type: .neutral)
+            filterToggle(AreaType.neutral.macGroupTitle, type: .neutral)
             filterToggle(String(localized: "習慣一覧"), type: .habit)
             filterToggle(String(localized: "ナイス"), type: .nice)
         } label: {
@@ -34,7 +33,6 @@ struct HistoryAggregateFilterMenu: View {
                 }
             )
         )
-        .toggleStyle(.checkbox)
     }
 }
 #endif

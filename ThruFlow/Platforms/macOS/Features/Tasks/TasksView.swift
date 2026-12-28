@@ -33,6 +33,7 @@ struct TasksView: View {
     @State private var taskFilter: TaskCalendarFilter
     @State private var searchText = ""
     @State private var isSearchPresented = false
+    @State private var compactToolbar = false
     @State private var moveError: String?
     @State private var backlogInspectorMode: MacTaskBacklogMode?
     @State private var hasPerformedInitialMaterialization = false
@@ -113,8 +114,25 @@ struct TasksView: View {
     var body: some View {
         let snapshot = data?.snapshot
         tasksWorkspace(snapshot: snapshot)
+        .clipped()
+        .onGeometryChange(for: Bool.self) { $0.size.width < 760 } action: {
+            compactToolbar = $0
+        }
         .toolbar {
             if isVisible {
+                if !isSearching && !(compactToolbar && isSearchPresented) {
+                    ToolbarItem(placement: .principal) {
+                        Picker(String(localized: "表示範囲"), selection: $calendarRange) {
+                            ForEach(TaskCalendarRange.allCases) { option in
+                                Text(option.displayName).tag(option)
+                            }
+                        }
+                        .macCalendarPeriodPicker(selection: calendarRange)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .accessibilityLabel(String(localized: "表示範囲"))
+                    }
+                }
+
                 ToolbarItem(placement: .primaryAction) {
                     taskFilterMenu
                 }
@@ -299,7 +317,7 @@ struct TasksView: View {
             title: taskPeriodTitle,
             snapshot: snapshot,
             taskFilter: taskFilter,
-            calendarRange: $calendarRange,
+            calendarRange: calendarRange,
             selectedDate: selectedDateBinding,
             onPrevious: { moveTaskPeriod(by: -1) },
             onToday: moveToToday,
@@ -315,8 +333,9 @@ struct TasksView: View {
                             row: draggableTodoRow
                         )
                     } else {
-                        boardContent(snapshot: snapshot)
-                            .productContentFade(on: calendarRange)
+                        MacCalendarPage(period: calendarRange) {
+                            boardContent(snapshot: snapshot)
+                        }
                     }
                 } else {
                     loadStatus
@@ -416,7 +435,11 @@ struct TasksView: View {
             backlogInspectorMode = mode
         } label: {
             HStack(spacing: 6) {
-                Text(title)
+                if compactToolbar || isSearchPresented {
+                    Image(systemName: mode == .overdue ? "exclamationmark.circle" : "tray")
+                } else {
+                    Text(title)
+                }
                 if let count {
                     Text("\(count)")
                         .font(.caption2.monospacedDigit().weight(.semibold))
@@ -428,6 +451,7 @@ struct TasksView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(title)
         .foregroundStyle((count ?? 0) == 0 ? .secondary : .primary)
         .accessibilityLabel(count.map { String(localized: "項目 \(title)、件数 \($0)") } ?? title)
     }

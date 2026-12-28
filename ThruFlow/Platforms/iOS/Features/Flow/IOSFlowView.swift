@@ -14,6 +14,7 @@ struct IOSFlowView: View {
     let open: (IOSAppRoute) -> Void
 
     @State private var showsContextPicker = false
+    @State private var activitySelection = TimerActivitySelection()
     @State private var showsMemo = false
     @State private var presentedTaskSwitchID: UUID?
     @State private var isMemoDismissing = false
@@ -92,7 +93,9 @@ struct IOSFlowView: View {
                     todos: todayTodos,
                     areas: activeAreas,
                     selectedTodoID: activeFlowStore.selectedTodoID,
-                    selectedAreaID: activeFlowStore.selectedAreaID
+                    selectedAreaID: activeFlowStore.selectedAreaID,
+                    activitySelection: $activitySelection,
+                    onActivitySelect: { showsContextPicker = false }
                 ) { area, todo in
                     select(area: area, todo: todo)
                     showsContextPicker = false
@@ -159,6 +162,7 @@ struct IOSFlowView: View {
                 onOpenHistory: inspectTimelineSelection
             )
             IOSFlowPlayerSection(
+                activitySelection: $activitySelection,
                 cards: cards,
                 isVisible: visualizationActive,
                 onOpenContextPicker: { showsContextPicker = true },

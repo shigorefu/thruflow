@@ -6,6 +6,58 @@ import Testing
 #if THRUFLOW_LOCAL_BETA
 @MainActor
 struct DayActivityTests {
+    @Test func activityListSelectsOnlyAnIdleFaceAndRejectsStaleChoices() throws {
+        let container = AppModelContainerFactory.make()
+        let context = container.mainContext
+        try DayActivityService.seed(in: context)
+        let custom = try DayActivityService.create(name: "Chess", symbol: "♟️", areaID: nil, in: context)
+        let choices = try context.fetch(FetchDescriptor<DayActivity>())
+        let sleep = try #require(choices.first { $0.symbol == "bed.double.fill" })
+        var selection = TimerActivitySelection()
+        #expect(FlowContextPickerTab.focusTabs == [.tasks, .habits, .areas])
+        let didSelect = selection.select(custom, activities: choices, running: nil, flowRunning: false)
+        #expect(didSelect)
+        #expect(selection.id == custom)
+        let staleChoice = selection.select(UUID(), activities: choices, running: nil, flowRunning: false)
+        let duringFocus = selection.select(sleep.id, activities: choices, running: nil, flowRunning: true)
+        #expect(!staleChoice)
+        #expect(!duringFocus)
+        #expect(selection.id == custom)
+        #expect(try context.fetchCount(FetchDescriptor<ActivityInterval>()) == 0)
+        #expect(try context.fetchCount(FetchDescriptor<FlowSession>()) == 0)
+
+        let external = ActivityInterval(activity: sleep, at: .now)
+        let duringSleep = selection.select(nil, activities: choices, running: external, flowRunning: false)
+        #expect(!duringSleep)
+        #expect(selection.resolvedID(activities: choices, running: external, flowRunning: false) == sleep.id)
+        let backToFocus = selection.select(nil, activities: choices, running: nil, flowRunning: false)
+        #expect(backToFocus)
+        #expect(selection.id == nil)
+    }
+
+    @Test func emojiIsPreservedInActivityHistoryAndOldIconsStayReadable() throws {
+        let container = AppModelContainerFactory.make()
+        let context = container.mainContext
+        let emoji = "🧑🏽‍🍳"
+        let id = try DayActivityService.create(name: " Cooking ", symbol: emoji, areaID: nil, in: context)
+        let activity = try #require(context.fetch(FetchDescriptor<DayActivity>()).first)
+        #expect(activity.id == id)
+        #expect(activity.name == "Cooking")
+        #expect(ActivityIcon.emoji(for: activity.symbol) == emoji)
+        #if os(macOS)
+        #expect(ActivityIcon.emoji(for: "bed.double.fill") == "😴")
+        #expect(ActivityIcon.emoji(for: "fork.knife") == "🍽️")
+        #expect(ActivityIcon.emoji(for: "gamecontroller.fill") == "🎮")
+        #endif
+        #expect(ActivityIcon.emoji(for: "star.fill") == nil)
+        try DayActivityService.switchTo(activity, in: context, flowRunning: false)
+        try DayActivityService.switchTo(nil, in: context, flowRunning: false)
+        let history = try #require(ModelContext(container).fetch(FetchDescriptor<ActivityInterval>()).first)
+        #expect(history.symbol == emoji)
+        #expect(history.name == "Cooking")
+        #expect(history.endedAt != nil)
+    }
+
     @Test func pickerIsIdleUntilPlayAndStaleActionsCannotStopAnotherInterval() throws {
         let container = AppModelContainerFactory.make()
         let context = container.mainContext
@@ -91,6 +143,39 @@ struct DayActivityTests {
         let second = ModelContext(container)
         #expect(try second.fetch(FetchDescriptor<ActivityInterval>()).first?.endedAt == now)
         #expect(try second.fetchCount(FetchDescriptor<FlowSession>()) == 1)
+    }
+
+    @Test func activityPanelRejectsDuplicateStartsAndStaleSwitchesOrStops() throws {
+        let container = AppModelContainerFactory.make()
+        let context = container.mainContext
+        try DayActivityService.seed(in: context)
+        let options = try context.fetch(FetchDescriptor<DayActivity>())
+        let start = Date.now
+        let next = start.addingTimeInterval(60)
+        let open = FetchDescriptor<ActivityInterval>(predicate: #Predicate { $0.endedAt == nil })
+        func press(_ target: DayActivity?, seeing id: UUID?, at time: Date) throws {
+            try DayActivityService.performPanelAction(target, displayedIntervalID: id,
+                                                      in: context, flowRunning: false, at: time)
+        }
+        try press(options[0], seeing: nil, at: start)
+        let first = try #require(context.fetch(open).first)
+        try press(options[0], seeing: nil, at: next)
+        try press(options[0], seeing: first.id, at: next)
+        #expect(try context.fetchCount(FetchDescriptor<ActivityInterval>()) == 1)
+        #expect(throws: DayActivityService.Failure.activeFlow) {
+            try DayActivityService.performPanelAction(options[1], displayedIntervalID: first.id,
+                                                      in: context, flowRunning: true, at: next)
+        }
+        try press(options[1], seeing: first.id, at: next)
+        let second = try #require(context.fetch(open).first)
+        #expect(second.activityID == options[1].id)
+        #expect(first.endedAt == next && second.startedAt == next)
+        try press(options[2], seeing: first.id, at: next)
+        try press(nil, seeing: first.id, at: next)
+        #expect(try context.fetch(open).first?.id == second.id)
+        try press(nil, seeing: second.id, at: next.addingTimeInterval(60))
+        #expect(try context.fetchCount(open) == 0)
+        #expect(try context.fetchCount(FetchDescriptor<ActivityInterval>()) == 2)
     }
 }
 #endif

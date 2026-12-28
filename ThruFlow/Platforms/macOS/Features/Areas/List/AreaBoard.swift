@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct AreaBoard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let areaGroups: [AreaGroup]
+    let showsActivities: Bool
     let visibleAreas: [Area]
     let projectsByArea: [UUID?: [Project]]
     @Binding var draggedAreaID: UUID?
@@ -19,27 +20,36 @@ struct AreaBoard: View {
 
     var body: some View {
         GeometryReader { viewport in
-            let columnWidth = max(220, (viewport.size.width - 32 - 28) / 3)
+#if THRUFLOW_LOCAL_BETA
+            let columns = areaGroups.count + (showsActivities ? 1 : 0)
+#else
+            let columns = areaGroups.count
+#endif
+            let columnWidth = max(240, (viewport.size.width - 32 - 14 * CGFloat(columns - 1)) / CGFloat(max(1, columns)))
 
             ScrollView([.horizontal, .vertical]) {
                 Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 14) {
                     GridRow(alignment: .top) {
                         ForEach(areaGroups) { group in
                             VStack(alignment: .leading, spacing: 10) {
-                                AreaSectionHeader(group: group)
-                                    .contentShape(Rectangle())
-                                    .overlay {
-                                        if dropTargetGroupType == group.type {
-                                            RoundedRectangle(cornerRadius: 6)
-                                                .strokeBorder(Color.accentColor, lineWidth: 2)
+                                if areaGroups.count > 1 {
+                                    AreaSectionHeader(group: group, canReorder: true)
+                                        .contentShape(Rectangle())
+                                        .overlay {
+                                            if dropTargetGroupType == group.type {
+                                                RoundedRectangle(cornerRadius: 6)
+                                                    .strokeBorder(Color.accentColor, lineWidth: 2)
+                                            }
                                         }
-                                    }
-                                    .onDrag {
-                                        draggedGroupType = group.type
-                                        return NSItemProvider(
-                                            object: "area-group:\(group.type.rawValue)" as NSString
-                                        )
-                                    }
+                                        .onDrag {
+                                            draggedGroupType = group.type
+                                            return NSItemProvider(
+                                                object: "area-group:\(group.type.rawValue)" as NSString
+                                            )
+                                        }
+                                } else {
+                                    AreaSectionHeader(group: group, canReorder: false)
+                                }
 
                                 VStack(spacing: 8) {
                                     if group.areas.isEmpty {
@@ -111,8 +121,7 @@ struct AreaBoard: View {
                             .frame(width: columnWidth - 24, alignment: .topLeading)
                             .frame(maxHeight: .infinity, alignment: .topLeading)
                             .padding(12)
-                            .background(Color.primary.opacity(0.035))
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
+                            .glassEffect(.regular, in: .rect(cornerRadius: 22))
                             .onDrop(
                                 of: [UTType.text],
                                 delegate: AreaGroupReorderDropDelegate(
@@ -123,6 +132,15 @@ struct AreaBoard: View {
                                 )
                             )
                         }
+#if THRUFLOW_LOCAL_BETA
+                        if showsActivities {
+                            MacActivityColumn(areas: visibleAreas)
+                                .frame(width: columnWidth - 24, alignment: .topLeading)
+                                .frame(maxHeight: .infinity, alignment: .topLeading)
+                                .padding(12)
+                                .glassEffect(.regular, in: .rect(cornerRadius: 22))
+                        }
+#endif
                     }
                 }
                 .padding(16)

@@ -9,7 +9,6 @@ import SwiftUI
 
 struct HistoryCalendarView: View {
     @EnvironmentObject private var editorWindows: MacEditorWindows
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.appDayBoundary) private var dayBoundary
     @Environment(\.calendar) private var calendar
     @Environment(\.modelContext) private var modelContext
@@ -22,9 +21,7 @@ struct HistoryCalendarView: View {
     let calendarItems: [HistoryCalendarItem]
     let hasLoaded: Bool
     let loadFailed: Bool
-    let reportReveal: Int
-    @Binding var visibleKinds: Set<HistoryCalendarItemKind>
-    let sidebarTitle: String
+    let navigation: MacCalendarNavigation
     let sidebarSummary: AnyView?
     let onAddRecord: (Date) -> Void
 
@@ -37,24 +34,13 @@ struct HistoryCalendarView: View {
 
     private let historyEditor = FlowHistoryEditor()
 
-    private var filteredItems: [HistoryCalendarItem] {
-        calendarItems.filter { visibleKinds.contains($0.kind) }
-    }
-
     var body: some View {
         GeometryReader { geometry in
             if geometry.size.width >= 900 {
                 HStack(spacing: 0) {
-                    Group {
-                        if hasLoaded {
-                            widePrimaryContent
-                                .id(range)
-                                .transition(reduceMotion ? .identity : .opacity)
-                        } else {
-                            loadStatus
-                        }
+                    MacCalendarPage(period: range, isReady: hasLoaded, loadFailed: loadFailed) {
+                        widePrimaryContent
                     }
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: reportReveal)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                     Divider()
@@ -62,19 +48,19 @@ struct HistoryCalendarView: View {
                     wideSidebarContent
                         .frame(
                             width: MacCalendarSidebarLayout.width(
-                                for: sidebarTitle,
+                                for: navigation.title,
                                 in: geometry.size.width,
                                 preferredFraction: 0.30
                             )
                         )
                 }
             } else {
-                if hasLoaded {
-                    compactContent
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    VStack(spacing: 0) {
-                        loadStatus
+                VStack(spacing: 0) {
+                    navigation
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                    MacCalendarPage(period: range, isReady: hasLoaded, loadFailed: loadFailed) {
+                        compactContent
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -94,13 +80,13 @@ struct HistoryCalendarView: View {
         }
         .sheet(item: $inspectedSeries) { block in
             let selectedIDs = Set(block.items.map(\.id))
-            HistorySeriesTimelineView(block: block, items: filteredItems.filter { selectedIDs.contains($0.id) })
+            HistorySeriesTimelineView(block: block, items: calendarItems.filter { selectedIDs.contains($0.id) })
                 .environmentObject(activeFlowStore)
         }
         .sheet(item: $inspectedDay) { selection in
             HistoryDayTimelineSheet(
                 date: selection.date,
-                items: filteredItems.filter { calendar.isDate($0.startedAt, inSameDayAs: selection.date) }
+                items: calendarItems.filter { calendar.isDate($0.startedAt, inSameDayAs: selection.date) }
             )
             .environmentObject(activeFlowStore)
         }
@@ -123,28 +109,15 @@ struct HistoryCalendarView: View {
     }
 
     @ViewBuilder
-    private var loadStatus: some View {
-        if loadFailed {
-            ContentUnavailableView(
-                String(localized: "データを読み込めませんでした。"),
-                systemImage: "exclamationmark.circle"
-            )
-        } else {
-            FeatureLoadingIndicator()
-        }
-    }
-
-    @ViewBuilder
     private var widePrimaryContent: some View {
         switch range {
         case .day:
             HistoryDayWorkspaceView(
                 selectedDate: $selectedDate,
-                items: filteredItems,
+                items: calendarItems,
                 recordDrafts: editorWindows.flowDrafts,
                 selectedItemID: $selectedDayItemID,
                 manualFlowDraft: $manualFlowDraft,
-                visibleKinds: $visibleKinds,
                 historySessions: sessions,
                 showsInspector: false,
                 onEdit: openEditor,
@@ -155,7 +128,7 @@ struct HistoryCalendarView: View {
             HistoryTimeGrid(
                 selectedDate: selectedDate,
                 range: range,
-                items: filteredItems,
+                items: calendarItems,
                 recordDrafts: editorWindows.flowDrafts,
                 hourRange: 0..<24,
                 hourHeight: 64,
@@ -169,7 +142,7 @@ struct HistoryCalendarView: View {
         case .month:
             HistoryMonthGrid(
                 selectedDate: $selectedDate,
-                items: filteredItems,
+                items: calendarItems,
                 recordDrafts: editorWindows.flowDrafts,
                 onSelect: openEditor,
                 onShowDay: openDayTimeline,
@@ -178,31 +151,35 @@ struct HistoryCalendarView: View {
         }
     }
 
-    @ViewBuilder
     private var wideSidebarContent: some View {
-        switch range {
-        case .day:
-            historyPeriodSidebar(summary: sidebarSummary) {
-                HistoryMiniCalendar(
-                    selectedDate: $selectedDate,
-                    historySessions: sessions,
-                    onDropPayload: moveHistoryPayload
-                )
-            }
-        case .week:
-            historyPeriodSidebar {
-                HistoryMiniCalendar(
-                    selectedDate: $selectedDate,
-                    selectionMode: .week,
-                    historySessions: sessions,
-                    onDropPayload: moveHistoryPayload
-                )
-            }
-        case .month:
-            historyPeriodSidebar {
-                HistoryYearMonthPicker(selectedDate: $selectedDate)
+        VStack(spacing: 0) {
+            navigation
+                .padding([.top, .horizontal], 16)
+            ScrollView {
+                MacCalendarPage(period: range) {
+                    VStack(spacing: 0) {
+                        switch range {
+                        case .day, .week:
+                            HistoryMiniCalendar(
+                                selectedDate: $selectedDate,
+                                selectionMode: range == .week ? .week : .day,
+                                historySessions: sessions,
+                                onDropPayload: moveHistoryPayload
+                            )
+                            .padding(16)
+                        case .month:
+                            HistoryYearMonthPicker(selectedDate: $selectedDate)
+                                .padding(16)
+                        }
+                        if let sidebarSummary {
+                            Divider()
+                            sidebarSummary.padding(16)
+                        }
+                    }
+                }
             }
         }
+        .background(Color.secondary.opacity(0.035))
     }
 
     @ViewBuilder
@@ -211,11 +188,10 @@ struct HistoryCalendarView: View {
         case .day:
             HistoryDayWorkspaceView(
                 selectedDate: $selectedDate,
-                items: filteredItems,
+                items: calendarItems,
                 recordDrafts: editorWindows.flowDrafts,
                 selectedItemID: $selectedDayItemID,
                 manualFlowDraft: $manualFlowDraft,
-                visibleKinds: $visibleKinds,
                 historySessions: sessions,
                 onEdit: openEditor,
                 onMove: moveHistoryItem,
@@ -226,7 +202,7 @@ struct HistoryCalendarView: View {
                 HistoryTimeGrid(
                     selectedDate: selectedDate,
                     range: range,
-                    items: filteredItems,
+                    items: calendarItems,
                     recordDrafts: editorWindows.flowDrafts,
                     hourRange: 0..<24,
                     hourHeight: 64,
@@ -249,7 +225,7 @@ struct HistoryCalendarView: View {
             HistoryCalendarPeriodWorkspace {
                 HistoryMonthGrid(
                     selectedDate: $selectedDate,
-                    items: filteredItems,
+                    items: calendarItems,
                     recordDrafts: editorWindows.flowDrafts,
                     onSelect: openEditor,
                     onShowDay: openDayTimeline,
@@ -259,25 +235,6 @@ struct HistoryCalendarView: View {
                 HistoryYearMonthPicker(selectedDate: $selectedDate)
             }
         }
-    }
-
-    private func historyPeriodSidebar<Content: View>(
-        summary: AnyView? = nil,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(spacing: 0) {
-            content()
-                .padding(16)
-
-            if let summary {
-                Divider()
-                summary
-                    .padding(16)
-            }
-
-            Spacer(minLength: 0)
-        }
-        .background(Color.secondary.opacity(0.035))
     }
 
     private func openEditor(_ item: HistoryCalendarItem) {
@@ -346,7 +303,7 @@ struct HistoryCalendarView: View {
 
     private func historyItem(for payload: String) -> HistoryCalendarItem? {
         guard payload.hasPrefix("history-flow:") else { return nil }
-        return filteredItems.first { "history-flow:\($0.id)" == payload }
+        return calendarItems.first { "history-flow:\($0.id)" == payload }
     }
 }
 

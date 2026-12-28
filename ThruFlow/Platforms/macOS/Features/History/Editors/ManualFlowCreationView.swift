@@ -121,6 +121,7 @@ struct ManualFlowCreationView: View {
                             }
                         }
                         .pickerStyle(.segmented)
+                        .buttonBorderShape(.capsule)
                         .labelsHidden()
                     }
 

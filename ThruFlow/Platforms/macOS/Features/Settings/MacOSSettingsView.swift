@@ -18,6 +18,7 @@ struct MacOSSettingsView: View {
             AppVersionFooter()
         }
         .formStyle(.grouped)
+        .toggleStyle(.switch)
         .padding(20)
         .frame(width: 520)
         .navigationTitle(String(localized: "設定"))

@@ -1,27 +1,35 @@
 import SwiftUI
+import UIKit
 
 struct IOSFlowContextPicker: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let todos: [Todo]
     let areas: [Area]
     let selectedTodoID: UUID?
     let selectedAreaID: UUID?
+    @Binding private var activitySelection: TimerActivitySelection
+    let onActivitySelect: () -> Void
     let select: (Area, Todo?) -> Void
 
-    @State private var selectedTab: IOSFlowContextPickerTab
+    @State private var selectedTab: FlowContextPickerTab
 
     init(
         todos: [Todo],
         areas: [Area],
         selectedTodoID: UUID?,
         selectedAreaID: UUID?,
+        activitySelection: Binding<TimerActivitySelection>,
+        onActivitySelect: @escaping () -> Void,
         select: @escaping (Area, Todo?) -> Void
     ) {
         self.todos = todos
         self.areas = areas
         self.selectedTodoID = selectedTodoID
         self.selectedAreaID = selectedAreaID
+        _activitySelection = activitySelection
+        self.onActivitySelect = onActivitySelect
         self.select = select
 
         let selectedTodo = todos.first { $0.id == selectedTodoID }
@@ -38,15 +46,9 @@ struct IOSFlowContextPicker: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker(String(localized: "表示"), selection: $selectedTab) {
-                ForEach(IOSFlowContextPickerTab.allCases) { tab in
-                    Text(tab.title).tag(tab)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            FlowContextControls(selection: $selectedTab, offersActivities: true)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
 
             List {
                 switch selectedTab {
@@ -56,10 +58,16 @@ struct IOSFlowContextPicker: View {
                     habitSection
                 case .areas:
                     areaSection
+                case .activities:
+                    FlowActivityList(selection: $activitySelection, onSelect: onActivitySelect)
                 }
             }
             .listStyle(.insetGrouped)
-            .animation(.snappy(duration: 0.22), value: selectedTab)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: selectedTab)
+        }
+        .onChange(of: activitySelection.id) { _, id in
+            // The Activities page waits for any open editor before dismissing.
+            if id != nil && selectedTab != .activities { onActivitySelect() }
         }
         .iosCenteredNavigationTitle(String(localized: "Flowタスク"))
         .toolbar {
@@ -210,21 +218,46 @@ struct IOSFlowContextPicker: View {
     }
 }
 
-private enum IOSFlowContextPickerTab: String, CaseIterable, Identifiable {
-    case tasks
-    case habits
-    case areas
+private struct FlowContextControls: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Binding var selection: FlowContextPickerTab
+    let offersActivities: Bool
 
-    var id: String { rawValue }
+    private var layout: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+    }
 
-    var title: String {
-        switch self {
-        case .tasks:
-            String(localized: "タスク")
-        case .habits:
-            String(localized: "習慣一覧")
-        case .areas:
-            String(localized: "方向")
+    var body: some View {
+        layout {
+            FocusSegments(selection: $selection)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
+            if offersActivities {
+                FlowActivityButton(selection: $selection)
+            }
         }
+    }
+}
+
+/// UIKit can clear all three segments while the separate Activities button is selected.
+private struct FocusSegments: UIViewRepresentable {
+    @Binding var selection: FlowContextPickerTab
+
+    func makeUIView(context: Context) -> UISegmentedControl {
+        let actions = FlowContextPickerTab.focusTabs.map { tab in
+            UIAction(title: tab.title) { _ in selection = tab }
+        }
+        let control = UISegmentedControl(items: actions)
+        control.apportionsSegmentWidthsByContent = true
+        control.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        control.accessibilityLabel = String(localized: "表示")
+        return control
+    }
+
+    func updateUIView(_ control: UISegmentedControl, context: Context) {
+        let index = FlowContextPickerTab.focusTabs.firstIndex(of: selection) ?? UISegmentedControl.noSegment
+        if control.selectedSegmentIndex != index { control.selectedSegmentIndex = index }
     }
 }

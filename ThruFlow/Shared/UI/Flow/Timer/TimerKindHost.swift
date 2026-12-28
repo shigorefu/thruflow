@@ -3,38 +3,98 @@ import SwiftData
 import SwiftUI
 
 #if os(macOS) || os(iOS)
+enum ActivitySheet: Int, Identifiable {
+    case create, history
+    var id: Int { rawValue }
+}
+
+struct ActivitySheetView: View {
+    @Environment(\.dismiss) private var dismiss
+    let screen: ActivitySheet
+    var onCreate: (UUID) -> Void = { _ in }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch screen {
+                case .create:
+                    Form {
+                        ActivityCreationSection { id in
+                            onCreate(id)
+                            dismiss()
+                        }
+                    }
+                    .formStyle(.grouped)
+                    .navigationTitle(String(localized: "活動を追加"))
+                case .history:
+                    DayActivityHistory()
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(String(localized: "閉じる")) { dismiss() }
+                }
+            }
+        }
+#if os(macOS)
+        .frame(minWidth: 400, minHeight: 360)
+#endif
+    }
+}
+
 /// The main app and the Mac menu-bar player use the same selection and timer.
 struct TimerKindHost<Focus: View>: View {
-    private enum Destination: Int, Identifiable {
-        case create, history
-        var id: Int { rawValue }
-    }
-
     @Environment(\.modelContext) private var context
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @EnvironmentObject private var flow: ActiveFlowStore
     @Query(sort: \DayActivity.createdAt) private var activities: [DayActivity]
     @Query(filter: #Predicate<ActivityInterval> { $0.endedAt == nil }) private var running: [ActivityInterval]
-    @State private var selection = TimerActivitySelection()
-    @State private var destination: Destination?
+    @Binding var selection: TimerActivitySelection
+#if os(macOS)
+    @State private var destination: ActivitySheet?
+#endif
     @State private var failed = false
     let style: FlowTimerPanelStyle
     @ViewBuilder let focus: () -> Focus
-
-    private var canSelect: Bool { flow.timerState == nil && running.isEmpty }
 
     var body: some View {
         let id = selection.resolvedID(activities: activities, running: running.first,
                                       flowRunning: flow.timerState != nil)
         let selected = activities.first { $0.id == id }
         VStack(spacing: 10) {
-            kindMenu(selected)
             if let selected {
+                HStack {
+                    Button {
+                        selection.select(nil, activities: activities, running: running.first,
+                                         flowRunning: flow.timerState != nil)
+                    } label: {
+                        Image(systemName: "chevron.backward")
+                            .frame(width: 24, height: 24)
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .accessibilityLabel(String(localized: "戻る"))
+                    .accessibilityIdentifier("timer.activity.back")
+                    .disabled(!running.isEmpty)
+                    .opacity(running.isEmpty ? 1 : 0)
+                    .accessibilityHidden(!running.isEmpty)
+
+                    Spacer(minLength: 0)
+                }
+                .overlay {
+                    Text(verbatim: selected.name)
+                        .font(.headline)
+                        .lineLimit(1)
+                        .padding(.horizontal, 48)
+                }
                 ActivityTimerFace(activity: selected, interval: running.first)
                     .frame(maxWidth: .infinity, minHeight: style == .mobile ? 228 : 288)
                     .transition(reduceMotion ? .identity : .opacity)
             } else {
                 focus()
+#if os(macOS)
+                    .environment(\.timerActivitySheet, $destination)
+#endif
             }
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: id)
@@ -50,62 +110,13 @@ struct TimerKindHost<Focus: View>: View {
         .alert(String(localized: "活動を保存できませんでした。"), isPresented: $failed) {
             Button("OK") { failed = false }
         }
+#if os(macOS)
         .sheet(item: $destination) { screen in
-            NavigationStack {
-                Group {
-                    switch screen {
-                    case .create:
-                        Form {
-                            ActivityCreationSection { id in
-                                if canSelect { selection.id = id }
-                                destination = nil
-                            }
-                        }
-                        .formStyle(.grouped)
-                        .navigationTitle(String(localized: "活動を追加"))
-                    case .history:
-                        DayActivityHistory()
-                    }
-                }
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(String(localized: "閉じる")) { destination = nil }
-                    }
-                }
+            ActivitySheetView(screen: screen) { id in
+                if running.isEmpty, flow.timerState == nil { selection.id = id }
             }
-            #if os(macOS)
-            .frame(minWidth: 400, minHeight: 360)
-            #endif
         }
-    }
-
-    private func kindMenu(_ selected: DayActivity?) -> some View {
-        let title = selected?.name ?? String(localized: "Flowタイマー")
-        return Menu {
-            Picker(String(localized: "タイマーの種類"), selection: Binding<UUID?>(
-                get: { selected?.id },
-                set: { if canSelect { selection.id = $0 } }
-            )) {
-                Label(String(localized: "Flowタイマー"), systemImage: "timer").tag(UUID?.none)
-                ForEach(activities) { activity in
-                    Label(activity.name, systemImage: activity.symbol).tag(Optional(activity.id))
-                }
-            }
-            .pickerStyle(.inline)
-            .disabled(!canSelect)
-            Divider()
-            Button(String(localized: "活動を追加"), systemImage: "plus") { destination = .create }
-            Button(String(localized: "活動の記録"), systemImage: "clock.arrow.circlepath") { destination = .history }
-        } label: {
-            Label(title, systemImage: selected?.symbol ?? "timer")
-                .lineLimit(1)
-                .labelStyle(.titleAndIcon)
-                .font(.headline)
-        }
-        .menuIndicator(.visible)
-        .accessibilityLabel(String(localized: "タイマーの種類"))
-        .accessibilityValue(title)
-        .accessibilityIdentifier("timer.kind")
+#endif
     }
 }
 #endif
@@ -123,10 +134,11 @@ struct ActivityTimerFace: View {
         let expected = interval?.id
         VStack(spacing: 12) {
             #if !os(watchOS)
-            Image(systemName: activity.symbol)
+            ActivityIcon(symbol: activity.symbol)
                 .font(.system(size: 42, weight: .medium))
                 .symbolRenderingMode(.hierarchical)
                 .foregroundStyle(.tint)
+                .shadow(color: Color.accentColor.opacity(0.34), radius: 8)
                 .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                 .accessibilityHidden(true)
             #endif
@@ -153,6 +165,9 @@ struct ActivityTimerFace: View {
                 Label(start == nil ? String(localized: "計測を開始") : String(localized: "計測を終了"),
                       systemImage: start == nil ? "play.fill" : "stop.fill")
                     .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                    #if !os(watchOS)
+                    .symbolEffect(.bounce, options: .speed(1.6), value: reduceMotion ? nil : expected)
+                    #endif
             }
             .buttonStyle(.glassProminent)
             .tint(start == nil ? Color.accentColor : .red)

@@ -6,6 +6,17 @@ import SwiftData
 struct TimerActivitySelection {
     var id: UUID?
 
+    /// Both pickers change only the idle face. A timer may have started in
+    /// another window while a picker was open.
+    @discardableResult
+    mutating func select(_ candidate: UUID?, activities: [DayActivity],
+                         running: ActivityInterval?, flowRunning: Bool) -> Bool {
+        guard !flowRunning, running == nil else { return false }
+        if let candidate, !activities.contains(where: { $0.id == candidate }) { return false }
+        id = candidate
+        return true
+    }
+
     func resolvedID(activities: [DayActivity], running: ActivityInterval?, flowRunning: Bool) -> UUID? {
         guard !flowRunning else { return nil }
         guard let candidate = running?.activityID ?? id,
@@ -69,5 +80,14 @@ enum DayActivityService {
         guard previous || activity != nil else { return }
         try commit(context)
         TimerFeedback.play(activity == nil ? .stop : previous ? .change : .start)
+    }
+
+    /// A panel can switch activities directly, but only from the interval it displayed.
+    static func performPanelAction(_ target: DayActivity?, displayedIntervalID: UUID?,
+                                   in context: ModelContext, flowRunning: Bool, at time: Date = .now) throws {
+        let open = try context.fetch(FetchDescriptor<ActivityInterval>(predicate: #Predicate { $0.endedAt == nil }))
+        guard open.count <= 1, open.first?.id == displayedIntervalID,
+              open.first?.activityID != target?.id else { return }
+        try switchTo(target, in: context, flowRunning: flowRunning, at: time)
     }
 }

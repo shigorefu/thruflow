@@ -1,5 +1,15 @@
 import SwiftUI
 
+/// Move only the color stops, never the focused-time bounds. Leave a solid
+/// center even when a very short segment lies between two other colors.
+enum FlowTimerRingBlend {
+    static func halfWidth(_ left: FlowTimerRingSlice, _ right: FlowTimerRingSlice) -> Double {
+        guard left.colorHex != right.colorHex, left.end == right.start else { return 0 }
+        let shorter = min(left.end - left.start, right.end - right.start)
+        return min(0.025, max(0, shorter * 0.4))
+    }
+}
+
 /// One continuous stroke keeps rounded outer ends without overlapping segment caps.
 struct FlowTimerProgressRing: View {
     let progress: Double
@@ -75,12 +85,20 @@ private struct InterpolatedFlowTimerRing: View, Animatable {
         guard let first = slices.first, let last = slices.last else {
             return AnyShapeStyle(tint)
         }
-        // Repeated stop locations create sharp color boundaries at task switches.
         var stops = [Gradient.Stop(color: Color(hex: first.colorHex), location: 0)]
-        for slice in slices {
+        var leadingBlend = 0.0
+        for (index, slice) in slices.enumerated() {
+            let trailingBlend: Double
+            #if os(macOS) || os(iOS)
+            trailingBlend = index + 1 < slices.count
+                ? FlowTimerRingBlend.halfWidth(slice, slices[index + 1]) : 0
+            #else
+            trailingBlend = 0
+            #endif
             let color = Color(hex: slice.colorHex)
-            stops.append(.init(color: color, location: animatedLocation(slice.start)))
-            stops.append(.init(color: color, location: animatedLocation(slice.end)))
+            stops.append(.init(color: color, location: animatedLocation(slice.start + leadingBlend)))
+            stops.append(.init(color: color, location: animatedLocation(slice.end - trailingBlend)))
+            leadingBlend = trailingBlend
         }
         stops.append(.init(color: Color(hex: last.colorHex), location: 1))
         return AnyShapeStyle(AngularGradient(

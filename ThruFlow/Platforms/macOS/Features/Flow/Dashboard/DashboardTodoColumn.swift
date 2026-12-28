@@ -56,12 +56,7 @@ struct DashboardTodoColumn: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(16)
-        .background(Color.primary.opacity(0.035))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(Color.primary.opacity(0.08))
-        }
+        .flowDashboardCardGlass()
     }
 
     private var columnHeading: some View {

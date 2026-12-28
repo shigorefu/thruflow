@@ -2314,3 +2314,39 @@ timer feedback. Convert legacy Optional work only on a private copy.
 Preserve the 1.x store and schema. Production imports stay on the device.
 The separate test service starts empty. See [Product](PRODUCT.md),
 [Data model](DATA_MODEL.md) and [CloudKit](CLOUDKIT.md).
+
+## Mac calendar controls and Activity column — 2026-12-25
+
+Accepted for 2.0.0. Use native capsule selectors in the Mac toolbar for
+periods and keep the date controls inside each calendar. History moves the
+view picker to the right and keeps both focus and rest visible in Calendar.
+Tasks and History animate the changing pages independently of the native
+picker. History uses the availability of the requested presentation to
+start its reveal, so fetching records alone does not trigger it. Same-period
+calendar edits keep their own record transitions.
+
+Mac Areas presents Habits as a Task subtype alongside other Tasks and puts
+Activities in a separate column. This grouping preserves scheduling, IDs,
+the stored column preference and existing mobile navigation.
+
+Mac Activity creation accepts an emoji in the existing symbol string.
+All clients display emoji and retain support for SF Symbol names. Activity
+panel actions apply only to the interval shown when the action was offered.
+Repeated starts and stale switches or stops leave the current interval intact.
+
+## Timer activity shortcut and color transitions — 2026-12-26
+
+Accepted for 2.0.0. Keep three segments in the Mac and iPhone/iPad focus
+picker. A separate Activities button on their right replaces the timer type
+menu above the countdown. Pressing the button shows the activity list
+in place and clears the segment selection. A running or paused Flow
+and an open Activity interval take precedence over any pending choice.
+The history editor continues to select only focus contexts.
+
+Use a single highlight per Task or Area change in the same focus session.
+Blend neighboring colors without changing segment boundaries, the existing
+first-minute transfer rule or the timing of mode changes. Button feedback
+runs independently of commands. A change to the overtime deadline restarts
+only the clock observer so that active button animations survive the change.
+Respect Reduce Motion and avoid continuous
+animation when idle.

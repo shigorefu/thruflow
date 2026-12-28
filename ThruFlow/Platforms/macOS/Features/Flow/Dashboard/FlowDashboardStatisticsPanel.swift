@@ -71,12 +71,7 @@ struct FlowDashboardStatisticsPanel: View {
         .onDisappear { cards.statisticsVisible = false }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(16)
-        .background(Color.primary.opacity(0.035))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(Color.primary.opacity(0.08))
-        }
+        .flowDashboardCardGlass()
     }
 
     private func statisticsDistributionPage(snapshot: MacFlowDashboardCards.Distribution) -> some View {
@@ -89,6 +84,7 @@ struct FlowDashboardStatisticsPanel: View {
                 }
             }
             .pickerStyle(.segmented)
+            .buttonBorderShape(.capsule)
             .labelsHidden()
 
             statisticsDonut(snapshot: snapshot, rows: rows)

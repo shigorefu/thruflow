@@ -162,7 +162,7 @@ struct WatchTimerView: View {
         } label: {
             HStack {
                 if let selectedActivity {
-                    Label(selectedActivity.name, systemImage: selectedActivity.symbol)
+                    ActivityLabel(name: selectedActivity.name, symbol: selectedActivity.symbol)
                 } else {
                     Text(activeFlowStore.selectedMode.displayName)
                     if !isCompact {

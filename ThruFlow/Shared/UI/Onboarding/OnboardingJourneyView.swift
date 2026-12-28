@@ -212,7 +212,7 @@ private struct OnboardingJourneyCard: View {
 #if THRUFLOW_LOCAL_BETA
                 OnboardingHintRow(
                     title: String(localized: "活動"),
-                    body: String(localized: "タイマーの上で睡眠や食事などの活動を選び、経過時間を記録できます。"),
+                    body: String(localized: "タイマーのタスク選択画面で「活動」を開き、一覧から睡眠や食事などを選んで計測を始めます。"),
                     systemImage: "timer"
                 )
 #else

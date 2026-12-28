@@ -124,11 +124,8 @@ struct StatisticsView: View {
         let request = refreshID
         return Group {
             if isVisible {
-                VStack(spacing: 0) {
-                    statisticsHeader
-                    Divider()
-                    workspace(request: request)
-                }
+                workspace(request: request)
+                    .clipped()
             }
         }
             .toolbar {
@@ -250,6 +247,10 @@ struct StatisticsView: View {
 
     @ToolbarContentBuilder
     private var statisticsToolbar: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            statisticsRangePicker
+        }
+
         ToolbarItem(placement: .primaryAction) {
             HStack(spacing: 8) {
                 StatisticsAreaSelectionMenu(selectedAreaIDs: $filter.areaIDs, areas: activeAreas)
@@ -311,21 +312,16 @@ struct StatisticsView: View {
         )
     }
 
-    private var statisticsHeader: some View {
-        MacWorkspaceCalendarHeader(
-            title: periodTitle,
-            onPrevious: { movePeriod(by: -1) },
-            onToday: moveToToday,
-            onNext: { movePeriod(by: 1) },
-            canMoveNext: canMoveToNextPeriod,
-            periodControlsWidth: nil
-        ) {
-            statisticsRangePicker
-        }
-    }
-
     private func statisticsCalendarSidebar(days: StatisticsPresentationDays?) -> some View {
         VStack(spacing: 0) {
+            MacCalendarNavigation(
+                title: periodTitle,
+                onPrevious: { movePeriod(by: -1) },
+                onToday: moveToToday,
+                onNext: { movePeriod(by: 1) },
+                canMoveNext: canMoveToNextPeriod
+            )
+            .padding([.top, .horizontal], 16)
             ScrollView {
                 Group {
                     switch filter.period {

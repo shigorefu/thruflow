@@ -9,11 +9,12 @@ struct FlowTaskPickerView: View {
     let todos: [Todo]
     let selectedAreaID: UUID?
     let selectedTodoID: UUID?
+    var activitySelection: Binding<TimerActivitySelection>? = nil
     let onCreateTask: () -> Void
     let onSelect: (Area?, Todo?) -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var selectedTab: FlowTaskPickerTab = .tasks
+    @State private var selectedTab: FlowContextPickerTab = .tasks
 
     private var projection: FlowContextPickerProjection {
         FlowContextPickerProjection(areas: areas, todos: todos)
@@ -54,13 +55,7 @@ struct FlowTaskPickerView: View {
                 .foregroundStyle(.secondary)
             }
 
-            Picker(String(localized: "表示"), selection: $selectedTab) {
-                ForEach(FlowTaskPickerTab.allCases) { tab in
-                    Text(tab.title).tag(tab)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
+            FlowContextControls(selection: $selectedTab, offersActivities: activitySelection != nil)
 
             ScrollView {
                 switch selectedTab {
@@ -70,8 +65,16 @@ struct FlowTaskPickerView: View {
                     habitTab
                 case .areas:
                     areaTab
+                case .activities:
+                    if let activitySelection {
+                        VStack(spacing: 7) {
+                            FlowActivityList(selection: activitySelection) { dismiss() }
+                        }
+                        .padding(.top, 2)
+                    }
                 }
             }
+            .id(selectedTab)
             .scrollIndicators(.hidden)
         }
         .padding(14)
@@ -242,6 +245,75 @@ struct FlowTaskPickerView: View {
     }
 }
 
+private struct FlowContextControls: View {
+    @Binding var selection: FlowContextPickerTab
+    let offersActivities: Bool
+
+    var body: some View {
+        if offersActivities {
+            HStack(spacing: 0) {
+                FlowContextSegments(selection: $selection)
+                    .fixedSize()
+                Spacer(minLength: 12)
+                FlowActivityButton(selection: $selection)
+                    .fixedSize()
+            }
+        } else {
+            Picker(String(localized: "表示"), selection: $selection) {
+                ForEach(FlowContextPickerTab.focusTabs) { tab in
+                    Text(tab.title).tag(tab)
+                }
+            }
+            .pickerStyle(.segmented)
+            .buttonBorderShape(.capsule)
+            .labelsHidden()
+        }
+    }
+}
+
+/// Activities is a separate button. AppKit can clear all three focus segments
+/// while that page is visible without assigning a missing tag to a Picker.
+private struct FlowContextSegments: NSViewRepresentable {
+    @Binding var selection: FlowContextPickerTab
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(selection: $selection)
+    }
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let control = NSSegmentedControl(
+            labels: FlowContextPickerTab.focusTabs.map(\.title),
+            trackingMode: .selectOne,
+            target: context.coordinator,
+            action: #selector(Coordinator.activate(_:))
+        )
+        control.segmentDistribution = .fit
+        control.borderShape = .capsule
+        control.setAccessibilityLabel(String(localized: "表示"))
+        return control
+    }
+
+    func updateNSView(_ control: NSSegmentedControl, context: Context) {
+        context.coordinator.selection = $selection
+        control.selectedSegment = FlowContextPickerTab.focusTabs.firstIndex(of: selection) ?? -1
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var selection: Binding<FlowContextPickerTab>
+
+        init(selection: Binding<FlowContextPickerTab>) {
+            self.selection = selection
+        }
+
+        @objc func activate(_ control: NSSegmentedControl) {
+            let tabs = FlowContextPickerTab.focusTabs
+            guard tabs.indices.contains(control.selectedSegment) else { return }
+            selection.wrappedValue = tabs[control.selectedSegment]
+        }
+    }
+}
+
 struct MacAreaPickerGrid: View {
     let areas: [Area]
     let defaultArea: Area?
@@ -323,28 +395,9 @@ struct MacAreaPickerGrid: View {
     }
 }
 
-private enum FlowTaskPickerTab: String, CaseIterable, Identifiable {
-    case tasks
-    case habits
-    case areas
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .tasks:
-            String(localized: "タスク")
-        case .habits:
-            String(localized: "習慣一覧")
-        case .areas:
-            String(localized: "方向")
-        }
-    }
-}
-
 private extension FlowContextPickerTaskGroup {
     var title: String {
-        type.displayName
+        type.macGroupTitle
     }
 
     var tint: Color {

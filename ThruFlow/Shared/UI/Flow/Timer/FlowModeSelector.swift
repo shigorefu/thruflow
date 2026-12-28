@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct FlowModeSelector: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     enum HelpPresentation {
         case popover
         case sheet
@@ -34,7 +35,11 @@ struct FlowModeSelector: View {
             }
         }
         .pickerStyle(.segmented)
+#if os(macOS)
+        .buttonBorderShape(.capsule)
+#endif
         .labelsHidden()
+        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: selection)
         .disabled(!isSelectionEnabled)
     }
 
@@ -46,6 +51,7 @@ struct FlowModeSelector: View {
             Image(systemName: "questionmark.circle")
                 .font(.body.weight(.semibold))
                 .imageScale(.large)
+                .symbolEffect(.wiggle, options: .speed(1.75), value: !reduceMotion && showsHelp)
         }
         .buttonStyle(.borderless)
         .foregroundStyle(.secondary)

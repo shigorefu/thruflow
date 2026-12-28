@@ -438,7 +438,7 @@ private struct TaskBoardGroup: Identifiable {
     var id: String { type.rawValue }
 
     var title: String {
-        type == .habit ? String(localized: "習慣一覧") : type.displayName
+        type.macGroupTitle
     }
 
     var tint: Color {

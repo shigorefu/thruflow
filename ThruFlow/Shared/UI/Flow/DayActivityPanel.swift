@@ -1,6 +1,53 @@
 import SwiftData
 import SwiftUI
 
+// Activities can carry either a user-selected emoji or an existing SF Symbol.
+// Use text in native menus so an emoji survives conversion into a menu item.
+struct ActivityLabel: View {
+    let name: String
+    let symbol: String
+
+    var body: some View {
+        if let emoji = ActivityIcon.emoji(for: symbol) {
+            Text(verbatim: "\(emoji)  \(name)")
+                .accessibilityLabel(name)
+        } else {
+            Label(name, systemImage: symbol)
+        }
+    }
+}
+
+struct ActivityIcon: View {
+    let symbol: String
+
+    static func emoji(for symbol: String) -> String? {
+#if os(macOS)
+        switch symbol {
+        case "bed.double.fill": return "😴"
+        case "fork.knife": return "🍽️"
+        case "gamecontroller.fill": return "🎮"
+        case "book.fill": return "📚"
+        case "figure.run": return "🏃"
+        case "figure.walk": return "🚶"
+        case "cup.and.saucer.fill": return "☕️"
+        case "music.note": return "🎵"
+        case "bicycle": return "🚲"
+        case "sparkles": return "✨"
+        default: break
+        }
+#endif
+        return EmojiValidation.normalizedSingleEmoji(from: symbol)
+    }
+
+    var body: some View {
+        if let emoji = Self.emoji(for: symbol) {
+            Text(verbatim: emoji)
+        } else {
+            Image(systemName: symbol)
+        }
+    }
+}
+
 #if THRUFLOW_LOCAL_BETA
 struct DayActivityButton: View {
     @State private var presented = false
@@ -13,7 +60,7 @@ struct DayActivityButton: View {
             if let current = active.first {
                 Label {
                     Text(current.startedAt, style: .timer).monospacedDigit().fixedSize()
-                } icon: { Image(systemName: current.symbol) }
+                } icon: { ActivityIcon(symbol: current.symbol) }
                 .labelStyle(.titleAndIcon)
             } else {
                 Label(String(localized: "活動"), systemImage: "waveform.path.ecg")
@@ -45,16 +92,19 @@ struct DayActivityPanel: View {
     @State private var error = false
 
     var body: some View {
+        let displayedID = running.first?.id
         List {
             if let active = running.first {
                 Section {
                     VStack(spacing: 12) {
-                        Label(active.name, systemImage: active.symbol).font(.headline)
+                        ActivityLabel(name: active.name, symbol: active.symbol).font(.headline)
                         Text(active.startedAt, style: .timer)
                             .font(.system(.largeTitle, design: .rounded, weight: .medium))
                             .monospacedDigit()
-                        Button(String(localized: "計測を終了"), systemImage: "stop.fill") { change(nil) }
-                            .buttonStyle(.glassProminent).tint(.red)
+                        Button(String(localized: "計測を終了"), systemImage: "stop.fill") {
+                            change(nil, displayedID: displayedID)
+                        }
+                        .buttonStyle(.glassProminent).tint(.red)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical)
@@ -68,9 +118,9 @@ struct DayActivityPanel: View {
                     Text(String(localized: "フローを終了してから活動を開始してください。")).font(.callout)
                 }
                 ForEach(activities) { activity in
-                    Button { change(activity) } label: {
+                    Button { change(activity, displayedID: displayedID) } label: {
                         HStack {
-                            Label(activity.name, systemImage: activity.symbol)
+                            ActivityLabel(name: activity.name, symbol: activity.symbol)
                             Spacer()
                             if let areaID = activity.areaID, let area = areas.first(where: { $0.id == areaID }) {
                                 Text(area.name).font(.caption).foregroundStyle(.secondary)
@@ -101,9 +151,11 @@ struct DayActivityPanel: View {
         }
     }
 
-    private func change(_ activity: DayActivity?) {
+    private func change(_ activity: DayActivity?, displayedID: UUID?) {
         do {
-            try DayActivityService.switchTo(activity, in: context, flowRunning: flow.timerState != nil)
+            try DayActivityService.performPanelAction(
+                activity, displayedIntervalID: displayedID, in: context, flowRunning: flow.timerState != nil
+            )
         } catch { self.error = true }
     }
 }
@@ -112,26 +164,54 @@ struct ActivityCreationSection: View {
     @Environment(\.modelContext) private var context
     @Query(sort: \Area.sortIndex) private var areas: [Area]
     @State private var name = ""
+#if os(macOS)
+    @State private var symbol = "✨"
+    @State private var showsEmojiPicker = false
+#else
     @State private var symbol = "sparkles"
+#endif
     @State private var areaID: UUID?
     @State private var error = false
     let onCreate: (UUID) -> Void
 
     var body: some View {
         Section(String(localized: "活動を追加")) {
+#if os(macOS)
+            HStack(spacing: 14) {
+                Button { showsEmojiPicker = true } label: {
+                    Text(verbatim: symbol)
+                        .font(.largeTitle)
+                        .frame(width: 48, height: 48)
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .accessibilityLabel(String(localized: "絵文字を選択"))
+                .accessibilityValue(symbol)
+                .popover(isPresented: $showsEmojiPicker) {
+                    EmojiPickerView(selection: $symbol)
+                        .frame(width: 500, height: 480)
+                }
+                TextField(String(localized: "活動名"), text: $name)
+                    .textFieldStyle(.plain)
+                    .font(.title3)
+            }
+#else
             TextField(String(localized: "活動名"), text: $name)
+#endif
             Picker(String(localized: "分野"), selection: $areaID) {
                 Text(String(localized: "なし")).tag(UUID?.none)
                 ForEach(areas.filter { !$0.isArchived && !DefaultAreas.isTaskInbox($0) }) { area in
                     Text(area.name).tag(Optional(area.id))
                 }
             }
+#if !os(macOS)
             Picker(String(localized: "アイコン"), selection: $symbol) {
                 ForEach(["sparkles", "book.fill", "figure.run", "gamecontroller.fill", "bed.double.fill",
                          "cup.and.saucer.fill", "music.note", "bicycle"], id: \.self) {
                     Image(systemName: $0).tag($0)
                 }
             }
+#endif
             Button(String(localized: "活動を追加"), systemImage: "plus") {
                 do {
                     let id = try DayActivityService.create(name: name, symbol: symbol, areaID: areaID, in: context)
@@ -154,7 +234,7 @@ struct DayActivityHistory: View {
     var body: some View {
         List(entries) { entry in
             VStack(alignment: .leading) {
-                Label(entry.name, systemImage: entry.symbol).font(.headline)
+                ActivityLabel(name: entry.name, symbol: entry.symbol).font(.headline)
                 Text(entry.startedAt, format: .dateTime.year().month().day().hour().minute()).font(.caption)
                 if let end = entry.endedAt {
                     Text(Duration.seconds(end.timeIntervalSince(entry.startedAt)).formatted(.time(pattern: .hourMinuteSecond)))

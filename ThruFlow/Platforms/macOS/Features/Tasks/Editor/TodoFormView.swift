@@ -269,6 +269,7 @@ struct TodoFormView: View {
 #if THRUFLOW_LOCAL_BETA
             if editedTodo?.canEditTaskHabit ?? true {
                 Toggle(String(localized: "毎日の習慣にする"), isOn: $draft.repeatsDaily)
+                    .toggleStyle(.switch)
             }
 #endif
             if isHabitTodoEdit {
@@ -288,6 +289,7 @@ struct TodoFormView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .buttonBorderShape(.capsule)
             }
 
             if draft.measurement != .checkbox {
@@ -301,6 +303,7 @@ struct TodoFormView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .buttonBorderShape(.capsule)
 
                 if draft.priority == .low {
                     Toggle(String(localized: "余裕があれば"), isOn: $draft.isRoomIfPossible)

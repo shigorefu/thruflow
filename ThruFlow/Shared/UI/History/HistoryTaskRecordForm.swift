@@ -435,6 +435,9 @@ struct HistoryTaskRecordForm: View {
 
             if priority == .low {
                 Toggle(String(localized: "余裕があれば"), isOn: $isRoomIfPossible)
+#if os(macOS)
+                    .toggleStyle(.switch)
+#endif
             }
         }
     }
@@ -470,6 +473,9 @@ struct HistoryTaskRecordForm: View {
                 )
 
                 Toggle(String(localized: "時刻を指定"), isOn: $specifiesCheckTime)
+#if os(macOS)
+                    .toggleStyle(.switch)
+#endif
 
                 if specifiesCheckTime {
                     DatePicker(
@@ -493,6 +499,9 @@ struct HistoryTaskRecordForm: View {
                 }
             }
             .pickerStyle(.segmented)
+#if os(macOS)
+            .buttonBorderShape(.capsule)
+#endif
 
             LabeledContent(
                 String(localized: "集中"),
